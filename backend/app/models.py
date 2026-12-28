@@ -62,7 +62,7 @@ class User(Base, Stamped):
     email = text(160, null=False, unique=True)
     name = text(120, null=False)
     phone = text(30)
-    password_hash = text(200, null=False)  # with Neon Auth: the hash of the invitation code
+    password_hash = text(200, null=False)
     neon_id = text(80, unique=True)
     active = flag(True)
     must_change_password = flag()

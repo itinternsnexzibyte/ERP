@@ -1,8 +1,8 @@
 """Sign-in through Neon Auth, used when NEON_AUTH_URL is set.
 
 Neon Auth keeps the passwords and sends the codes. This module asks it on the person's behalf, then checks the
-signed token it returns against Neon's public keys (JWKS). A Neon account alone opens nothing: the ERP user must
-exist, and the first sign-in needs the invitation code the administrator handed over."""
+signed token it returns against Neon's public keys (JWKS). A Neon account alone opens nothing: its confirmed
+e-mail address must belong to someone the company added."""
 import logging
 import os
 from http.cookies import SimpleCookie
@@ -109,12 +109,29 @@ def sign_out(jar):
         pass
 
 
-def sign_up(email, password, name):
+def join(email, password, name):
+    """Create the account and send one code. Returns what that code is for.
+
+    Anyone can register any address with Neon first, using their own password. Confirming such an account would let
+    them in, so the password is tried: only if it is the one just chosen may the address simply be confirmed.
+    Otherwise the code resets the password, which shuts the other person out."""
     r = ask("POST", "/sign-up/email", {"email": email, "password": password, "name": name})
     if r.status_code != 200 and not code(r).startswith("USER_ALREADY_EXISTS"):
         log.warning("Sign-up refused: %s %s", r.status_code, code(r))
         fail("Neon Auth refused this password. Try a longer one." if "PASSWORD" in code(r) else "The account could not be created. Ask your administrator.", 400)
-    return r.status_code == 200
+    fresh = r.status_code == 200
+    r = ask("POST", "/sign-in/email", {"email": email, "password": password})
+    if r.status_code == 200:
+        sign_out(cookies_of(r))
+        if not fresh:
+            return "signin"
+    elif code(r) != "EMAIL_NOT_VERIFIED":
+        send_code(email, "forget-password")
+        return "reset"
+    elif fresh:
+        return "confirm"  # Neon sent the code when the account was made
+    send_code(email)
+    return "confirm"
 
 
 def send_code(email, kind="email-verification"):

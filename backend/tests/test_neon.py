@@ -39,24 +39,30 @@ def test_only_genuine_tokens_pass(keys):
         assert e.value.status_code == 401
 
 
-def test_neon_account_needs_an_invitation(w, keys, monkeypatch):
+def test_only_people_the_company_added_get_in(w, keys, monkeypatch):
     role = next(r["value"] for r in w.owner.get("/lookups")["roles"] if r["label"] == "Storekeeper")
     made = w.owner.post("/admin/users", name="New Person", email="new@test.test", role_id=role)
-    assert made["invitation"]
+    assert made["join"] and "temporary_password" not in made
     who = {"t": token()}
     monkeypatch.setattr(neon, "sign_in", lambda e, p: (c, {}) if (c := neon.check(who["t"]))["emailVerified"] else None)
     c = TestClient(app, headers={"x-erp": "1"})
 
-    def enter(**more):
-        return c.post("/api/auth/login", json=dict(email="new@test.test", password="x", **more))
-    assert enter().json()["need"] == "invite"
-    assert enter(invite="wrong").status_code == 403
+    def enter():
+        return c.post("/api/auth/login", json=dict(email="new@test.test", password="x"))
     who["t"] = token(emailVerified=False)
-    assert enter(invite=made["temporary_password"]).json()["need"] == "code"
+    assert enter().json()["need"] == "code"
     who["t"] = token(sub="stranger", email="stranger@test.test")
-    assert enter(invite=made["temporary_password"]).status_code == 403
+    assert enter().status_code == 403
     who["t"] = token()
-    assert enter(invite=made["temporary_password"]).status_code == 200
-    assert enter().status_code == 200  # linked now, no invitation needed
+    assert enter().status_code == 200
     who["t"] = token(sub="neon-2")  # another account with the same address cannot take over
-    assert enter(invite=made["temporary_password"]).status_code == 403
+    assert enter().status_code == 403
+    w.owner.post(f"/admin/users/{made['id']}/reset")  # the administrator lets them start again
+    assert enter().status_code == 200
+
+
+def test_joining_asks_neon_only_for_people_who_were_added(w, keys, monkeypatch):
+    asked = []
+    monkeypatch.setattr(neon, "join", lambda *a: asked.append(a) or "confirm")
+    r = TestClient(app, headers={"x-erp": "1"}).post("/api/auth/join", json=dict(email="nobody@test.test", password="Long-enough-1"))
+    assert r.status_code == 200 and not asked

@@ -1,6 +1,6 @@
 """Command line.  python -m app.cli setup               create the first company and its owner
                python -m app.cli company NAME CODE   add another company for the same owner
-               python -m app.cli invite EMAIL        new invitation code or password for someone locked out"""
+               python -m app.cli access EMAIL        let someone who is locked out start again"""
 import argparse
 import getpass
 import re
@@ -29,17 +29,17 @@ def main():
     c = s.add_parser("company")
     c.add_argument("name")
     c.add_argument("code")
-    s.add_parser("invite").add_argument("email")
+    s.add_parser("access").add_argument("email")
     a = p.parse_args()
     migrate()
     if a.cmd == "migrate":
         return
     with SessionLocal() as db:
-        if a.cmd == "invite":
+        if a.cmd == "access":
             u = db.scalar(select(m.User).where(m.User.email == a.email.strip().lower())) or sys.exit("Nobody has this e-mail address.")
             code = secrets.token_urlsafe(9) + "7a"
             u.password_hash, u.neon_id, u.must_change_password, u.locked_until, u.failed_logins = ph.hash(code), None, True, None, 0
-            print(f"{'Invitation code' if neon.on() else 'Temporary password'}: {code}")
+            print(f"They can choose a new password at {settings.public_url}/join" if neon.on() else f"Temporary password: {code}")
         elif a.cmd == "company":
             first = db.scalar(select(m.Company).where(m.Company.is_demo.is_(False)).order_by(m.Company.id)) or sys.exit("Run setup first.")
             owners = db.execute(select(m.User).join(m.EmployeeProfile, m.EmployeeProfile.user_id == m.User.id).join(m.Role, m.Role.id == m.EmployeeProfile.role_id).where(m.EmployeeProfile.company_id == first.id, m.Role.key == "owner")).scalars().all()
@@ -57,7 +57,7 @@ def main():
                 sys.exit("Something is missing, or the password is too weak. Nothing was created.")
             add_user(db, new_company(db, code, name, state), who, mail, "owner", pw)
             if neon.on():
-                print(f"\nYour invitation code: {pw}\nOpen {settings.public_url}/join and use it with {mail} to choose your password. It works once.\n")
+                print(f"\nNow open {settings.public_url}/join and choose your password for {mail}.\n")
         db.commit()
     print("Done.")
 

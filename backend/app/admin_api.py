@@ -54,27 +54,7 @@ def open_session(db, response, request, user, company_id):
     response.set_cookie("erp_session", token, httponly=True, samesite="lax", secure=settings.https, path="/", max_age=7 * 86400)
 
 
-def invited(db, address, code):
-    """The user this invitation belongs to. The answer never says whether the address exists."""
-    user = db.scalar(select(U).where(U.email == address).with_for_update())
-    if user and user.locked_until and user.locked_until > now():
-        fail("Too many wrong codes. Please wait a few minutes.", 423)
-    try:
-        ph.verify(user.password_hash if user else DUMMY, code)
-        ok = bool(user and user.active and not user.neon_id)
-    except Argon2Error:
-        ok = False
-    if not ok:
-        if user:
-            user.failed_logins += 1
-            if user.failed_logins >= 5:
-                user.locked_until, user.failed_logins = now() + timedelta(minutes=15), 0
-            db.commit()
-        fail("This invitation code does not match the e-mail address. Ask your administrator for a new one.", 403, need="invite")
-    return user
-
-
-def neon_user(db, address, password, invite):
+def neon_user(db, address, password):
     """Neon Auth checks the password; the token it signs names the person; the ERP decides who that is here."""
     limit(f"mail:{address}", 10, 300)
     got = neon.sign_in(address, password)
@@ -84,10 +64,10 @@ def neon_user(db, address, password, invite):
     claims, jar = got
     neon.sign_out(jar)
     user = db.scalar(select(U).where(U.neon_id == claims["sub"]).with_for_update())
-    if not user:
-        if not invite:
-            fail("Enter the invitation code from your administrator. It is needed once.", 403, need="invite")
-        user = invited(db, str(claims.get("email") or "").strip().lower(), invite)
+    if not user:  # first visit: the confirmed address must be one the company added
+        user = db.scalar(select(U).where(U.email == str(claims.get("email") or "").strip().lower(), U.neon_id.is_(None)).with_for_update())
+        if not user:
+            fail("This e-mail address has not been added to the company. Ask your administrator.", 403)
         user.neon_id, user.must_change_password = claims["sub"], False
     if not user.active:
         fail("This login is switched off. Ask your administrator.", 403)
@@ -106,15 +86,15 @@ def neon_only():
 
 
 @api.post("/auth/join", tags=["Sign-in"])
-def join(request: Request, address: str = Body(alias="email"), password: str = Body(), invite: str = Body(), db: Db = Depends(get_db, scope="function")):
-    """First visit with Neon Auth: an invited person chooses a password, then confirms their address with a code."""
+def join(request: Request, address: str = Body(alias="email"), password: str = Body(), db: Db = Depends(get_db, scope="function")):
+    """First visit with Neon Auth: someone the company added chooses a password, then confirms their address with a code."""
     neon_only()
     limit(f"join:{request.client.host if request.client else '?'}", 10, 300)
     strong(password)
-    user = invited(db, address.strip().lower(), invite.strip())
-    if not neon.sign_up(user.email, password, user.name):
-        fail("This address already has an account. Sign in with its password, or reset it.", 409, need="signin")
-    return {"message": "We sent a code to your e-mail address."}
+    user, step = db.scalar(select(U).where(U.email == address.strip().lower(), U.active, U.neon_id.is_(None))), "confirm"
+    if user:
+        step = neon.join(user.email, password, user.name)
+    return {"step": step, "message": "If this address was added to the company, a code is on its way."}
 
 
 @api.post("/auth/code", tags=["Sign-in"])
@@ -134,11 +114,11 @@ def confirm(request: Request, address: str = Body(alias="email"), code: str = Bo
 
 
 @api.post("/auth/login", tags=["Sign-in"])
-def login(request: Request, response: Response, email: str = Body(), password: str = Body(), portal: bool = Body(False), invite: str | None = Body(None), db: Db = Depends(get_db, scope="function")):
+def login(request: Request, response: Response, email: str = Body(), password: str = Body(), portal: bool = Body(False), db: Db = Depends(get_db, scope="function")):
     ip = request.client.host if request.client else "?"
     limit(f"ip:{ip}", 30, 60)
     if neon.on():
-        return enter(db, response, request, neon_user(db, email.strip().lower(), password, (invite or "").strip()), portal)
+        return enter(db, response, request, neon_user(db, email.strip().lower(), password), portal)
     user = db.scalar(select(U).where(U.email == email.strip().lower()).with_for_update())
     wrong = "The e-mail or password is not right."
     if user and user.locked_until and user.locked_until > now():
@@ -494,7 +474,7 @@ def create_user(d: UserIn, ctx: Ctx = need("user.manage")):
     ctx.db.add(u)
     ctx.db.flush()
     put_profile(ctx, u, d)
-    return {"id": u.id, "temporary_password": temp, "invitation": neon.on()}
+    return {"id": u.id, "join": True} if neon.on() else {"id": u.id, "temporary_password": temp}
 
 
 @admin.put("/users/{id}")
@@ -518,7 +498,7 @@ def reset_user(id: int, ctx: Ctx = need("user.manage")):
     u, temp = ctx.db.get(U, id), secrets.token_urlsafe(9) + "7a"
     u.password_hash, u.must_change_password, u.locked_until, u.failed_logins, u.neon_id = ph.hash(temp), True, None, 0, None
     ctx.db.execute(update(m.Session).where(m.Session.user_id == id, m.Session.revoked_at.is_(None)).values(revoked_at=now()))
-    return {"temporary_password": temp, "invitation": neon.on()}
+    return {"join": True} if neon.on() else {"temporary_password": temp}
 
 
 @admin.get("/roles")

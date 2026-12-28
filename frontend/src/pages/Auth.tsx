@@ -63,7 +63,7 @@ const useNeon = () => !!useQuery<{ neon: boolean }>({ queryKey: ['static', 'auth
 /** Signs in and opens the right home page. */
 function useEnter() {
   const client = useQueryClient(), nav = useNavigate()
-  return async (v: { email: string; password: string; portal: boolean; invite?: string }, next = '') => {
+  return async (v: { email: string; password: string; portal: boolean }, next = '') => {
     const who = await api('/auth/login', v)
     client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); client.setQueryData(['me'], who)
     nav(next.startsWith(v.portal ? '/supplier' : '/app') && !next.startsWith('//') ? next : who.home, { replace: true })
@@ -71,7 +71,7 @@ function useEnter() {
 }
 
 /** The code Neon Auth sends by e-mail. */
-function CodeStep({ email, then, extra, label = 'Confirm' }: { email: string; then: (code: string) => Promise<void>; extra?: ReactNode; label?: string }) {
+function CodeStep({ email, then, extra, again = '/auth/code', label = 'Confirm' }: { again?: string; email: string; then: (code: string) => Promise<void>; extra?: ReactNode; label?: string }) {
   const [code, set] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false), toast = useToast()
   return (
     <form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); setErr(''); setBusy(true); try { await then(code) } catch (x) { setErr(problem(x)); setBusy(false) } }}>
@@ -79,30 +79,31 @@ function CodeStep({ email, then, extra, label = 'Confirm' }: { email: string; th
       <Text label="Code from the e-mail" value={code} onChange={(v) => set(v.replace(/\D/g, ''))} auto="one-time-code" digits />
       {extra}
       <button className="btn btn-primary btn-lg w-full" disabled={busy} data-state={busy ? 'loading' : ''}>{label}</button>
-      {!extra && <button type="button" className="linkish justify-self-start" onClick={async () => { try { toast((await api('/auth/code', { email })).message) } catch (x) { setErr(problem(x)) } }}>Send a new code</button>}
+      {!extra && <button type="button" className="linkish justify-self-start" onClick={async () => { try { toast((await api(again, { email })).message) } catch (x) { setErr(problem(x)) } }}>Send a new code</button>}
     </form>
   )
 }
 
-/** First visit: an invited person chooses a password and confirms their address. */
+/** First visit: someone the company added chooses a password and confirms their address. */
 export function Join() {
   const [sp] = useSearchParams(), portal = !!sp.get('portal'), enter = useEnter(), neon = useNeon()
-  const [email, setEmail] = useState(''), [invite, setInvite] = useState(''), [password, setPassword] = useState(''), [step, setStep] = useState(0), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false)
-  const start = async (e: React.FormEvent) => { e.preventDefault(); setErr(null); setBusy(true); try { await api('/auth/join', { email, invite, password }); setStep(1) } catch (x) { setErr(x as ApiError) } finally { setBusy(false) } }
-  const finish = async (code: string) => {
-    if (step === 1) { await api('/auth/confirm', { email, code }); setStep(2) }
-    const go = (p: boolean) => enter({ email, password, invite, portal: p })
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [step, setStep] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false)
+  const start = async (e: React.FormEvent) => { e.preventDefault(); setErr(null); setBusy(true); try { const { step } = await api('/auth/join', { email, password }); if (step === 'signin') await finish('', step); else setStep(step) } catch (x) { setErr(x as ApiError) } finally { setBusy(false) } }
+  const finish = async (code: string, now = step) => {
+    if (now === 'confirm') await api('/auth/confirm', { email, code })
+    if (now === 'reset') await api('/auth/reset', { email, token: code, password })
+    if (step) setStep('done')
+    const go = (p: boolean) => enter({ email, password, portal: p })
     await go(portal).catch((x) => { if (x.data?.other) return go(!portal); throw x })
   }
   return (
     <Frame portal={portal}>
       <h1 className="!text-[34px]">{step ? 'Check your e-mail' : 'Create your password'}</h1>
-      <p className="soft mt-2 mb-7">{step ? `We sent a code to ${email}. It works for a few minutes.` : 'You need the invitation code from your administrator. It is used once.'}</p>
-      {step ? <CodeStep email={email} then={finish} label="Confirm and sign in" /> : (
+      <p className="soft mt-2 mb-7">{step ? `If ${email} was added to the company, a code is on its way. It works for a few minutes.` : 'Use the e-mail address your administrator added for you.'}</p>
+      {step ? <CodeStep email={email} then={(c) => finish(c)} again={step === 'reset' ? '/auth/forgot' : undefined} label="Confirm and sign in" /> : (
         <form className="grid gap-4" onSubmit={start}>
           {err && <Wrong key={Date.now()}>{problem(err)}</Wrong>}
           <Text label="E-mail" type="email" value={email} onChange={setEmail} auto="username" />
-          <Text label="Invitation code" value={invite} onChange={setInvite} auto="off" />
           <Text label="New password" type="password" value={password} onChange={setPassword} auto="new-password" hint="At least 10 characters with letters and numbers." />
           <button className="btn btn-primary btn-lg mt-2 w-full" disabled={busy || !neon} data-state={busy ? 'loading' : ''}>Continue</button>
         </form>)}
@@ -112,9 +113,9 @@ export function Join() {
 }
 
 export function Login({ portal = false }: { portal?: boolean }) {
-  const { me } = useSession(), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [invite, setInvite] = useState(''), [need, setNeed] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), [sp] = useSearchParams(), enter = useEnter(), neon = useNeon()
+  const { me } = useSession(), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [need, setNeed] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), [sp] = useSearchParams(), enter = useEnter(), neon = useNeon()
   if (me && !busy) return <Navigate to={me.home} replace />
-  const go = () => enter({ email, password, portal, ...(invite ? { invite } : {}) }, sp.get('next') ?? '')
+  const go = () => enter({ email, password, portal }, sp.get('next') ?? '')
   const send = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(null); setBusy(true)
     try { await go() } catch (x) { setErr(x as ApiError); setNeed((x as ApiError).data?.need ?? need); setBusy(false) }
@@ -128,11 +129,10 @@ export function Login({ portal = false }: { portal?: boolean }) {
         {err && <Wrong key={Date.now()}>{problem(err)}{err.data?.other && <Link className="ml-1 underline" to={portal ? '/login' : '/supplier/login'}>Go to the right page</Link>}</Wrong>}
         <Text label="E-mail" type="email" value={email} onChange={setEmail} auto="username" />
         <Text label="Password" type="password" value={password} onChange={setPassword} auto="current-password" />
-        {need === 'invite' && <Text label="Invitation code" value={invite} onChange={setInvite} auto="off" />}
         <button className="btn btn-primary btn-lg mt-2 w-full" disabled={busy} data-state={busy ? 'loading' : ''}>{busy ? 'Signing in' : 'Sign in'}</button>
       </form>
       <div className="mt-6 flex flex-wrap justify-between gap-3"><Link className="linkish" to={`/forgot${portal ? '?portal=1' : ''}`}>Forgot password?</Link><Link className="soft hover:underline" to={portal ? '/login' : '/supplier/login'}>{portal ? 'I work at the company' : 'I am a supplier'}</Link></div>
-      {neon && <p className="soft mt-6 border-t pt-5" style={{ borderColor: 'var(--rule)' }}>First time here? <Link className="linkish" to={`/join${portal ? '?portal=1' : ''}`}>Use your invitation code</Link></p>}
+      {neon && <p className="soft mt-6 border-t pt-5" style={{ borderColor: 'var(--rule)' }}>First time here? <Link className="linkish" to={`/join${portal ? '?portal=1' : ''}`}>Create your password</Link></p>}
     </Frame>
   )
 }

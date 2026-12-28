@@ -2,7 +2,7 @@
 
 ## Built
 
-- [x] Landing page, staff login with ten colour themes, supplier login, password reset, sessions, optional sign-in through Neon Auth with invitation codes
+- [x] Landing page, staff login with ten colour themes, supplier login, password reset, sessions, optional sign-in through Neon Auth
 - [x] Owner page with company setup steps, companies, roles, permissions, teams, approval limits, delegation, audit trail
 - [x] **Sales:** leads, import, assignment, follow-ups, customers, pipeline board, quotations, orders, price lists, targets, incentives, collections
 - [x] **Field sales:** day plan, map, check-in and check-out with location, visit results

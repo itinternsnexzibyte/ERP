@@ -61,7 +61,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/auth/config` | Tells the sign-in page which way of signing in is used. |
-| POST | `/api/auth/join` | First visit with Neon Auth: an invited person chooses a password, then confirms their address with a code. |
+| POST | `/api/auth/join` | First visit with Neon Auth: someone the company added chooses a password, then confirms their address with a code. |
 | POST | `/api/auth/code` | New Code |
 | POST | `/api/auth/confirm` | Confirm |
 | POST | `/api/auth/login` | Login |
