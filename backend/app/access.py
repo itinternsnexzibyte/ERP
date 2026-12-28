@@ -1,0 +1,69 @@
+"""Permission catalogue and the default roles. Roles can be edited later in Administration."""
+
+PERMISSIONS = {
+    "sales": {
+        "sales.dashboard": "See the sales manager dashboard", "lead.view": "See leads", "lead.edit": "Create and edit leads",
+        "lead.assign": "Assign and reassign leads", "customer.view": "See customers", "customer.edit": "Create and edit customers",
+        "opportunity.view": "See the pipeline", "opportunity.edit": "Move and edit opportunities", "activity.edit": "Plan and complete follow-ups",
+        "visit.view": "See field visits", "visit.edit": "Plan visits, check in and check out", "quotation.view": "See quotations",
+        "quotation.edit": "Create, revise and send quotations", "order.view": "See sales orders", "order.edit": "Create and amend sales orders",
+        "order.confirm": "Confirm sales orders", "order.cancel": "Cancel sales orders", "credit.override": "Release an order from a credit block",
+        "collection.view": "See outstanding balances", "collection.edit": "Record collection follow-ups", "target.view": "See targets",
+        "target.manage": "Set targets and incentive rules", "team.manage": "Manage sales teams", "sales.config": "Set lead sources, stages and price lists"},
+    "inventory": {
+        "inventory.dashboard": "See the inventory dashboard", "product.view": "See products", "product.edit": "Create and edit products",
+        "stock.view": "See stock and the ledger", "stock.cost": "See stock cost and valuation", "warehouse.manage": "Manage warehouses and bins",
+        "grn.edit": "Receive goods", "grn.approve": "Inspect and approve goods receipts", "grn.post": "Post goods receipts to stock",
+        "reserve.manage": "Release and allocate reservations", "pick.do": "Pick and pack", "dispatch.do": "Dispatch goods",
+        "transfer.edit": "Create and move transfers", "adjust.edit": "Request stock adjustments", "count.edit": "Run stock counts",
+        "reorder.manage": "Set reorder rules and raise purchase requests", "task.manage": "Assign warehouse tasks", "return.edit": "Receive customer returns"},
+    "purchase": {
+        "purchase.dashboard": "See the purchase manager dashboard", "pr.view": "See requisitions", "pr.edit": "Create requisitions",
+        "rfq.view": "See RFQs and supplier quotes", "rfq.edit": "Create RFQs and choose suppliers", "po.view": "See purchase orders",
+        "po.edit": "Create, amend and cancel purchase orders", "supplier.view": "See suppliers", "supplier.edit": "Create and approve suppliers",
+        "pinvoice.view": "See supplier invoices", "pinvoice.match": "Match and verify supplier invoices", "preturn.edit": "Create purchase returns"},
+    "accounts": {
+        "accounts.view": "See receivables, payables and journals", "invoice.post": "Post sales invoices", "receipt.post": "Post customer receipts",
+        "payment.post": "Post supplier invoices and record payments"},
+    "admin": {
+        "owner.dashboard": "See the owner dashboard", "user.manage": "Manage users and roles", "settings.manage": "Change company settings and approval rules",
+        "audit.view": "See the audit trail"},
+    "reports": {"report.sales": "Run sales reports", "report.inventory": "Run inventory reports", "report.purchase": "Run purchase reports",
+                "report.accounts": "Run accounts reports"},
+    "portal": {"portal.use": "Use the supplier portal"},
+}
+ALL = [k for area, group in PERMISSIONS.items() if area != "portal" for k in group]
+S, I, P = (list(PERMISSIONS[a]) for a in ("sales", "inventory", "purchase"))
+SELL = ["lead.view", "lead.edit", "customer.view", "customer.edit", "opportunity.view", "opportunity.edit", "activity.edit", "visit.view",
+        "visit.edit", "quotation.view", "quotation.edit", "order.view", "order.edit", "order.confirm", "collection.view", "collection.edit",
+        "target.view", "product.view", "stock.view"]
+BUY = ["pr.view", "pr.edit", "rfq.view", "rfq.edit", "po.view", "po.edit", "supplier.view", "pinvoice.view", "pinvoice.match", "preturn.edit",
+       "product.view", "stock.view", "stock.cost", "report.purchase"]
+STORE = ["product.view", "stock.view", "grn.edit", "pick.do", "transfer.edit", "count.edit"]
+
+# key: (name, scope of sales records, home page, permissions)
+ROLES = {
+    "owner": ("Owner", "all", "/app/owner", ALL),
+    "admin": ("Administrator", "all", "/app/admin/users", ALL),
+    "sales_manager": ("Sales Manager", "all", "/app/sales", S + ["product.view", "stock.view", "report.sales"]),
+    "team_leader": ("Sales Team Leader", "team", "/app/sales", SELL + ["sales.dashboard", "lead.assign", "order.cancel", "report.sales"]),
+    "sales_executive": ("Sales Executive", "own", "/app/sales/me", SELL),
+    "field_executive": ("Field Sales Executive", "own", "/app/sales/me", SELL),
+    "inside_sales": ("Inside Sales Executive", "own", "/app/sales/me", [p for p in SELL if p != "visit.edit"]),
+    "sales_admin": ("Sales Admin", "all", "/app/sales", SELL + ["lead.assign", "sales.config", "sales.dashboard", "target.manage", "team.manage", "report.sales"]),
+    "inventory_manager": ("Inventory Manager", "all", "/app/inventory", I + ["pr.view", "pr.edit", "po.view", "order.view", "supplier.view", "report.inventory"]),
+    "warehouse_manager": ("Warehouse Manager", "all", "/app/inventory", [p for p in I if p != "product.edit"] + ["po.view", "order.view", "report.inventory", "invoice.post"]),
+    "warehouse_supervisor": ("Warehouse Supervisor", "all", "/app/warehouse", STORE + ["inventory.dashboard", "grn.approve", "dispatch.do", "adjust.edit", "task.manage", "return.edit", "reserve.manage", "po.view", "order.view"]),
+    "storekeeper": ("Storekeeper", "all", "/app/warehouse", STORE),
+    "stock_controller": ("Stock Controller", "all", "/app/inventory", STORE + ["inventory.dashboard", "stock.cost", "adjust.edit", "grn.approve", "grn.post", "reserve.manage", "reorder.manage", "report.inventory"]),
+    "dispatch_executive": ("Dispatch Executive", "all", "/app/warehouse", ["product.view", "stock.view", "pick.do", "dispatch.do", "order.view", "invoice.post"]),
+    "inventory_auditor": ("Inventory Auditor", "all", "/app/inventory", ["product.view", "stock.view", "stock.cost", "count.edit", "inventory.dashboard", "report.inventory", "audit.view"]),
+    "purchase_manager": ("Purchase Manager", "all", "/app/purchase", P + ["product.view", "product.edit", "stock.view", "stock.cost", "reorder.manage", "report.purchase"]),
+    "purchase_leader": ("Purchase Team Leader", "all", "/app/purchase", BUY + ["purchase.dashboard"]),
+    "purchase_executive": ("Purchase Executive", "own", "/app/purchase/me", BUY),
+    "procurement_officer": ("Procurement Officer", "own", "/app/purchase/me", BUY),
+    "purchase_approver": ("Purchase Approver", "all", "/app/purchase", ["purchase.dashboard", "pr.view", "rfq.view", "po.view", "supplier.view", "pinvoice.view", "product.view", "stock.view", "report.purchase"]),
+    "purchase_accounts": ("Purchase Accounts Executive", "all", "/app/accounts", ["pinvoice.view", "pinvoice.match", "po.view", "supplier.view", "accounts.view", "payment.post", "report.purchase", "report.accounts", "product.view"]),
+    "accountant": ("Accountant", "all", "/app/accounts", ["accounts.view", "invoice.post", "receipt.post", "payment.post", "collection.view", "customer.view", "order.view", "pinvoice.view", "po.view", "supplier.view", "stock.view", "stock.cost", "product.view", "report.accounts", "report.sales", "report.purchase"]),
+    "supplier": ("Supplier", "own", "/supplier", ["portal.use"]),
+}

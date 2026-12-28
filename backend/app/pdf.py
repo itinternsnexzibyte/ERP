@@ -1,0 +1,94 @@
+"""PDF output. One layout serves every document, so they all look like they come from the same company."""
+import io
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+INK, SOFT, LINE, TINT = colors.HexColor("#1d1a2b"), colors.HexColor("#6b667c"), colors.HexColor("#dcd8e6"), colors.HexColor("#f5f3fa")
+NAMES = {"quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Credit note", "grn": "Goods receipt note", "pick": "Picking list", "pack": "Packing slip", "dispatch": "Delivery challan", "transfer": "Stock transfer", "count": "Stock count",
+         "requisition": "Purchase requisition", "rfq": "Request for quotation", "po": "Purchase order", "purchase_return": "Debit note"}
+RIGHT = ("money", "qty", "pct")
+
+
+def st(size=8.5, color=INK, bold=False, align=0, lead=None):
+    return ParagraphStyle("x", fontName="Helvetica-Bold" if bold else "Helvetica", fontSize=size, leading=lead or size * 1.35, textColor=color, alignment=align)
+
+
+def P(v, *a, **k):
+    text = escape(str(v if v is not None else "")).encode("cp1252", "replace").decode("cp1252").replace("\n", "<br/>")
+    return Paragraph(text, st(*a, **k))
+
+
+def show(v, kind):
+    from .export import cell
+    return cell(v, kind) + ("%" if kind == "pct" and v is not None else "")
+
+
+def grid(cols, rows, width, size=8):
+    fixed = {"money": 24 * mm, "qty": 17 * mm, "pct": 15 * mm, "date": 21 * mm, "status": 22 * mm, "datetime": 28 * mm}
+    w = [22 * mm if c["key"] == "sku" else fixed.get(c["kind"], 0) for c in cols]
+    free = max(width - sum(w), 0)
+    loose = [i for i, x in enumerate(w) if x == 0]
+    for i in loose:
+        w[i] = free / len(loose)
+    if min(w) < 12 * mm or not loose:
+        w = [width / len(cols)] * len(cols)
+    data = [[P(c["label"], size - 0.5, colors.white, True, 2 if c["kind"] in RIGHT else 0) for c in cols]]
+    data += [[P(show(r.get(c["key"]), c["kind"]), size, INK, False, 2 if c["kind"] in RIGHT else 0) for c in cols] for r in rows]
+    t = Table(data, colWidths=w, repeatRows=1)
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), INK), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, TINT]), ("LINEBELOW", (0, 1), (-1, -1), .4, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    return t
+
+
+def footer(text):
+    def draw(c, d):
+        c.saveState()
+        c.setFont("Helvetica", 7)
+        c.setFillColor(SOFT)
+        c.drawString(d.leftMargin, 9 * mm, text.encode("cp1252", "replace").decode("cp1252"))
+        c.drawRightString(d.pagesize[0] - d.rightMargin, 9 * mm, f"Page {d.page}")
+        c.restoreState()
+    return draw
+
+
+def document_pdf(company, d, party=None):
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=17 * mm, title=d["no"], author=company.name)
+    W = doc.width
+    name = NAMES.get(d["type"], d["type"])
+    left = [P(company.name, 14, bold=True), P(company.address or "", 8, SOFT), P(f"GSTIN {company.gstin}" if company.gstin else "", 8, SOFT)]
+    right = [P(name, 15, bold=True, align=2), P(d["no"], 9.5, SOFT, align=2), P(d["status"].replace("_", " ").capitalize(), 8.5, SOFT, align=2)]
+    out = [Table([[left, right]], colWidths=[W * .58, W * .42], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 1, INK), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 5 * mm)]
+    who = []
+    if party:
+        addr = getattr(party, "address", None) or next((a.line for a in getattr(party, "addresses", []) if a.kind == "billing"), None) or getattr(party, "city", None)
+        who = [P("To" if d["type"] not in ("grn",) else "From", 7.5, SOFT), P(party.name, 10, bold=True), P(addr or "", 8.5), P(f"GSTIN {party.gstin}" if party.gstin else "", 8.5), P(party.phone or "", 8.5)]
+    hide = {"Customer", "Supplier", "Customer owes", "Overdue", "Largest discount", "GSTIN", "Credit released because"}
+    facts = [[P(f["label"], 8, SOFT), P(show(f["value"], f["kind"]), 8.5)] for f in d["facts"] if f["value"] not in (None, "") and f["label"] not in hide]
+    ft = Table(facts, colWidths=[W * .17, W * .33], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 1.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5), ("LEFTPADDING", (0, 0), (-1, -1), 0)]) if facts else ""
+    out += [Table([[who or "", ft]], colWidths=[W * .5, W * .5], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 5 * mm)]
+    skip = {"free", "waiting", "incoming", "reserved"}
+    if d["lines"]:
+        out.append(grid([c for c in d["columns"] if c["key"] not in skip], d["lines"], W))
+    if d["totals"]:
+        rows = [[P(t["label"], 10 if i == len(d["totals"]) - 1 else 8.5, INK, i == len(d["totals"]) - 1), P(show(t["value"], "money"), 10 if i == len(d["totals"]) - 1 else 8.5, INK, i == len(d["totals"]) - 1, 2)] for i, t in enumerate(d["totals"])]
+        out += [Spacer(1, 3 * mm), KeepTogether(Table(rows, colWidths=[38 * mm, 34 * mm], hAlign="RIGHT", style=[("LINEABOVE", (0, -1), (-1, -1), .8, INK), ("TOPPADDING", (0, 0), (-1, -1), 2.5)]))]
+    if d["type"] in ("quotation", "invoice", "po", "dispatch", "grn"):
+        out += [Spacer(1, 16 * mm), KeepTogether(Table([["", [P("Authorised signature", 8, SOFT, align=2), P(f"For {company.name}", 8, SOFT, align=2)]]], colWidths=[W * .6, W * .4]))]
+    note = f"{company.name} | {name} {d['no']}" + (" | DEMO COMPANY, NOT A VALID DOCUMENT" if company.is_demo else "")
+    doc.build(out, onFirstPage=footer(note), onLaterPages=footer(note))
+    return buf.getvalue()
+
+
+def table_pdf(title, cols, rows, company, _cell):
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=15 * mm, title=title)
+    meta = [{"key": c.key, "label": c.label, "kind": c.kind.split(":")[0]} for c in cols]
+    more = len(rows) > 3000
+    out = [P(title, 15, bold=True), P(f"{company} | {len(rows):,} rows" + (" | first 3,000 shown, use Excel for all" if more else ""), 8.5, SOFT), Spacer(1, 5 * mm), grid(meta, [{k: r[k] for k in r} for r in rows[:3000]], doc.width, 7.5)]
+    doc.build(out, onFirstPage=footer(f"{company} | {title}"), onLaterPages=footer(f"{company} | {title}"))
+    return buf.getvalue()

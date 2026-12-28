@@ -1,0 +1,132 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/red-hat-display';
+@import '@fontsource-variable/hanken-grotesk';
+@import 'leaflet/dist/leaflet.css';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Each department is one line on the map. --line is the current line's colour; everything tinted follows it. */
+:root {
+  --sales: #6d28d9; --inventory: #00907f; --purchase: #d9480f; --supplier: #1d6fe0; --accounts: #b7791f; --owner: #c2255c; --admin: #475569;
+  --sales-deep: #3b1180; --inventory-deep: #00443d; --purchase-deep: #7a2503; --supplier-deep: #0d3677; --accounts-deep: #5c3a08; --owner-deep: #6b0f31; --admin-deep: #1f2937;
+  --bg: #f6f5f8; --card: #fff; --raise: #fff; --sunk: #eeecf2; --ink: #1b1726; --soft: #5d5870; --faint: #8a859b; --rule: #e3e0ea; --rule-strong: #cbc6d6;
+  --good: #0b7a4b; --good-bg: #dcf5e8; --warn: #8a5300; --warn-bg: #fdeecb; --bad: #b4232a; --bad-bg: #fde4e4; --info: #1f5fbf; --info-bg: #e2edfc; --mute-bg: #eae8f0;
+  --shadow: 0 1px 2px rgb(27 23 38 / .05), 0 8px 24px -12px rgb(27 23 38 / .14); --shadow-lg: 0 30px 70px -20px rgb(27 23 38 / .38);
+  --line: var(--sales); --deep: var(--sales-deep); --on-line: #fff;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+[data-theme='dark'] {
+  --sales: #9a6bff; --inventory: #12a08e; --purchase: #eb6528; --supplier: #3f86f2; --accounts: #b98a1c; --owner: #e0538a; --admin: #8391a7;
+  --bg: #100e16; --card: #17151f; --raise: #201d2b; --sunk: #0c0a11; --ink: #efecf7; --soft: #aaa4bc; --faint: #7d778f; --rule: #2a2637; --rule-strong: #3d384e;
+  --good: #58d79b; --good-bg: #0d3324; --warn: #f0be5a; --warn-bg: #3a2a08; --bad: #ff8f90; --bad-bg: #421619; --info: #8dbaff; --info-bg: #12294d; --mute-bg: #272336;
+  --shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 10px 30px -14px rgb(0 0 0 / .8); --shadow-lg: 0 30px 80px -20px #000;
+}
+[data-line='sales'] { --line: var(--sales); --deep: var(--sales-deep) }
+[data-line='inventory'] { --line: var(--inventory); --deep: var(--inventory-deep) }
+[data-line='purchase'] { --line: var(--purchase); --deep: var(--purchase-deep) }
+[data-line='supplier'] { --line: var(--supplier); --deep: var(--supplier-deep) }
+[data-line='accounts'] { --line: var(--accounts); --deep: var(--accounts-deep) }
+[data-line='owner'] { --line: var(--owner); --deep: var(--owner-deep) }
+[data-line='admin'] { --line: var(--admin); --deep: var(--admin-deep) }
+
+@layer base {
+  * { min-width: 0 }
+  html, body, #root { height: 100% }
+  html { color-scheme: light; scrollbar-color: var(--rule-strong) transparent }
+  [data-theme='dark'] { color-scheme: dark }
+  body { background: var(--bg); color: var(--ink); font: 400 14.5px/1.5 'Hanken Grotesk Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+  h1, h2, h3, .display { font-family: 'Red Hat Display Variable', 'Hanken Grotesk Variable', sans-serif; font-weight: 800; letter-spacing: -.022em; line-height: 1.12; text-wrap: balance }
+  h1 { font-size: clamp(22px, 2.3vw, 29px) }
+  h2 { font-size: 16.5px; letter-spacing: -.012em }
+  h3 { font-size: 14.5px; font-weight: 750; letter-spacing: -.005em }
+  button, a, input, select, textarea { font: inherit; color: inherit }
+  button:not(:disabled), summary, [role='button'] { cursor: pointer }
+  :focus-visible { outline: 2.5px solid color-mix(in srgb, var(--line) 70%, transparent); outline-offset: 2px }
+  ::selection { background: color-mix(in srgb, var(--line) 28%, transparent) }
+  .num { font-variant-numeric: tabular-nums }
+}
+
+@layer components {
+  .card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); border: 1px solid var(--rule) }
+  .panel-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px 6px; flex-wrap: wrap }
+  .soft { color: var(--soft) } .faint { color: var(--faint) }
+  .rule { border-color: var(--rule) }
+  .label { font-size: 12.5px; font-weight: 600; color: var(--soft) }
+  .linkish { color: color-mix(in srgb, var(--line) 86%, var(--ink)); font-weight: 650; text-underline-offset: 3px }
+  .linkish:hover { text-decoration: underline }
+
+  /* Buttons: the fill sweeps in from the left like a train entering a platform. */
+  .btn { --b: var(--card); --f: var(--ink); --s: var(--line); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 15px; border-radius: 11px; font-weight: 650; font-size: 14px; white-space: nowrap; color: var(--f); background: var(--b); border: 1px solid var(--rule-strong); overflow: hidden; isolation: isolate; transition: color .28s var(--ease), border-color .28s, transform .18s var(--ease), box-shadow .28s; user-select: none }
+  .btn::before { content: ''; position: absolute; inset: -1px; z-index: -1; background: var(--s); transform: translateX(-125%) skewX(-14deg); transform-origin: left; transition: transform .42s var(--ease) }
+  .btn:hover:not(:disabled)::before, .btn[data-state='loading']::before { transform: translateX(0) skewX(0) scaleX(1.1) }
+  .btn:hover:not(:disabled) { color: #fff; border-color: transparent }
+  .btn:active:not(:disabled) { transform: scale(.965) }
+  .btn:disabled { opacity: .55; cursor: not-allowed }
+  .btn svg { flex: none; transition: transform .35s var(--ease) }
+  .btn:hover:not(:disabled) svg.go { transform: translateX(4px) }
+  .btn:hover:not(:disabled) svg:not(.go):not(.spin) { transform: scale(1.12) rotate(-5deg) }
+  .btn-primary { --b: var(--line); --f: #fff; --s: var(--deep); border-color: transparent; box-shadow: 0 8px 18px -9px var(--line) }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 12px 24px -10px var(--line) }
+  .btn-danger { --f: var(--bad); --s: #b4232a; border-color: color-mix(in srgb, var(--bad) 38%, transparent) }
+  .btn-ghost { --b: transparent; border-color: transparent; color: var(--soft) }
+  .btn-ghost:hover:not(:disabled) { color: #fff }
+  .btn-white { --b: #fff; --f: #1b1726; --s: #1b1726; border-color: transparent }
+  .btn-glass { --b: rgb(255 255 255 / .13); --f: #fff; --s: #fff; border-color: rgb(255 255 255 / .32) }
+  .btn-glass:hover:not(:disabled) { color: #1b1726 }
+  .btn-sm { min-height: 32px; padding: 0 11px; font-size: 13px; border-radius: 9px }
+  .btn-lg { min-height: 50px; padding: 0 24px; font-size: 16px; border-radius: 14px }
+  .btn-icon { width: 38px; padding: 0 } .btn-sm.btn-icon { width: 32px }
+  .icon-btn { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: var(--soft); transition: background .2s, color .2s, transform .2s var(--ease) }
+  .icon-btn:hover { background: var(--mute-bg); color: var(--ink) } .icon-btn:active { transform: scale(.9) }
+
+  .input { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--rule-strong); transition: border-color .2s, box-shadow .2s }
+  .input:hover { border-color: var(--faint) }
+  .input:focus { outline: 0; border-color: var(--line); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--line) 20%, transparent) }
+  .input[aria-invalid='true'] { border-color: var(--bad) }
+  .input::placeholder { color: var(--faint) }
+  textarea.input { min-height: 84px; resize: vertical }
+  select.input { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%238a859b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center }
+  select.input option { background: var(--raise); color: var(--ink) }
+  .input-sm { min-height: 34px; padding: 5px 9px; border-radius: 9px; font-size: 13.5px } select.input-sm { padding-right: 28px }
+
+  .tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border-radius: 99px; font-size: 12.5px; font-weight: 650; white-space: nowrap; background: var(--mute-bg); color: var(--soft) }
+  .tag::before { content: ''; width: 7px; height: 7px; border-radius: 9px; background: currentColor }
+  .tag-good { background: var(--good-bg); color: var(--good) } .tag-warn { background: var(--warn-bg); color: var(--warn) } .tag-bad { background: var(--bad-bg); color: var(--bad) } .tag-info { background: var(--info-bg); color: var(--info) }
+
+  .grid-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px }
+  .grid-table th { position: sticky; top: 0; z-index: 1; background: var(--card); text-align: left; font-weight: 650; font-size: 12.5px; color: var(--soft); padding: 9px 12px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap }
+  .grid-table td { white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: middle }
+  .grid-table tr:last-child td { border-bottom: 0 }
+  .grid-table .r { text-align: right; font-variant-numeric: tabular-nums }
+  .grid-table tbody tr { transition: background .15s }
+  .grid-table tbody tr.click { cursor: pointer }
+  .grid-table tbody tr.click:hover { background: color-mix(in srgb, var(--line) 7%, transparent) }
+  .grid-table tbody tr.click td:first-child { position: relative }
+  .grid-table tbody tr.click td:first-child::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--line); transform: scaleY(0); transition: transform .25s var(--ease) }
+  .grid-table tbody tr.click:hover td:first-child::before { transform: scaleY(1) }
+  @media (max-width: 640px) {
+    .stack thead { display: none }
+    .stack tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--rule) }
+    .stack td { white-space: normal; border: 0; padding: 2px 0; text-align: left !important; overflow-wrap: anywhere }
+    .stack td::before { content: attr(data-l) !important; display: block; position: static !important; width: auto !important; background: none !important; transform: none !important; font-size: 12px; color: var(--faint) }
+    .stack td:first-child { grid-column: 1 / -1; font-size: 15px }
+    .stack td.blank { display: none }
+  }
+  .skeleton { border-radius: 10px; background: linear-gradient(100deg, var(--mute-bg) 40%, color-mix(in srgb, var(--mute-bg) 50%, var(--card)) 50%, var(--mute-bg) 60%) 200% 0 / 220% 100%; animation: slide 1.4s linear infinite }
+  .nav-item { position: relative; display: flex; align-items: center; gap: 11px; min-height: 37px; padding: 0 12px; border-radius: 10px; font-weight: 560; font-size: 14px; color: rgb(255 255 255 / .74); transition: color .2s, background .2s }
+  .nav-item:hover { color: #fff; background: rgb(255 255 255 / .09) }
+  .nav-item[aria-current='page'] { color: #fff; font-weight: 700 }
+  .tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none }
+  .tabs button { flex: none; position: relative; padding: 9px 13px; font-weight: 620; color: var(--soft); white-space: nowrap; transition: color .2s }
+  .tabs button:hover { color: var(--ink) } .tabs button[aria-selected='true'] { color: var(--ink) }
+  .kbd { font: 600 11px/1 'Hanken Grotesk Variable'; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule-strong); color: var(--faint) }
+}
+@keyframes slide { to { background-position: -20% 0 } }
+@keyframes spin { to { transform: rotate(1turn) } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--line) 55%, transparent) } 80%, 100% { box-shadow: 0 0 0 12px transparent } }
+.spin { animation: spin .8s linear infinite }
+.leaflet-container { font: inherit; background: var(--sunk); border-radius: 14px; isolation: isolate }
+[data-theme='dark'] .leaflet-tile-pane { filter: invert(.92) hue-rotate(180deg) brightness(.92) contrast(.88) }
+.no-bar { scrollbar-width: none } .no-bar::-webkit-scrollbar { display: none }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }
+@media print { .no-print { display: none !important } body { background: #fff; color: #000 } .card { box-shadow: none } }

@@ -1,0 +1,56 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { api, ApiError } from './api'
+
+export interface Me {
+  id: number; name: string; email: string; role: string; role_key: string; home: string; scope: string; permissions: string[]; supplier_id: number | null
+  must_change_password: boolean; consent: boolean; company: { id: number; name: string; demo: boolean; state_code: string }
+  companies: { id: number; name: string; role: string; is_demo: boolean }[]; unread: number; approvals: number
+}
+const Ctx = createContext<{ me: Me | null; loading: boolean; can: (...p: string[]) => boolean }>({ me: null, loading: true, can: () => false })
+export const useSession = () => useContext(Ctx)
+export const useMe = () => useContext(Ctx).me!
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient()
+  const { data, isLoading } = useQuery<Me | null>({
+    queryKey: ['me'], staleTime: 60_000,
+    queryFn: () => api<Me>('/auth/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
+  })
+  const me = data ?? null
+  useEffect(() => {
+    const out = () => client.setQueryData(['me'], null)
+    addEventListener('signed-out', out)
+    return () => removeEventListener('signed-out', out)
+  }, [client])
+  useLive(me)
+  return <Ctx.Provider value={{ me, loading: isLoading, can: (...p) => !!me && p.some((x) => me.permissions.includes(x)) }}>{children}</Ctx.Provider>
+}
+
+/** Live updates. The server says "something changed"; open screens then ask the API again, which checks permissions as usual. */
+function useLive(me: Me | null) {
+  const client = useQueryClient()
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const key = me ? `${me.id}:${me.company.id}` : ''
+  useEffect(() => {
+    if (!key) return
+    let ws: WebSocket | undefined, stop = false, wait = 1000, retry: ReturnType<typeof setTimeout>, first = true
+    const refresh = () => { clearTimeout(timer.current); timer.current = setTimeout(() => client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'static' }), 500) }
+    const open = () => {
+      ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/live`)
+      ws.onopen = () => { wait = 1000; if (!first) refresh(); first = false }
+      ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.topic !== 'pong') refresh() }
+      ws.onclose = (e) => { if (!stop && e.code !== 4401) { retry = setTimeout(open, wait); wait = Math.min(wait * 2, 30000) } }
+    }
+    open()
+    const ping = setInterval(() => ws?.readyState === 1 && ws.send('ping'), 30000)
+    return () => { stop = true; clearInterval(ping); clearTimeout(retry); clearTimeout(timer.current); ws?.close() }
+  }, [key, client])
+}
+
+/** Lists that fill select boxes. */
+export interface Opt { value: any; label: string; hint?: string; kind?: string }
+export function useLookups() {
+  const { me } = useSession()
+  return useQuery<Record<string, any>>({ queryKey: ['lookups', me?.company.id], queryFn: () => api('/lookups'), staleTime: 60_000, enabled: !!me && !me.supplier_id }).data ?? {}
+}

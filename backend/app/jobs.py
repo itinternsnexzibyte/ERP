@@ -1,0 +1,125 @@
+"""Background work: reminders, escalations, expiries, nightly snapshots, and outgoing e-mail."""
+import logging
+import smtplib
+from datetime import date, timedelta
+from email.message import EmailMessage
+
+from sqlalchemy import func, literal, select, text
+from sqlalchemy.dialects.postgresql import insert
+
+from . import models as m, stock
+from .core import build_ctx, notify, now, set_status
+from .db import SessionLocal, settings
+from .purchase_api import performance
+
+log = logging.getLogger("erp.jobs")
+
+
+def system_ctx(db, company):
+    """Jobs act as the company's owner so the audit trail always has a person or a clear source."""
+    P = m.EmployeeProfile
+    uid = db.scalar(select(P.user_id).join(m.Role, m.Role.id == P.role_id).where(P.company_id == company.id, P.active, m.Role.key.in_(("owner", "admin"))).order_by(m.Role.id).limit(1))
+    return build_ctx(db, uid, company.id) if uid else None
+
+
+def manager_of(db, cid, uid):
+    return db.scalar(select(m.EmployeeProfile.manager_id).where(m.EmployeeProfile.company_id == cid, m.EmployeeProfile.user_id == uid))
+
+
+def sweep(ctx):
+    db, cid, today, t = ctx.db, ctx.cid, date.today(), now()
+    A, L, X, V, Q, R, PO, AR = m.Activity, m.Lead, m.CollectionFollowup, m.FieldVisit, m.Quotation, m.StockReservation, m.PurchaseOrder, m.ApprovalRequest
+    for a in db.scalars(select(A).where(A.company_id == cid, A.status == "open", A.due_at <= t)):
+        notify(ctx, f"Due now: {a.subject}", a.notes or "", "/app/sales/followups", "warn", users=[a.owner_id], dedupe=f"due:{a.id}:{a.due_at:%m%d%H%M}")
+        if not a.escalated_at and a.due_at < t - timedelta(hours=float(ctx.setting("followup_escalate_hours"))):
+            a.escalated_at = t
+            notify(ctx, f"Overdue follow-up: {a.subject}", "More than a day late." if ctx.setting("followup_escalate_hours") == 24 else "Past the limit.", "/app/sales/followups?overdue=1", "bad", users=[manager_of(db, cid, a.owner_id)])
+    sla = t - timedelta(hours=float(ctx.setting("lead_sla_hours")))
+    for l in db.scalars(select(L).where(L.company_id == cid, L.priority == "high", L.first_contact_at.is_(None), L.status.in_(("new", "assigned")), L.created_at < sla)):
+        notify(ctx, f"High-priority lead not contacted: {l.name}", l.interest or "", f"/app/sales/leads/{l.id}", "bad", users=[l.owner_id, manager_of(db, cid, l.owner_id)], perm=None if l.owner_id else "lead.assign", dedupe=f"sla:{l.id}")
+    for x in db.scalars(select(X).where(X.company_id == cid, X.status == "open", func.least(X.promise_on, X.next_on) <= today)):
+        k = db.get(m.Customer, x.customer_id)
+        notify(ctx, f"Collect from {k.name}", x.notes or "", "/app/sales/collections", "warn", users=[x.owner_id], dedupe=f"collect:{x.id}:{today}")
+        if x.promise_on and x.promise_on < today - timedelta(days=2) and not x.escalated_at:
+            x.escalated_at = t
+            notify(ctx, f"Payment promise missed: {k.name}", f"Promised for {x.promise_on:%d %b}", "/app/sales/collections", "bad", users=[manager_of(db, cid, x.owner_id)])
+    for v in db.scalars(select(V).where(V.company_id == cid, V.status == "planned", func.date(V.planned_at) == today)):
+        notify(ctx, "Visit planned today", v.purpose or "", "/app/sales/visits", users=[v.user_id], dedupe=f"visit:{v.id}")
+    for q in db.scalars(select(Q).where(Q.company_id == cid, Q.status.in_(("approved", "sent")), Q.valid_until <= today + timedelta(days=2)).with_for_update(skip_locked=True)):
+        if q.valid_until < today:
+            set_status(ctx, q, "expired", "Validity date passed")
+            notify(ctx, f"{q.no} has expired", "Revise it if the customer is still interested.", f"/app/doc/quotation/{q.id}", "warn", users=[q.owner_id])
+        else:
+            notify(ctx, f"{q.no} expires on {q.valid_until:%d %b}", "", f"/app/doc/quotation/{q.id}", "warn", users=[q.owner_id], dedupe=f"expiry:{q.id}")
+    freed = set()
+    for r in db.scalars(select(R).where(R.company_id == cid, R.status == "active", R.expires_at < t, R.qty > R.picked).with_for_update(skip_locked=True)).all():
+        stock.release(ctx, r, "Reservation expired")
+        o = db.get(m.SalesOrder, r.order_id)
+        o_link = f"/app/doc/order/{o.id}"
+        notify(ctx, f"Reservation expired on {o.no}", "The stock is free again.", o_link, "warn", users=[o.owner_id], perm="reserve.manage")
+        freed.add((r.warehouse_id, r.product_id, o.id))
+    due = func.coalesce(PO.promised_on, PO.expected_on)
+    for o, d in db.execute(select(PO, due).where(PO.company_id == cid, PO.status.in_(("sent", "clarification", "confirmed", "partially_received")), due <= today + timedelta(days=1))):
+        if d < today:
+            notify(ctx, f"{o.no} is late", f"It was due on {d:%d %b}.", f"/app/doc/po/{o.id}", "bad", users=[o.buyer_id], dedupe=f"late:{o.id}:{today:%G-%V}")
+            notify(ctx, f"Order {o.no} is past its delivery date", "Please update the arrival date.", f"/supplier/doc/po/{o.id}", "bad", supplier_id=o.supplier_id, dedupe=f"late-s:{o.id}:{today:%G-%V}")
+        else:
+            notify(ctx, f"Delivery due for {o.no}", f"{d:%d %b}", f"/supplier/doc/po/{o.id}", "warn", supplier_id=o.supplier_id, dedupe=f"soon:{o.id}:{d}")
+    for a in db.scalars(select(AR).where(AR.company_id == cid, AR.status == "pending", AR.escalated_at.is_(None), AR.created_at < t - timedelta(hours=24))):
+        a.escalated_at = t
+        owners = db.scalars(select(m.EmployeeProfile.user_id).join(m.Role, m.Role.id == m.EmployeeProfile.role_id).where(m.EmployeeProfile.company_id == cid, m.Role.key == "owner")).all()
+        notify(ctx, f"Approval waiting over a day: {a.doc_no}", a.title or "", f"/app/doc/{a.doc_type}/{a.doc_id}", "bad", users=owners)
+    Y, Z = m.StockBatch, m.StockLot
+    for b, name, wh in db.execute(select(Y, m.Product.name, Z.warehouse_id).join(Z, Z.batch_id == Y.id).join(m.Product, m.Product.id == Y.product_id).where(Y.company_id == cid, Z.qty > 0, Y.expires_on <= today + timedelta(days=int(ctx.setting("expiry_alert_days"))))):
+        notify(ctx, f"Batch {b.batch_no} {'has expired' if b.expires_on < today else 'expires soon'}", f"{name}, {b.expires_on:%d %b %Y}", "/app/inventory/batches?state=expiring,expired", "bad" if b.expires_on < today else "warn", perm="adjust.edit", warehouse_id=wh, dedupe=f"batch:{b.id}:{today:%Y-%m}")
+    F = m.Attachment
+    for f in db.scalars(select(F).where(F.company_id == cid, F.entity == "supplier", F.expires_on <= today + timedelta(days=30))):
+        notify(ctx, f"Document expires on {f.expires_on:%d %b}: {f.filename}", "Please upload a new copy.", "/supplier/profile", "warn", supplier_id=f.entity_id, dedupe=f"doc:{f.id}")
+    db.execute(insert(m.InventoryValuation).from_select(["company_id", "on_day", "warehouse_id", "product_id", "on_hand", "value"], select(m.StockBalance.company_id, literal(today), m.StockBalance.warehouse_id, m.StockBalance.product_id, m.StockBalance.on_hand, m.StockBalance.value).where(m.StockBalance.company_id == cid))
+               .on_conflict_do_update(index_elements=["on_day", "warehouse_id", "product_id"], set_={"on_hand": text("excluded.on_hand"), "value": text("excluded.value")}))
+    E = m.SupplierEvaluation
+    for sid, p in performance(ctx).items():
+        vals = dict(on_time_pct=p.get("on_time"), quality_pct=p.get("quality"), response_pct=p.get("response"), score=p["score"])
+        db.execute(insert(E).values(company_id=cid, supplier_id=sid, on_day=today, **vals).on_conflict_do_update(index_elements=["supplier_id", "on_day"], set_=vals))
+
+
+def run_sweep():
+    with SessionLocal() as db:
+        if not db.scalar(text("select pg_try_advisory_lock(7301)")):
+            return  # another server process is doing it
+        try:
+            for c in db.scalars(select(m.Company).where(m.Company.active)).all():
+                try:
+                    ctx = system_ctx(db, c)
+                    if ctx:
+                        sweep(ctx)
+                        db.commit()
+                except Exception:
+                    db.rollback()
+                    log.exception("Scheduled work failed for company %s", c.id)
+        finally:
+            db.execute(text("select pg_advisory_unlock(7301)"))
+            db.commit()
+
+
+def send_mail():
+    X = m.OutboxMessage
+    with SessionLocal() as db:
+        if not settings.smtp_host:
+            return
+        for x in db.scalars(select(X).where(X.status == "queued", func.coalesce(X.next_try_at, now()) <= now()).order_by(X.id).limit(20).with_for_update(skip_locked=True)).all():
+            msg = EmailMessage()
+            msg["From"], msg["To"], msg["Subject"] = settings.smtp_from or settings.smtp_user, x.to_address, x.subject
+            msg.set_content(x.body or "")
+            try:
+                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
+                    s.starttls()
+                    if settings.smtp_user:
+                        s.login(settings.smtp_user, settings.smtp_password)
+                    s.send_message(msg)
+                x.status, x.error = "sent", None
+            except Exception as e:
+                x.attempts += 1
+                x.error, x.next_try_at = str(e)[:500], now() + timedelta(minutes=2 ** x.attempts)
+                x.status = "failed" if x.attempts >= 6 else "queued"
+        db.commit()
