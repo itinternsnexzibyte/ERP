@@ -99,7 +99,7 @@ async def lifespan(_):
     [t.cancel() for t in tasks]
 
 
-app = FastAPI(title="NexziByte ERP Suite", version="1.0.0", lifespan=lifespan, docs_url=None if settings.https else "/api/docs", openapi_url=None if settings.https else "/api/openapi.json", redoc_url=None)
+app = FastAPI(title="Bhavya Sales Corporation ERP", version="1.0.0", lifespan=lifespan, docs_url=None if settings.https else "/api/docs", openapi_url=None if settings.https else "/api/openapi.json", redoc_url=None)
 
 
 @app.middleware("http")

@@ -4,7 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Body
 from sqlalchemy import select
 
-from . import models as m, stock
+from . import models as m, photos, stock
 from .core import DOCS, ZERO, Ctx, F, act, col, decide, document, expect, fact, fail, link_to, listing, names, need, ListQ, C, J, may_decide, D
 from .inventory_api import gate
 from .ledger import credit_state
@@ -34,7 +34,7 @@ def prods(ctx, items):
 
 def pl(P, i, **kw):
     p = P[i.product_id]
-    return {"id": i.id, "product_id": p.id, "sku": p.sku, "name": p.name, **kw}
+    return {"id": i.id, "product_id": p.id, "sku": p.sku, "name": p.name, "photo": photos.link_of(p), **kw}
 
 
 def find(ctx, M, *where):
@@ -80,7 +80,7 @@ def quotation(ctx, x):
     sibs = [q for q in find(ctx, m.Quotation, m.Quotation.no == x.no) if q.id != x.id]
     return document(ctx, x, f"Quotation for {k.name}", ["draft", "pending_approval", "approved", "sent", "accepted", "converted"], [
         fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.quote_on, "date"), fact("Valid until", x.valid_until, "date"), fact("Revision", x.revision), fact("Largest discount", x.max_discount_pct, "pct"),
-        fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason)], SALE, [sale_line(P, i) for i in x.items], [
+        fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason)], [col("photo", "Photo", "photo"), *SALE], [sale_line(P, i) for i in x.items], [
         act(ctx, "submit", "Submit for approval", f"/quotations/{x.id}/submit", s == "draft", "quotation.edit", "primary", icon="send"),
         act(ctx, "edit", "Edit", f"goto:/app/sales/quotations/{x.id}/edit", s == "draft", "quotation.edit"),
         act(ctx, "send", "Mark as sent", f"/quotations/{x.id}/send", s == "approved" and not old, "quotation.edit", "primary", icon="send"),
@@ -478,6 +478,12 @@ def pdf(kind: str, id: int, ctx: Ctx = need()):
     elif hasattr(x, "supplier_id"):
         party = ctx.db.get(m.Supplier, x.supplier_id)
     name = d["no"].replace("/", "-")
+    if kind == "quotation":
+        from .quote_pdf import quotation_pdf
+        units = dict(ctx.db.execute(select(m.ProductUnit.id, m.ProductUnit.code)).all())
+        H = m.ProductPhoto
+        pics = dict(ctx.db.execute(select(H.product_id, H.data).where(H.product_id.in_([i.product_id for i in x.items]))).all())
+        return attach(quotation_pdf(ctx.company, x, party, ctx.db.get(m.User, x.owner_id), prods(ctx, x.items), units, pics), f"{name}.pdf", "application/pdf")
     return attach(document_pdf(ctx.company, d, party), f"{name}.pdf", "application/pdf")
 
 

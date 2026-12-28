@@ -3,12 +3,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, File, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, func, or_, select, true
 from sqlalchemy.orm import aliased
 
-from . import models as m, stock
+from . import models as m, photos, stock
 from .core import (C, D, J, ZERO, Ctx, ListQ, decision, emit, expect, fail, listing, need, next_no, notify, now, r2, r3, set_status, submit)
 from .ledger import ADJ, AR, CLEAR, COGS, INV, OUT_TAX, RET, journal, make_invoice
 
@@ -54,7 +54,7 @@ def sums(ctx, column):
 def products(q: ListQ = Depends(), ctx: Ctx = need("product.view")):
     G, U = m.ProductCategory, m.ProductUnit
     return listing(ctx, q, "Products", [
-        C("id", "", P.id, show=False), C("sku", "SKU", P.sku), C("name", "Product", P.name), C("category", "Category", G.name), C("brand", "Brand", P.brand), C("unit", "Unit", U.code),
+        C("id", "", P.id, show=False), C("photo", "Photo", photos.link(), "photo"), C("sku", "SKU", P.sku), C("name", "Product", P.name), C("category", "Category", G.name), C("brand", "Brand", P.brand), C("unit", "Unit", U.code),
         C("list_price", "List price", P.list_price, "money"), *cost_col(ctx, C("standard_cost", "Standard cost", P.standard_cost, "money")), C("on_hand", "On hand", sums(ctx, B.on_hand), "qty"),
         C("free", "Free", sums(ctx, FREE), "qty"), C("tax_rate", "GST", P.tax_rate, "pct", show=False), C("active", "Active", P.active, "bool")],
         J(P, (G, G.id == P.category_id), (U, U.id == P.unit_id)), [], [P.sku, P.name, P.brand, P.barcode], {"active": P.active, "category_id": P.category_id, "brand": P.brand}, sort="name")
@@ -95,6 +95,27 @@ def scan(code: str, ctx: Ctx = need("product.view")):
     return {"id": p.id, "sku": p.sku, "name": p.name}
 
 
+@api.get("/products/{id}/photo")
+def photo(id: int, ctx: Ctx = need("product.view", "portal.use")):
+    X = m.SupplierProduct
+    if ctx.supplier_id and not ctx.db.scalar(select(X.id).where(X.company_id == ctx.cid, X.supplier_id == ctx.supplier_id, X.product_id == id)):
+        fail("Not found", 404)
+    data = ctx.db.scalar(select(m.ProductPhoto.data).where(m.ProductPhoto.product_id == id)) or fail("Not found", 404)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
+
+
+@api.post("/products/{id}/photo")
+def save_photo(id: int, file: UploadFile = File(), ctx: Ctx = need("product.edit")):
+    p = ctx.get(P, id, lock=True)
+    data = file.file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        fail("The photo is larger than 10 MB.")
+    if not photos.put(ctx.db, p, data):
+        fail("This is not a photo the app can read. Use JPG, PNG or WebP.")
+    emit(ctx.db, ctx.cid, "product", id)
+    return {"message": "Photo saved."}
+
+
 @api.get("/products/{id}")
 def product_detail(id: int, ctx: Ctx = need("product.view")):
     db = ctx.db
@@ -116,7 +137,7 @@ def product_detail(id: int, ctx: Ctx = need("product.view")):
     S = m.StockSerial
     serials = db.execute(select(S.serial_no, S.status, W.name.label("warehouse")).outerjoin(W, W.id == S.warehouse_id).where(S.company_id == ctx.cid, S.product_id == id).order_by(S.id.desc()).limit(100)).all()
     data = {c.key: getattr(p, c.key) for c in P.__table__.columns if see or c.key != "standard_cost"}
-    return {**data, "unit": db.scalar(select(m.ProductUnit.code).where(m.ProductUnit.id == p.unit_id)), "category": db.scalar(select(m.ProductCategory.name).where(m.ProductCategory.id == p.category_id)),
+    return {**data, "photo": photos.link_of(p), "unit": db.scalar(select(m.ProductUnit.code).where(m.ProductUnit.id == p.unit_id)), "category": db.scalar(select(m.ProductCategory.name).where(m.ProductCategory.id == p.category_id)),
             "balances": [{k: v for k, v in b._mapping.items() if see or k != "value"} for b in bal], "lots": [dict(x._mapping) for x in lots], "moves": [dict(x._mapping) for x in moves],
             "series": series, "serials": [dict(x._mapping) for x in serials], "incoming": stock.incoming(db, ctx.cid, [id], include_draft=False)[id], "can": {"edit": ctx.can("product.edit")}}
 

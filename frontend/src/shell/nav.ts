@@ -37,7 +37,7 @@ export const SPACES: Space[] = [
 ]
 export const SHARED: Item[] = [i('/app/approvals', 'Approvals', 'stamp', undefined, { badge: 'approvals' }), i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase', 'report.accounts'])]
 export const PORTAL: Space = { key: 'supplier', label: 'Supplier portal', icon: 'truck', home: '/supplier', need: [], groups: [['', [
-  i('/supplier', 'Overview', 'dashboard', undefined, { end: true }), i('/supplier/rfqs', 'Requests to quote', 'file-question'), i('/supplier/orders', 'Purchase orders', 'shopping-cart'), i('/supplier/invoices', 'Invoices', 'receipt-text'), i('/supplier/payments', 'Payments', 'banknote'), i('/supplier/returns', 'Returns', 'undo-2'), i('/supplier/profile', 'Profile and documents', 'building')]]] }
+  i('/supplier', 'Overview', 'dashboard', undefined, { end: true }), i('/supplier/products', 'Your products', 'package'), i('/supplier/rfqs', 'Requests to quote', 'file-question'), i('/supplier/orders', 'Purchase orders', 'shopping-cart'), i('/supplier/invoices', 'Invoices', 'receipt-text'), i('/supplier/payments', 'Payments', 'banknote'), i('/supplier/returns', 'Returns', 'undo-2'), i('/supplier/profile', 'Profile and documents', 'building')]]] }
 
 const DOCS: Record<string, string> = { visit: 'sales', quotation: 'sales', order: 'sales', incentive: 'sales', invoice: 'accounts', supplier_invoice: 'purchase', grn: 'inventory', pick: 'inventory', pack: 'inventory', dispatch: 'inventory', transfer: 'inventory', adjustment: 'inventory', count: 'inventory', sales_return: 'inventory', requisition: 'purchase', rfq: 'purchase', po: 'purchase', purchase_return: 'purchase' }
 /** Which line a page belongs to. Shared pages keep the line you came from. */

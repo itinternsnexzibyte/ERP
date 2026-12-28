@@ -236,7 +236,7 @@ def forgot(request: Request, address: str = Body(embed=True, alias="email"), db:
     if user:
         token = secrets.token_urlsafe(32)
         db.add(m.PasswordReset(token_hash=digest(token), user_id=user.id, expires_at=now() + timedelta(hours=1)))
-        email(db, None, user.email, "Reset your NexziByte ERP password", f"Hello {user.name},\n\nOpen this link within one hour to choose a new password:\n{settings.public_url}/reset?token={token}\n\nIf you did not ask for this, ignore this message.")
+        email(db, None, user.email, "Reset your Bhavya Sales Corporation password", f"Hello {user.name},\n\nOpen this link within one hour to choose a new password:\n{settings.public_url}/reset?token={token}\n\nIf you did not ask for this, ignore this message.")
     return {"message": "If that address has an account, a reset link is on its way.", "email_ready": bool(settings.smtp_host)}
 
 
@@ -549,11 +549,14 @@ def edit_role(id: int, permissions: list[str] = Body(), scope: Literal["all", "t
     return {"ok": True}
 
 
+PRINTED = ("bank_details", "quotation_terms")  # free text for the quotation, kept with the company's settings
+
+
 @admin.get("/settings")
 def get_settings(ctx: Ctx = need("settings.manage")):
     c = ctx.company
     R, names = m.ApprovalRule, dict(ctx.db.execute(select(m.Role.id, m.Role.name)).all())
-    return {"company": {k: getattr(c, k) for k in ("name", "gstin", "state_code", "address", "phone", "email")}, "settings": [dict(key=k, label=v[1], help=v[2], kind=v[3], value=ctx.setting(k), default=v[0]) for k, v in SETTINGS.items()],
+    return {"company": {k: getattr(c, k) for k in ("name", "gstin", "state_code", "address", "phone", "email")} | {k: c.settings.get(k) for k in PRINTED}, "settings": [dict(key=k, label=v[1], help=v[2], kind=v[3], value=ctx.setting(k), default=v[0]) for k, v in SETTINGS.items()],
             "rules": [dict(id=r.id, doc_type=r.doc_type, level=r.level, min_value=r.min_value, role=names[r.role_id], role_id=r.role_id) for r in ctx.db.scalars(select(R).where(R.company_id == ctx.cid, R.active).order_by(R.doc_type, R.level))],
             "delegations": [dict(id=g.id, from_user=ctx.db.get(U, g.from_user_id).name, to_user=ctx.db.get(U, g.to_user_id).name, starts_on=g.starts_on, ends_on=g.ends_on, reason=g.reason) for g in ctx.db.scalars(select(m.ApprovalDelegation).where(m.ApprovalDelegation.company_id == ctx.cid, m.ApprovalDelegation.ends_on >= date.today()))], "email_ready": bool(settings.smtp_host)}
 
@@ -575,6 +578,9 @@ def put_settings(values: dict = Body({}), company: dict = Body({}), ctx: Ctx = n
                 fail(f"{SETTINGS[k][1]}: cannot be negative.")
             if new[k] == int(new[k]):
                 new[k] = int(new[k])
+    for k in PRINTED:
+        if k in company:
+            new[k] = str(company[k] or "").strip()[:2000] or None
     ctx.company.settings = new
     for k in ("name", "gstin", "state_code", "address", "phone", "email"):
         if k in company:

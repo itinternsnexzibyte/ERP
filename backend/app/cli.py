@@ -1,6 +1,7 @@
 """Command line.  python -m app.cli setup               create the first company and its owner
                python -m app.cli company NAME CODE   add another company for the same owner
-               python -m app.cli access EMAIL        let someone who is locked out start again"""
+               python -m app.cli access EMAIL        let someone who is locked out start again
+               python -m app.cli supplier FILE       load a supplier, its products and its login from Excel"""
 import argparse
 import getpass
 import re
@@ -13,6 +14,7 @@ from sqlalchemy import select
 from . import models as m
 from . import neon
 from .admin_api import ph
+from .catalogue import load
 from .db import BACKEND, SessionLocal, settings
 from .setup import add_user, new_company
 
@@ -39,6 +41,7 @@ def main():
     c.add_argument("name")
     c.add_argument("code")
     s.add_parser("access").add_argument("email")
+    s.add_parser("supplier").add_argument("file")
     a = p.parse_args()
     migrate()
     if a.cmd == "migrate":
@@ -49,6 +52,8 @@ def main():
             code = secrets.token_urlsafe(9) + "7a"
             u.password_hash, u.neon_id, u.must_change_password, u.locked_until, u.failed_logins = ph.hash(code), None, True, None, 0
             print(f"They can choose a new password at {settings.public_url}/signup" if neon.on() else f"Temporary password: {code}")
+        elif a.cmd == "supplier":
+            load(db, a.file)
         elif a.cmd == "company":
             first = db.scalar(select(m.Company).where(m.Company.is_demo.is_(False)).order_by(m.Company.id)) or sys.exit("Run setup first.")
             owners = db.execute(select(m.User).join(m.EmployeeProfile, m.EmployeeProfile.user_id == m.User.id).join(m.Role, m.Role.id == m.EmployeeProfile.role_id).where(m.EmployeeProfile.company_id == first.id, m.Role.key == "owner")).scalars().all()

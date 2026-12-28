@@ -311,6 +311,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/portal/dashboard` | Dashboard |
+| GET | `/api/portal/products` | What this supplier sells to the company, at its own rates. |
 | GET | `/api/portal/orders` | Orders |
 | GET | `/api/portal/rfqs` | Rfqs |
 | POST | `/api/portal/rfqs/{id}/quote` | Quote |
@@ -349,6 +350,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | PUT | `/api/products/{id}` | Edit Product |
 | GET | `/api/products/{id}` | Product Detail |
 | GET | `/api/products/scan/{code}` | Scan |
+| GET | `/api/products/{id}/photo` | Photo |
+| POST | `/api/products/{id}/photo` | Save Photo |
 
 ## purchase-orders
 

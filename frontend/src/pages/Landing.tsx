@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useNeon, useSession } from '@/lib/session'
 import { Icon } from '@/ui/icons'
 import { Btn, cx, ease } from '@/ui/kit'
-import { Logo } from '@/ui/logo'
+import { CoPowered, Logo } from '@/ui/logo'
 
 /* One order, followed through the four systems. The figures belong to the illustration and are labelled as such. */
 const LINE: Record<string, [string, string, string]> = { sales: ['Sales', '#8b5cf6', '#3b1180'], inventory: ['Inventory', '#14b8a6', '#00443d'], purchase: ['Purchase', '#ff7a3d', '#7a2503'], supplier: ['Supplier portal', '#4f93ff', '#0d3677'], accounts: ['Accounts', '#e0a52e', '#5c3a08'] }
@@ -123,7 +123,7 @@ export default function Landing() {
         </section>
         <section className="bg-[#7a2503] text-white"><div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-8 px-5 py-16 sm:px-8"><div><h2 className="!text-[clamp(28px,3.4vw,44px)]">Supply us? Your work is waiting inside.</h2><p className="mt-2 text-[17px] text-white/80">Requests, orders, deliveries and payments for your company only.</p></div><Btn tone="white" size="lg" go onClick={() => nav('/supplier/login')}>Supplier sign in</Btn></div></section>
       </main>
-      <footer className="bg-[#1b0a08] text-white/70"><div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-8 gap-y-3 px-5 py-8 sm:px-8"><span className="text-white"><Logo size={26} /></span><span className="flex-1" /><button onClick={() => nav('/login')} className="hover:text-white">Staff sign in</button><button onClick={() => nav('/supplier/login')} className="hover:text-white">Supplier sign in</button><button onClick={() => nav('/forgot')} className="hover:text-white">Forgot password</button></div></footer>
+      <footer className="bg-[#1b0a08] text-white/70"><div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-8 gap-y-3 px-5 py-8 sm:px-8"><span className="text-white"><Logo size={26} /></span><span className="flex-1" /><button onClick={() => nav('/login')} className="hover:text-white">Staff sign in</button><button onClick={() => nav('/supplier/login')} className="hover:text-white">Supplier sign in</button><button onClick={() => nav('/forgot')} className="hover:text-white">Forgot password</button><CoPowered /></div></footer>
     </div>
   )
 }

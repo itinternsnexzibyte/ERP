@@ -9,7 +9,7 @@ import { useMe, useSession } from '@/lib/session'
 import { useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
 import { Avatar, cx, ease, Loading, problem, useToast } from '@/ui/kit'
-import { Mark } from '@/ui/logo'
+import { CoPowered, Mark } from '@/ui/logo'
 import { PORTAL, SHARED, SPACES, spaceOf, type Item } from './nav'
 
 function useTheme() {
@@ -154,7 +154,7 @@ export function Shell({ portal }: { portal?: boolean }) {
           <Profile portal={portal} />
         </header>
         <main className="relative flex-1 overflow-hidden">
-          <motion.div key={at.pathname} className="absolute inset-0 overflow-y-auto overflow-x-hidden" initial={still ? false : { opacity: 0, x: 34 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.42, ease }}><Suspense fallback={<Loading rows={8} />}><Outlet /></Suspense></motion.div>
+          <motion.div key={at.pathname} className="absolute inset-0 overflow-y-auto overflow-x-hidden" initial={still ? false : { opacity: 0, x: 34 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.42, ease }}><div className="flex min-h-full flex-col"><div className="min-w-0 flex-1"><Suspense fallback={<Loading rows={8} />}><Outlet /></Suspense></div><footer className="no-print soft flex justify-center px-5 pt-4 pb-6"><CoPowered /></footer></div></motion.div>
           {/* Changing department: the new line's colour sweeps across the page. */}
           <AnimatePresence>{wipe && <motion.div key={wipe} data-line={wipe} aria-hidden className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center text-white" style={{ background: 'var(--line)' }} initial={{ clipPath: 'polygon(0 0, 0 0, -18% 100%, 0 100%)' }} animate={{ clipPath: ['polygon(0 0, 0 0, -18% 100%, -18% 100%)', 'polygon(0 0, 118% 0, 100% 100%, -18% 100%)', 'polygon(118% 0, 118% 0, 100% 100%, 100% 100%)'] }} exit={{ opacity: 0 }} transition={{ duration: 0.7, ease: 'easeInOut' }}><motion.span initial={{ opacity: 0, x: -30 }} animate={{ opacity: [0, 1, 1, 0], x: [-30, 0, 0, 40] }} transition={{ duration: 0.68 }} className="display flex items-center gap-4 text-[34px]"><Icon name={spaces.find((s) => s.key === wipe)?.icon} size={38} />{spaces.find((s) => s.key === wipe)?.label}</motion.span></motion.div>}</AnimatePresence>
         </main>

@@ -1,5 +1,5 @@
 """Every table. Products are shared by the group; everything else belongs to one company."""
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, Numeric, Text,
+from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, Numeric, Text,
                         UniqueConstraint, func)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column, relationship
@@ -292,7 +292,15 @@ class Product(Base, Stamped):
     track_serial = flag()
     track_expiry = flag()
     active = flag(True)
+    photo = text(16)  # mark of the picture in product_photos, if there is one
     __table_args__ = (CheckConstraint("purchase_factor > 0", name="factor"), CheckConstraint("tax_rate >= 0 and tax_rate <= 100", name="tax"))
+
+
+class ProductPhoto(Base):
+    __tablename__ = "product_photos"
+    product_id = fk("products.id")
+    data = mapped_column(LargeBinary, nullable=False)
+    __table_args__ = (UniqueConstraint("product_id"),)
 
 
 class PriceList(Base, Owned):

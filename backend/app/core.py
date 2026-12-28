@@ -45,7 +45,7 @@ def get_db():
         db.close()
 
 
-NO_AUDIT = (m.AuditLog, m.Session, m.PasswordReset, m.Notification, m.StatusHistory, m.DocSequence, m.OutboxMessage, m.StockLedger,
+NO_AUDIT = (m.ProductPhoto, m.AuditLog, m.Session, m.PasswordReset, m.Notification, m.StatusHistory, m.DocSequence, m.OutboxMessage, m.StockLedger,
             m.InventoryValuation, m.StockLot, m.StockBalance, m.JournalLine)
 SECRET = {"password_hash"}
 
@@ -390,7 +390,7 @@ def listing(ctx, q: ListQ, title, cols, frm, where=(), search=(), filters=None, 
     if "id" in by:
         order.append(desc(sql('"id"')))
     stmt = stmt.order_by(*order)
-    shown = [c for c in cols if c.show]
+    shown = [c for c in cols if c.show and not (q.export and c.kind == "photo")]
     if q.export:
         rows = [dict(r._mapping) for r in db.execute(stmt.limit(50000))]
         return table_file(title, shown, rows, q.export, ctx.company.name)

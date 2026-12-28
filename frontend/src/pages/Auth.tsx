@@ -6,7 +6,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import { useNeon, useSession } from '@/lib/session'
 import { ease, problem, useToast, Btn } from '@/ui/kit'
-import { Logo } from '@/ui/logo'
+import { CoPowered, Logo } from '@/ui/logo'
 
 /* The ten sign-in colours from the client's design sheet. The person picks one; it is remembered on this device. */
 const COLOURS: [string, string, string][] = [['Purple', '#6d28d9', '#35107a'], ['Red', '#c81e2d', '#6b0c16'], ['Orange', '#c2410c', '#6b2106'], ['Gold', '#a16207', '#573403'], ['Green', '#15803d', '#07401d'], ['Teal', '#0f766e', '#053f3b'], ['Sky', '#0369a1', '#033757'], ['Blue', '#1d4ed8', '#0e2873'], ['Pink', '#be185d', '#650a30'], ['Slate', '#334155', '#141c28']]
@@ -40,6 +40,7 @@ function Frame({ children, portal }: { children: ReactNode; portal?: boolean }) 
         <div className="flex items-center justify-between"><Link to="/" className="lg:invisible" style={{ color: line }}><Logo /></Link><Link to="/" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />Home page</Link></div>
         <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</motion.div>
         <div className="flex flex-wrap items-center justify-center gap-2.5" role="radiogroup" aria-label="Page colour">{COLOURS.map(([n, a], i) => <button key={n} role="radio" aria-checked={i === c} aria-label={n} title={n} onClick={() => { set(i); localStorage.setItem('login-colour', n) }} className="grid size-7 place-items-center rounded-full transition-transform hover:scale-115" style={{ background: a }}>{i === c && <motion.span layoutId="swatch" className="size-2.5 rounded-full bg-white" />}</button>)}</div>
+        <CoPowered className="soft mt-6 justify-center" />
       </div>
     </div>
   )

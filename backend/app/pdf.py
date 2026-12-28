@@ -1,5 +1,6 @@
 """PDF output. One layout serves every document, so they all look like they come from the same company."""
 import io
+import pathlib
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -11,6 +12,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 INK, SOFT, LINE, TINT = colors.HexColor("#1d1a2b"), colors.HexColor("#6b667c"), colors.HexColor("#dcd8e6"), colors.HexColor("#f5f3fa")
 NAMES = {"quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Credit note", "grn": "Goods receipt note", "pick": "Picking list", "pack": "Packing slip", "dispatch": "Delivery challan", "transfer": "Stock transfer", "count": "Stock count",
          "requisition": "Purchase requisition", "rfq": "Request for quotation", "po": "Purchase order", "purchase_return": "Debit note"}
+LOGO = str(pathlib.Path(__file__).with_name("nexzibyte.png"))
 RIGHT = ("money", "qty", "pct")
 
 
@@ -29,8 +31,8 @@ def show(v, kind):
 
 
 def grid(cols, rows, width, size=8):
-    fixed = {"money": 24 * mm, "qty": 17 * mm, "pct": 15 * mm, "date": 21 * mm, "status": 22 * mm, "datetime": 28 * mm}
-    w = [22 * mm if c["key"] == "sku" else fixed.get(c["kind"], 0) for c in cols]
+    fixed = {"money": 24 * mm, "qty": 18 * mm, "pct": 18 * mm, "date": 21 * mm, "status": 22 * mm, "datetime": 28 * mm}
+    w = [34 * mm if c["key"] == "sku" else fixed.get(c["kind"], 0) for c in cols]
     free = max(width - sum(w), 0)
     loose = [i for i, x in enumerate(w) if x == 0]
     for i in loose:
@@ -51,6 +53,8 @@ def footer(text):
         c.setFillColor(SOFT)
         c.drawString(d.leftMargin, 9 * mm, text.encode("cp1252", "replace").decode("cp1252"))
         c.drawRightString(d.pagesize[0] - d.rightMargin, 9 * mm, f"Page {d.page}")
+        c.drawRightString(d.pagesize[0] / 2 + 6 * mm, 9 * mm, "Co-powered by")
+        c.drawImage(LOGO, d.pagesize[0] / 2 + 7.5 * mm, 6.5 * mm, 22 * mm, 6.5 * mm)
         c.restoreState()
     return draw
 
@@ -73,7 +77,8 @@ def document_pdf(company, d, party=None):
     out += [Table([[who or "", ft]], colWidths=[W * .5, W * .5], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 5 * mm)]
     skip = {"free", "waiting", "incoming", "reserved"}
     if d["lines"]:
-        out.append(grid([c for c in d["columns"] if c["key"] not in skip], d["lines"], W))
+        # The item code goes under the name: with nine columns there is no room for both side by side.
+        out.append(grid([c for c in d["columns"] if c["key"] not in skip | {"sku"}], [{**r, "name": f"{r['name']}\n{r['sku']}"} if r.get("sku") else r for r in d["lines"]], W))
     if d["totals"]:
         rows = [[P(t["label"], 10 if i == len(d["totals"]) - 1 else 8.5, INK, i == len(d["totals"]) - 1), P(show(t["value"], "money"), 10 if i == len(d["totals"]) - 1 else 8.5, INK, i == len(d["totals"]) - 1, 2)] for i, t in enumerate(d["totals"])]
         out += [Spacer(1, 3 * mm), KeepTogether(Table(rows, colWidths=[38 * mm, 34 * mm], hAlign="RIGHT", style=[("LINEABOVE", (0, -1), (-1, -1), .8, INK), ("TOPPADDING", (0, 0), (-1, -1), 2.5)]))]

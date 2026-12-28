@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from . import models as m
+from . import photos
 from .core import C, J, ZERO, Ctx, ListQ, emit, expect, fail, listing, need, next_no, notify, now, set_status
 from .purchase_api import InvIn, SupplierQuoteIn, performance, save_quote, submit_invoice
 
@@ -55,6 +56,14 @@ def dashboard(ctx: Ctx = use):
         dict(key="ship", label="Orders to deliver", value=n(O.status.in_(("confirmed", "partially_received"))), link="/supplier/orders?status=confirmed,partially_received", icon="truck"), dict(key="late", label="Late deliveries", value=n(live, due < date.today()), link="/supplier/orders?late=1", icon="alarm-clock", tone="bad"),
         dict(key="owed", label="Payment to come", value=owed, kind="money", link="/supplier/invoices?status=verified,posted,part_paid", icon="indian-rupee"), dict(key="overdue", label="Past due", value=late, kind="money", link="/supplier/invoices?overdue=1", icon="hourglass", tone="bad")],
         "paid": paid, "trend": [dict(label=a, value=b) for a, b in trend], "next": [dict(x._mapping) for x in nxt], "performance": performance(ctx, [sid]).get(sid, {})}
+
+
+@api.get("/products")
+def products(q: ListQ = Depends(), ctx: Ctx = use):
+    """What this supplier sells to the company, at its own rates."""
+    P, T, G = m.Product, m.SupplierProduct, m.ProductCategory
+    return listing(ctx, q, "Products", [C("id", "", P.id, show=False), C("photo", "Photo", photos.link(), "photo"), C("sku", "Item code", func.coalesce(T.supplier_sku, P.sku)), C("name", "Product", P.name), C("category", "Category", G.name), C("hsn", "HSN", P.hsn), C("tax_rate", "GST", P.tax_rate, "pct"), C("rate", "Your rate", T.rate, "money")],
+                   J(T, (P, P.id == T.product_id), (G, G.id == P.category_id)), [T.company_id == ctx.cid, T.supplier_id == me(ctx), P.active], [P.sku, P.name, T.supplier_sku], {}, sort="name")
 
 
 @api.get("/orders")

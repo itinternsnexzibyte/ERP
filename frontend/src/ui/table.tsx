@@ -10,6 +10,7 @@ import { Btn, cx, Empty, Failed, Loading, Person, Tag } from './kit'
 export function Cell({ v, kind }: { v: any; kind: string }) {
   if (kind === 'person') return <Person name={v} />
   if (v === null || v === undefined || v === '') return <span className="faint">-</span>
+  if (kind === 'photo') return <img src={`/api/products/${v}`} alt="" loading="lazy" className="size-14 max-w-none rounded-lg bg-white object-contain p-0.5" />
   if (kind === 'status') return <Tag v={v} />
   if (kind === 'bool') return v ? <Check size={17} style={{ color: 'var(--good)' }} aria-label="Yes" /> : <Minus size={16} className="faint" aria-label="No" />
   if (kind === 'changes') return <span className="soft line-clamp-2 max-w-[420px] text-[13px]">{Object.entries(v).slice(0, 5).map(([k, x]: any) => `${words(k)}: ${Array.isArray(x) ? `${x[0] ?? 'empty'} to ${x[1] ?? 'empty'}` : typeof x === 'object' ? JSON.stringify(x) : x}`).join(', ')}</span>
