@@ -1,10 +1,48 @@
-# NexziByte ERP Suite, first phase
+<p align="center"><img src="docs/images/hero.svg" width="100%" alt="NexziByte ERP. One order travels through order, shortage, RFQ, approval, shipment, receipt, dispatch and paid."></p>
 
-Sales and field sales, inventory and warehouse, purchase, and a separate supplier portal, on one database. Accounts receives what they post. The owner sees all of it on one page.
+<p align="center">
+  <b>Sales, inventory, purchase and suppliers on the same records.</b><br>
+  When one team finishes, the next one already has the work.
+</p>
 
-- **Frontend:** React 19 (TypeScript), Tailwind, Motion
-- **Backend:** Python 3.11, FastAPI, SQLAlchemy
-- **Database:** PostgreSQL 15 or newer
+<p align="center">
+  <a href="#first-start-windows">Install</a> &nbsp;·&nbsp;
+  <a href="#workspaces">Workspaces</a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE.md">Architecture</a> &nbsp;·&nbsp;
+  <a href="docs/TRACKER.md">What is built</a>
+</p>
+
+## How an order moves
+
+<img src="docs/images/story.svg" width="100%" alt="Six steps. Sales: an order needs more than there is in stock. Purchase: the shortage goes out to suppliers. Supplier: they quote and confirm in their portal. Warehouse: goods are inspected and posted to stock. Dispatch: the waiting order is sent. Accounts: invoice, receipt and payment.">
+
+## Workspaces
+
+| | Workspace | What people do there |
+|:-:|---|---|
+| 🟣 | **Sales and field sales** | Leads, pipeline board, quotations, orders, visits on a map, targets, collections |
+| 🟢 | **Inventory and warehouse** | Receive, inspect, store, pick, pack, dispatch, count, transfer, reorder |
+| 🟠 | **Purchase** | Requisitions, requests to suppliers, comparison, approval, orders, invoice matching |
+| 🔵 | **Supplier portal** | Quote, confirm, ship, invoice and follow payments, with a separate sign-in |
+| 🟡 | **Accounts** | Invoices, receipts, payables, trial balance, checks against stock |
+| 🔴 | **Owner** | The whole company on one page, with approvals and settings |
+
+Every figure opens the records behind it. 45 reports download as PDF, Excel or CSV.
+
+## Ten colours to sign in with
+
+<p align="center"><img src="docs/images/sign-in.webp" width="85%" alt="Recording of the sign-in page. Choosing a colour sweeps it across the page."></p>
+
+## How it is built
+
+<img src="docs/images/system.svg" width="100%" alt="React screens talk to FastAPI, which talks to PostgreSQL.">
+
+**Frontend:** React 19 (TypeScript), Tailwind, Motion. **Backend:** Python 3.11, FastAPI, SQLAlchemy. **Database:** PostgreSQL 15 or newer.
+
+- Stock changes only through a ledger that cannot be edited.
+- Two orders can never reserve the same unit.
+- Suppliers see only their own records.
+- Apart from the owner, nobody approves their own request.
 
 It starts empty. There is no sample data.
 
