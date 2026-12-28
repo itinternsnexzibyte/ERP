@@ -13,13 +13,13 @@ from argon2.exceptions import Argon2Error
 from fastapi import APIRouter, Body, Cookie, Depends, File, Form, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import Session as Db
 
 from . import models as m
 from . import neon
 from .access import PERMISSIONS
-from .core import C, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, now, session_of
+from .core import C, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
 from .db import settings
 from .docs_api import BUILD, VIEW
 
@@ -54,6 +54,28 @@ def open_session(db, response, request, user, company_id):
     response.set_cookie("erp_session", token, httponly=True, samesite="lax", secure=settings.https, path="/", max_age=7 * 86400)
 
 
+def name_of(address):
+    """A first name to show until the administrator types the real one."""
+    return re.sub(r"[^\w]+", " ", address.split("@")[0]).strip().title()[:120] or "New person"
+
+
+def signed_up(db, address):
+    """Someone nobody added: the account exists but opens nothing until the administrator gives it a role."""
+    company = db.scalar(select(m.Company).where(m.Company.active).order_by(m.Company.id).limit(1)) or fail("The company has not been set up yet.", 403)
+    user = U(email=address, name=name_of(address), password_hash=ph.hash(secrets.token_urlsafe(24)))
+    db.add(user)
+    db.flush()
+    # The role is only a placeholder. An inactive profile grants nothing, and approving asks for the real role.
+    db.add(E(company_id=company.id, user_id=user.id, role_id=db.scalar(select(m.Role.id).where(m.Role.key == "storekeeper")), warehouse_ids=[], active=False))
+    bosses = db.scalars(select(E.user_id).join(m.Role, m.Role.id == E.role_id).where(E.company_id == company.id, E.active, m.Role.key.in_(("owner", "admin")))).all()
+    notify(db, "Someone signed up", f"{address} is waiting for a role.", "/app/admin/users", users=bosses, company_id=company.id)
+    return user
+
+
+# Signed up, but never let in.
+WAITING = and_(E.active.is_(False), U.neon_id.is_not(None), U.last_login_at.is_(None))
+
+
 def neon_user(db, address, password):
     """Neon Auth checks the password; the token it signs names the person; the ERP decides who that is here."""
     limit(f"mail:{address}", 10, 300)
@@ -64,11 +86,13 @@ def neon_user(db, address, password):
     claims, jar = got
     neon.sign_out(jar)
     user = db.scalar(select(U).where(U.neon_id == claims["sub"]).with_for_update())
-    if not user:  # first visit: the confirmed address must be one the company added
-        user = db.scalar(select(U).where(U.email == str(claims.get("email") or "").strip().lower(), U.neon_id.is_(None)).with_for_update())
-        if not user:
-            fail("This e-mail address has not been added to the company. Ask your administrator.", 403)
+    if not user:  # first visit with this confirmed address
+        mail = str(claims.get("email") or "").strip().lower()
+        user = db.scalar(select(U).where(U.email == mail).with_for_update()) or signed_up(db, mail)
+        if user.neon_id:
+            fail("This e-mail address belongs to another login. Ask your administrator.", 403)
         user.neon_id, user.must_change_password = claims["sub"], False
+        db.commit()
     if not user.active:
         fail("This login is switched off. Ask your administrator.", 403)
     return user
@@ -87,14 +111,16 @@ def neon_only():
 
 @api.post("/auth/join", tags=["Sign-in"])
 def join(request: Request, address: str = Body(alias="email"), password: str = Body(), db: Db = Depends(get_db, scope="function")):
-    """First visit with Neon Auth: someone the company added chooses a password, then confirms their address with a code."""
+    """Sign up with Neon Auth: choose a password, then confirm the address with the e-mailed code."""
     neon_only()
     limit(f"join:{request.client.host if request.client else '?'}", 10, 300)
+    address = address.strip().lower()
+    limit(f"mail:{address}", 10, 300)
+    if len(address) > 160 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address):
+        fail("Enter a full e-mail address.")
     strong(password)
-    user, step = db.scalar(select(U).where(U.email == address.strip().lower(), U.active, U.neon_id.is_(None))), "confirm"
-    if user:
-        step = neon.join(user.email, password, user.name)
-    return {"step": step, "message": "If this address was added to the company, a code is on its way."}
+    name = db.scalar(select(U.name).where(U.email == address)) or name_of(address)
+    return {"step": neon.join(address, password, name)}
 
 
 @api.post("/auth/code", tags=["Sign-in"])
@@ -141,6 +167,8 @@ def login(request: Request, response: Response, email: str = Body(), password: s
 def enter(db, response, request, user, portal):
     places = db.execute(select(E.company_id, E.supplier_id).join(m.Company, m.Company.id == E.company_id).where(E.user_id == user.id, E.active, m.Company.active).order_by(E.company_id)).all()
     if not places:
+        if db.scalar(select(E.id).join(U, U.id == E.user_id).where(U.id == user.id, WAITING).limit(1)):
+            fail("Your account is ready. The company's administrator now has to approve it. After that, just sign in.", 403, need="wait")
         fail("This login has no active company. Ask your administrator.", 403)
     if bool(places[0].supplier_id) != portal:
         fail("This is a supplier login. Use the supplier sign-in page." if places[0].supplier_id else "This is an employee login. Use the employee sign-in page.", 403, other=True)
@@ -419,9 +447,9 @@ def users(q: ListQ = Depends(), ctx: Ctx = need("user.manage")):
     T, S = m.Team, m.Supplier
     from sqlalchemy.orm import aliased
     M2 = aliased(m.User)
-    return listing(ctx, q, "Users", [C("id", "", U.id, show=False), C("name", "Name", U.name, "person"), C("email", "E-mail", U.email), C("role", "Role", m.Role.name), C("role_id", "", E.role_id, show=False), C("team", "Team", T.name), C("team_id", "", E.team_id, show=False), C("manager", "Reports to", M2.name), C("manager_id", "", E.manager_id, show=False), C("department_id", "", E.department_id, show=False), C("supplier", "Supplier", S.name),
-                   C("supplier_id", "", E.supplier_id, show=False), C("warehouse_ids", "", E.warehouse_ids, show=False), C("title", "", E.title, show=False), C("phone", "", U.phone, show=False), C("last_login_at", "Last sign-in", U.last_login_at, "datetime"), C("active", "Active", E.active, "bool")],
-                   J(E, (U, U.id == E.user_id), (m.Role, m.Role.id == E.role_id), (T, T.id == E.team_id), (S, S.id == E.supplier_id), (M2, M2.id == E.manager_id)), [E.company_id == ctx.cid], [U.name, U.email, m.Role.name], {"role_id": E.role_id, "active": E.active, "portal": lambda v: E.supplier_id.is_not(None)}, sort="name")
+    return listing(ctx, q, "Users", [C("id", "", U.id, show=False), C("name", "Name", U.name, "person"), C("email", "E-mail", U.email), C("role", "Role", case((WAITING, None), else_=m.Role.name)), C("role_id", "", E.role_id, show=False), C("team", "Team", T.name), C("team_id", "", E.team_id, show=False), C("manager", "Reports to", M2.name), C("manager_id", "", E.manager_id, show=False), C("department_id", "", E.department_id, show=False), C("supplier", "Supplier", S.name),
+                   C("supplier_id", "", E.supplier_id, show=False), C("warehouse_ids", "", E.warehouse_ids, show=False), C("title", "", E.title, show=False), C("phone", "", U.phone, show=False), C("last_login_at", "Last sign-in", U.last_login_at, "datetime"), C("active", "", E.active, show=False), C("access", "Access", case((WAITING, "waiting"), (E.active, "active"), else_="switched_off"), "status")],
+                   J(E, (U, U.id == E.user_id), (m.Role, m.Role.id == E.role_id), (T, T.id == E.team_id), (S, S.id == E.supplier_id), (M2, M2.id == E.manager_id)), [E.company_id == ctx.cid], [U.name, U.email, m.Role.name], {"role_id": E.role_id, "active": E.active, "waiting": lambda v: WAITING, "portal": lambda v: E.supplier_id.is_not(None)}, sort="name")
 
 
 class UserIn(BaseModel):

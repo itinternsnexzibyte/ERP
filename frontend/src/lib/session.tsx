@@ -54,3 +54,6 @@ export function useLookups() {
   const { me } = useSession()
   return useQuery<Record<string, any>>({ queryKey: ['lookups', me?.company.id], queryFn: () => api('/lookups'), staleTime: 60_000, enabled: !!me && !me.supplier_id }).data ?? {}
 }
+
+/** Whether passwords live in Neon Auth or in the ERP itself. The server decides. */
+export const useNeon = () => !!useQuery<{ neon: boolean }>({ queryKey: ['static', 'auth'], queryFn: () => api('/auth/config'), staleTime: Infinity }).data?.neon

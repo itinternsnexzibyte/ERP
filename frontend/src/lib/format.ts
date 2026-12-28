@@ -49,7 +49,7 @@ export function text(v: any, kind: Kind): string {
 const TONES: Record<string, string> = {}
 const tone = (t: string, s: string) => s.split(' ').forEach((k) => (TONES[k] = t))
 tone('good', 'approved posted paid completed delivered fully_received accepted won converted matched verified ok selected done in_stock closed dispatched received active sent_back_ok interested order_received acknowledged consumed healthy quoted met')
-tone('warn', 'pending_approval partially_received partially_dispatched part_paid low expiring clarification medium inspected review approval in_transit draft sent_for_approval delayed pending queued follow_up quotation_requested viewed slow_moving')
+tone('warn', 'waiting pending_approval partially_received partially_dispatched part_paid low expiring clarification medium inspected review approval in_transit draft sent_for_approval delayed pending queued follow_up quotation_requested viewed slow_moving')
 tone('bad', 'rejected cancelled lost mismatch out expired overdue high late failed unsuccessful different damaged declined not_met not_interested non_moving blocked')
 tone('info', 'confirmed sent new assigned contacted qualified proposal negotiation in_rfq ordered processing submitted picked packed open planned in_progress shipped counting invited reserved')
 export const toneOf = (s: any) => TONES[String(s ?? '').toLowerCase()] ?? ''

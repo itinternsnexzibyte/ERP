@@ -1,4 +1,4 @@
-"""Neon Auth: only genuine tokens count, and only for people the company invited."""
+"""Neon Auth: only genuine tokens count, and only for people the administrator let in."""
 import time
 from types import SimpleNamespace
 
@@ -39,7 +39,7 @@ def test_only_genuine_tokens_pass(keys):
         assert e.value.status_code == 401
 
 
-def test_only_people_the_company_added_get_in(w, keys, monkeypatch):
+def test_people_the_company_added_get_in(w, keys, monkeypatch):
     role = next(r["value"] for r in w.owner.get("/lookups")["roles"] if r["label"] == "Storekeeper")
     made = w.owner.post("/admin/users", name="New Person", email="new@test.test", role_id=role)
     assert made["join"] and "temporary_password" not in made
@@ -51,8 +51,6 @@ def test_only_people_the_company_added_get_in(w, keys, monkeypatch):
         return c.post("/api/auth/login", json=dict(email="new@test.test", password="x"))
     who["t"] = token(emailVerified=False)
     assert enter().json()["need"] == "code"
-    who["t"] = token(sub="stranger", email="stranger@test.test")
-    assert enter().status_code == 403
     who["t"] = token()
     assert enter().status_code == 200
     who["t"] = token(sub="neon-2")  # another account with the same address cannot take over
@@ -61,8 +59,20 @@ def test_only_people_the_company_added_get_in(w, keys, monkeypatch):
     assert enter().status_code == 200
 
 
-def test_joining_asks_neon_only_for_people_who_were_added(w, keys, monkeypatch):
-    asked = []
-    monkeypatch.setattr(neon, "join", lambda *a: asked.append(a) or "confirm")
-    r = TestClient(app, headers={"x-erp": "1"}).post("/api/auth/join", json=dict(email="nobody@test.test", password="Long-enough-1"))
-    assert r.status_code == 200 and not asked
+def test_someone_who_signs_up_waits_for_a_role(w, keys, monkeypatch):
+    monkeypatch.setattr(neon, "join", lambda *a: "confirm")
+    monkeypatch.setattr(neon, "sign_in", lambda e, p: (neon.check(token(sub="neon-9", email="walk.in@test.test")), {}))
+    c, me = TestClient(app, headers={"x-erp": "1"}), dict(email="walk.in@test.test", password="Long-enough-1")
+    assert c.post("/api/auth/join", json=me).json() == {"step": "confirm"}
+    assert c.post("/api/auth/join", json=me | {"email": "nonsense"}).status_code >= 400
+    for _ in range(2):  # trying again does not make a second account
+        r = c.post("/api/auth/login", json=me)
+        assert r.status_code == 403 and r.json()["need"] == "wait" and "erp_session" not in r.cookies
+    assert c.get("/api/auth/me").status_code == 401
+    rows = w.owner.get("/admin/users", waiting="true")["items"]
+    assert [(r["email"], r["access"], r["role"]) for r in rows] == [("walk.in@test.test", "waiting", None)]
+    assert any("walk.in@test.test" in n["body"] for n in w.owner.get("/notifications")["items"])
+    role = next(r["value"] for r in w.owner.get("/lookups")["roles"] if r["label"] == "Storekeeper")
+    w.owner.put(f"/admin/users/{rows[0]['id']}", dict(name="Walk In", email="walk.in@test.test", role_id=role, active=True))
+    assert c.post("/api/auth/login", json=me).status_code == 200
+    assert not w.owner.get("/admin/users", waiting="true")["items"]

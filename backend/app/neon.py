@@ -1,8 +1,8 @@
 """Sign-in through Neon Auth, used when NEON_AUTH_URL is set.
 
 Neon Auth keeps the passwords and sends the codes. This module asks it on the person's behalf, then checks the
-signed token it returns against Neon's public keys (JWKS). A Neon account alone opens nothing: its confirmed
-e-mail address must belong to someone the company added."""
+signed token it returns against Neon's public keys (JWKS). A Neon account alone opens nothing: the ERP user it
+belongs to needs a role, which only the company's administrator can give."""
 import logging
 import os
 from http.cookies import SimpleCookie

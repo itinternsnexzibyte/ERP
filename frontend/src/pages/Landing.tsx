@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Pause, Play } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSession } from '@/lib/session'
+import { useNeon, useSession } from '@/lib/session'
 import { Icon } from '@/ui/icons'
 import { Btn, cx, ease } from '@/ui/kit'
 import { Logo } from '@/ui/logo'
@@ -69,8 +69,8 @@ function Journey() {
 }
 
 function Enter() {
-  const { me } = useSession(), nav = useNavigate()
-  return <div className="mt-8 flex flex-wrap gap-3">{me ? <Btn tone="white" size="lg" go onClick={() => nav(me.home)}>Open your workspace</Btn> : <><Btn tone="white" size="lg" go onClick={() => nav('/login')}>Sign in</Btn><Btn tone="glass" size="lg" onClick={() => nav('/supplier/login')}>Supplier sign in</Btn></>}</div>
+  const { me } = useSession(), nav = useNavigate(), neon = useNeon()
+  return <div className="mt-8 flex flex-wrap gap-3">{me ? <Btn tone="white" size="lg" go onClick={() => nav(me.home)}>Open your workspace</Btn> : <><Btn tone="white" size="lg" go onClick={() => nav('/login')}>Sign in</Btn>{neon && <Btn tone="glass" size="lg" onClick={() => nav('/signup')}>Sign up</Btn>}<Btn tone="glass" size="lg" onClick={() => nav('/supplier/login')}>Supplier sign in</Btn></>}</div>
 }
 
 const Bar = ({ w, c = 'var(--l)', d = 0 }: { w: number; c?: string; d?: number }) => <span className="block h-3 rounded-r" style={{ background: '#eceaf1' }}><motion.i className="block h-full rounded-r" style={{ background: c }} initial={{ width: 0 }} animate={{ width: `${w}%` }} transition={{ duration: 0.9, ease, delay: 0.15 + d }} /></span>

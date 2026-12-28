@@ -7,7 +7,7 @@ import { Shell } from './shell/Shell'
 
 const pick = (load: () => Promise<any>, name: string) => lazy<ComponentType<any>>(() => load().then((m) => ({ default: m[name] })))
 const Landing = lazy(() => import('./pages/Landing')), auth = () => import('./pages/Auth')
-const Login = pick(auth, 'Login'), Forgot = pick(auth, 'Forgot'), Reset = pick(auth, 'Reset'), Join = pick(auth, 'Join'), FirstPassword = pick(auth, 'FirstPassword')
+const Login = pick(auth, 'Login'), Forgot = pick(auth, 'Forgot'), Reset = pick(auth, 'Reset'), SignUp = pick(auth, 'SignUp'), FirstPassword = pick(auth, 'FirstPassword')
 const Doc = lazy(() => import('./pages/Doc')), lists = () => import('./pages/lists'), dash = () => import('./pages/dashboards')
 const List = pick(lists, 'List')
 const D = Object.fromEntries(['Owner', 'Sales', 'SalesMe', 'Inventory', 'WarehouseFloor', 'Purchase', 'Accounts'].map((n) => [n, pick(dash, n)]))
@@ -42,7 +42,7 @@ export default function App() {
         <Route path="/supplier/login" element={<Login portal />} />
         <Route path="/forgot" element={<Forgot />} />
         <Route path="/reset" element={<Reset />} />
-        <Route path="/join" element={<Join />} />
+        <Route path="/signup" element={<SignUp />} /><Route path="/join" element={<SignUp />} />
         <Route path="/app" element={<Guard><Shell /></Guard>}>
           <Route index element={<Home />} />
           <Route path="owner" element={<D.Owner />} />

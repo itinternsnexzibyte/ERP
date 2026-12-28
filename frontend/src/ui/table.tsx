@@ -79,7 +79,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
             <thead><tr>
               {selectable && <th className="w-10"><input type="checkbox" className="size-4 accent-(--line)" aria-label="Select every row on this page" checked={items.every((r) => picked.has(r.id))} onChange={(e) => setPicked(e.target.checked ? new Map([...picked, ...items.map((r) => [r.id, r] as const)]) : new Map())} /></th>}
               {cols.map((c) => { const on = sort.replace('-', '') === c.key; return <th key={c.key} className={cx(right(c.kind) && 'r')} aria-sort={on ? (sort[0] === '-' ? 'descending' : 'ascending') : undefined}><button className="inline-flex items-center gap-1 hover:text-(--ink)" onClick={() => put({ sort: on && sort[0] === '-' ? c.key : `-${c.key}` })}>{c.label}{on && (sort[0] === '-' ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}</button></th> })}
-              {rowActions && <th><span className="sr-only">Actions</span></th>}
+              {rowActions && <th className="sticky right-0" style={{ background: 'var(--card)' }}><span className="sr-only">Actions</span></th>}
             </tr></thead>
             <tbody>{items.map((r) => {
               const to = open?.(r)
@@ -87,7 +87,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
                 <tr key={r.id} className={to ? "click" : undefined} onClick={to ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,label')) (e.ctrlKey || e.metaKey) ? window.open(to) : nav(to) } : undefined} tabIndex={to ? 0 : undefined} onKeyDown={to ? (e) => e.key === 'Enter' && e.target === e.currentTarget && nav(to) : undefined}>
                   {selectable && <td data-l="Select"><input type="checkbox" className="size-4 accent-(--line)" aria-label="Select this row" checked={picked.has(r.id)} onChange={() => { const n = new Map(picked); n.has(r.id) ? n.delete(r.id) : n.set(r.id, r); setPicked(n) }} /></td>}
                   {cols.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && 'max-w-[300px] sm:truncate')} title={c.kind === 'text' && String(r[c.key] ?? '').length > 38 ? r[c.key] : undefined}><Cell v={r[c.key]} kind={c.kind} /></td>)}
-                  {rowActions && <td className="r whitespace-nowrap">{rowActions(r)}</td>}
+                  {rowActions && <td className="r sticky right-0 whitespace-nowrap" style={{ background: 'var(--card)' }}>{rowActions(r)}</td>}
                 </tr>
               )
             })}</tbody>

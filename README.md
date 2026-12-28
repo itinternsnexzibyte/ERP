@@ -95,9 +95,9 @@ Look through **Administration, Rules and company** before real use. Approval lim
 4. Choose **New, Blueprint** and pick this repository. Paste the three values when asked, then apply. The service and disk are paid.
 5. Copy the service's address, and add it in Neon under Auth, **Domains**. Sign-in is refused until you do.
 6. Open the service's **Shell** and run `python -m app.cli setup`. It creates your company and the owner.
-7. Open `/join` on the service's address, enter the owner's e-mail address and choose a password. Neon e-mails a code to confirm it.
+7. Open the service's address, choose **Sign up**, enter the owner's e-mail address and choose a password. Neon e-mails a code to confirm it.
 
-Add people under Administration, Users, then send them the `/join` address. Only confirmed e-mail addresses you have added can sign in. If the owner is ever locked out, run `python -m app.cli access EMAIL` in the Shell.
+Anyone can sign up with an e-mail address, a password and the code Neon sends. People you added under Administration, Users get in at once. Everyone else waits there until you choose **Approve** and give them a role. After that they just sign in. If the owner is ever locked out, run `python -m app.cli access EMAIL` in the Shell.
 
 While nobody uses the app, Neon goes to sleep; reminders and e-mail then run once an hour. To run them every minute, set `DB_SLEEPS` to `0`, which keeps Neon running all day.
 
