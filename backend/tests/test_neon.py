@@ -2,6 +2,7 @@
 import time
 from types import SimpleNamespace
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -76,3 +77,8 @@ def test_someone_who_signs_up_waits_for_a_role(w, keys, monkeypatch):
     w.owner.put(f"/admin/users/{rows[0]['id']}", dict(name="Walk In", email="walk.in@test.test", role_id=role, active=True))
     assert c.post("/api/auth/login", json=me).status_code == 200
     assert not w.owner.get("/admin/users", waiting="true")["items"]
+
+
+def test_neon_cookies_are_read():
+    r = httpx.Response(200, headers=[("set-cookie", "__Secure-neon-auth.session_token=ab.c%2Bd%3D; Max-Age=60; Path=/; HttpOnly; Secure; SameSite=None; Partitioned"), ("set-cookie", "gone=; Max-Age=0")])
+    assert neon.cookies_of(r) == {"__Secure-neon-auth.session_token": "ab.c%2Bd%3D"}

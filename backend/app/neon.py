@@ -5,7 +5,6 @@ signed token it returns against Neon's public keys (JWKS). A Neon account alone 
 belongs to needs a role, which only the company's administrator can give."""
 import logging
 import os
-from http.cookies import SimpleCookie
 from urllib.parse import urlsplit
 
 import httpx
@@ -59,11 +58,9 @@ def code(r):
 
 
 def cookies_of(r):
-    out = {}
-    for line in r.headers.get_list("set-cookie"):
-        for k, v in SimpleCookie(line).items():
-            out[k] = v.value
-    return out
+    """Name and value of each cookie. Not http.cookies: before Python 3.14 it drops cookies marked Partitioned, as Neon's are."""
+    pairs = (line.split(";", 1)[0].partition("=") for line in r.headers.get_list("set-cookie"))
+    return {k.strip(): v.strip() for k, _, v in pairs if v.strip()}
 
 
 def check(token):
