@@ -1,0 +1,40 @@
+# Render Blueprint: the app and storage for uploaded files.
+# The database and the sign-in service are on Neon.
+# Render dashboard > New > Blueprint > choose this repository.
+# Format: https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: nexzibyte-erp
+    runtime: docker
+    region: singapore          # nearest to India, and a Neon region too. Cannot be changed later.
+    plan: 0.5c-512mb           # paid: the disk and the Shell used for setup need it
+    numInstances: 1            # reminders and e-mail run inside this one process
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    disk:
+      name: nexzibyte-files
+      mountPath: /var/data
+      sizeGB: 5                # can grow later, cannot shrink
+    envVars:
+      - key: DATABASE_URL
+        sync: false            # Render asks for it: paste Neon's connection string
+      - key: NEON_AUTH_URL
+        sync: false            # Neon > Auth: ends in /neondb/auth
+      - key: NEON_AUTH_JWKS_URL
+        sync: false            # the same address followed by /.well-known/jwks.json
+      - key: DB_SLEEPS         # lets Neon scale to zero while nobody uses the app
+        value: "1"
+      - key: HTTPS
+        value: "1"
+      - key: STORAGE_DIR
+        value: /var/data/files
+      # Which day it is, for due dates and reports
+      - key: TZ
+        value: Asia/Kolkata
+      - key: PGTZ
+        value: Asia/Kolkata
+      # Optional. For outgoing e-mail, add SMTP_HOST, SMTP_PORT, SMTP_USER,
+      # SMTP_PASSWORD and SMTP_FROM on the service's Environment page.
+      # For your own domain, add PUBLIC_URL there too.

@@ -11,12 +11,22 @@ BACKEND = pathlib.Path(__file__).resolve().parent.parent
 load_dotenv(BACKEND / ".env")
 
 
+def driver(url):
+    """Accept postgres:// and postgresql:// as hosts write them. SQLAlchemy needs the driver named too.
+    Neon's pooled address cannot carry live updates, so its direct address is used."""
+    head, sep, rest = url.strip().partition("://")
+    if ".neon.tech" in rest:
+        rest = rest.replace("-pooler.", ".", 1)
+    return "postgresql+psycopg://" + rest if sep and head in ("postgres", "postgresql") else url
+
+
 class settings:
-    database_url = os.environ.get("DATABASE_URL", "postgresql+psycopg://nexzibyte@127.0.0.1:5440/nexzibyte")
+    database_url = driver(os.environ.get("DATABASE_URL", "postgresql+psycopg://nexzibyte@127.0.0.1:5440/nexzibyte"))
     storage = pathlib.Path(os.environ.get("STORAGE_DIR", BACKEND / "storage"))
     https = os.environ.get("HTTPS", "0") == "1"
+    db_sleeps = os.environ.get("DB_SLEEPS", "0") == "1"  # let a serverless database rest while nobody uses the app
     session_hours = int(os.environ.get("SESSION_HOURS", "12"))
-    public_url = os.environ.get("PUBLIC_URL", "http://localhost:5210")
+    public_url = os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL", "http://localhost:5210")
     smtp_host = os.environ.get("SMTP_HOST", "")
     smtp_port = int(os.environ.get("SMTP_PORT", "587"))
     smtp_user = os.environ.get("SMTP_USER", "")

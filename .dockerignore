@@ -1,0 +1,10 @@
+.git
+.pgdata
+**/.env
+**/.venv
+**/node_modules
+**/__pycache__
+**/dist
+backend/storage
+backend/tests
+docs

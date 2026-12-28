@@ -80,10 +80,33 @@ The owner's page lists what to enter, in order: company details, your team, ware
 
 Look through **Administration, Rules and company** before real use. Approval limits, credit block days, discounts and tolerances start with sensible values, and they are yours to set.
 
+## Deploy on Render with Neon
+
+`render.yaml` creates the app and a disk for uploaded files. The database and sign-in service stay on Neon.
+
+**In Neon**
+
+1. Create a project in **Singapore**, the same region as the app. Copy its connection string.
+2. Turn on **Auth**. Copy the Auth URL and the JWKS URL.
+3. In the Auth settings, turn on **Sign-up with Email** and **Verify at Sign-up**, and choose **codes**, not links.
+
+**In Render**
+
+4. Choose **New, Blueprint** and pick this repository. Paste the three values when asked, then apply. The service and disk are paid.
+5. Copy the service's address, and add it in Neon under Auth, **Domains**. Sign-in is refused until you do.
+6. Open the service's **Shell** and run `python -m app.cli setup`. It creates your company and prints your invitation code.
+7. Open `/join` on the service's address, enter the code and choose your password.
+
+People you add later get an invitation code the same way. A Neon account without an invitation opens nothing. If the owner is ever locked out, run `python -m app.cli invite EMAIL` in the Shell.
+
+While nobody uses the app, Neon goes to sleep; reminders and e-mail then run once an hour. To run them every minute, set `DB_SLEEPS` to `0`, which keeps Neon running all day.
+
+For reminder e-mail, add the `SMTP_*` values on the service's Environment page. With your own domain, set `PUBLIC_URL` and add the domain in Neon too.
+
 ## Before others use it over the internet
 
 1. Serve it over HTTPS and set `HTTPS=1` and `PUBLIC_URL` in `backend/.env`.
-2. Fill in the `SMTP_*` values, so invitations and password links are sent.
+2. Fill in the `SMTP_*` values, so reminder e-mail is sent.
 3. Back up the database and `backend/storage` every day.
 4. Run one server process. Reminders and e-mail run inside it.
 

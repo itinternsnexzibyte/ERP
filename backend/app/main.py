@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import pathlib
+import time
 from contextlib import asynccontextmanager
 from decimal import Decimal
 
@@ -48,14 +49,25 @@ def pg_dsn():
     return engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
+QUIET_AFTER, QUIET_JOBS = 240, 3600  # seconds
+last_used = time.monotonic()
+
+
+def resting():
+    """True when the database should be left alone: nobody has used the app for a few minutes."""
+    return settings.db_sleeps and time.monotonic() - last_used > QUIET_AFTER
+
+
 def listen_blocking(loop, stop):
     """LISTEN on its own thread: async psycopg does not run on the default Windows event loop."""
-    import time
     while not stop.is_set():
+        if resting():
+            time.sleep(0.5)
+            continue
         try:
             with psycopg.connect(pg_dsn(), autocommit=True) as c:
                 c.execute("listen erp")
-                while not stop.is_set():
+                while not stop.is_set() and not resting():
                     for n in c.notifies(timeout=1):
                         asyncio.run_coroutine_threadsafe(hub.send(n.payload), loop)
         except psycopg.Error:
@@ -65,9 +77,12 @@ def listen_blocking(loop, stop):
 
 async def every(seconds, fn, wait):
     await asyncio.sleep(wait)
+    ran = -QUIET_JOBS
     while True:
         try:
-            await asyncio.to_thread(fn)
+            if not resting() or time.monotonic() - ran > QUIET_JOBS:
+                ran = time.monotonic()
+                await asyncio.to_thread(fn)
         except Exception:
             log.exception("Background job failed")
         await asyncio.sleep(seconds)
@@ -89,6 +104,9 @@ app = FastAPI(title="NexziByte ERP Suite", version="1.0.0", lifespan=lifespan, d
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    global last_used
+    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        last_used = time.monotonic()
     if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-erp") != "1":
         return JSONResponse({"message": "This request did not come from the app."}, 403)  # stops cross-site form posts
     r = await call_next(request)
@@ -153,8 +171,9 @@ for mod in (admin_api, sales_api, inventory_api, purchase_api, portal_api, accou
 
 @app.get("/api/health", tags=["Service"])
 def health():
-    with SessionLocal() as db:
-        db.execute(text("select 1"))
+    if not resting():
+        with SessionLocal() as db:
+            db.execute(text("select 1"))
     return {"ok": True}
 
 

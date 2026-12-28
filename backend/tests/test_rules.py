@@ -499,3 +499,10 @@ def test_draft_can_be_reopened_and_needs_no_discount(w):
 def test_owner_sees_what_is_left_to_set_up(w):
     steps = {x["label"]: x["done"] for x in w.owner.get("/dashboards/owner")["start"]}
     assert not steps or steps["Your team"]
+
+
+def test_database_addresses_from_hosts():
+    from app.db import driver
+    assert driver("postgres://u:p@h/d") == "postgresql+psycopg://u:p@h/d"
+    assert driver("postgresql://u:p@ep-a-1-pooler.ap-southeast-1.aws.neon.tech/d?sslmode=require") == "postgresql+psycopg://u:p@ep-a-1.ap-southeast-1.aws.neon.tech/d?sslmode=require"
+    assert driver("postgresql+psycopg://u:p@h/d") == "postgresql+psycopg://u:p@h/d"

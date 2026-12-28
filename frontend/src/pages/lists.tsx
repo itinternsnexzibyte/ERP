@@ -109,12 +109,12 @@ const Remind = ({ r }: { r: Row }) => { const { can } = useSession(); return can
 const Release = ({ r }: { r: Row }) => { const { can } = useSession(); return can('reserve.manage') ? <FormBtn label="Release" path={`/reservations/${r.id}/release`} sub="The stock goes to the next waiting order." danger submit="Release stock" fields={[{ name: 'reason', label: 'Reason', kind: 'textarea', required: true }]} /> : null }
 const StockMenu = ({ r, l }: { r: Row; l: L }) => { const { can } = useSession(); return can('reserve.manage', 'adjust.edit') ? <FormBtn label="Block" sub={`${r.name}. Blocked stock stays on hand but cannot be sold. Enter a minus quantity to release it.`} path="/stock/block" fields={[{ name: 'qty', label: 'Quantity', kind: 'number', min: -999999, required: true }, { name: 'reason', label: 'Reason', kind: 'textarea', required: true }]} pack={(v) => ({ ...v, product_id: r.product_id, warehouse_id: r.warehouse_id ?? l.warehouses?.find((w: any) => w.label === r.warehouse)?.value })} /> : null }
 function UserMenu({ r, l }: { r: Row; l: L }) {
-  const [temp, set] = useState('')
-  return <span className="inline-flex gap-1.5"><FormBtn label="Edit" title={r.name} path={`/admin/users/${r.id}`} method="PUT" fields={userFields(l)} initial={r} /><FormBtn label="New password" title={`New password for ${r.name}`} sub="Their current password stops working and they are signed out everywhere." path={`/admin/users/${r.id}/reset`} fields={[]} submit="Make a new password" done={(x) => set(x.temporary_password)} /><FormSheet open={!!temp} onClose={() => set('')} title="Temporary password" sub="Give this to the person yourself. It is shown once, and they must change it when they sign in." fields={[]} submit={async () => {}} label="Done">{() => <p className="display rounded-2xl p-6 text-center text-[24px] select-all" style={{ background: 'var(--sunk)' }}>{temp}</p>}</FormSheet></span>
+  const [temp, set] = useState(''), [code, setCode] = useState(false)
+  return <span className="inline-flex gap-1.5"><FormBtn label="Edit" title={r.name} path={`/admin/users/${r.id}`} method="PUT" fields={userFields(l)} initial={r} /><FormBtn label="New access" title={`New access for ${r.name}`} sub="They are signed out everywhere and get a new one-time password or invitation code." path={`/admin/users/${r.id}/reset`} fields={[]} submit="Make a new one" done={(x) => { set(x.temporary_password); setCode(!!x.invitation) }} /><FormSheet open={!!temp} onClose={() => set('')} title={code ? 'Invitation code' : 'Temporary password'} sub={code ? `Give this to ${r.name} yourself. They open ${location.origin}/join and choose their own password. It is shown once.` : 'Give this to the person yourself. It is shown once, and they must change it when they sign in.'} fields={[]} submit={async () => {}} label="Done">{() => <p className="display rounded-2xl p-6 text-center text-[24px] select-all" style={{ background: 'var(--sunk)' }}>{temp}</p>}</FormSheet></span>
 }
 
 export function MakeButtons({ make, l }: { make: New[]; l: L }) {
-  const nav = useNavigate(), { can } = useSession(), [at, set] = useState<number | null>(null), c = useQueryClient(), [temp, setTemp] = useState('')
+  const nav = useNavigate(), { can } = useSession(), [at, set] = useState<number | null>(null), c = useQueryClient(), [temp, setTemp] = useState(''), [code, setCode] = useState(false)
   const mine = make.filter((x) => !x.need || can(...x.need))
   return (
     <>
@@ -126,11 +126,11 @@ export function MakeButtons({ make, l }: { make: New[]; l: L }) {
         const go = (extra = {}) => api(x.path!, body instanceof FormData ? body : { ...body, ...extra })
         const r = await go().catch((e) => { if (e.data?.duplicates && confirm(`${e.message}\n\n${e.data.duplicates.map((d: any) => `${d.name ?? d.no ?? ''} (${d.kind})`).join('\n')}\n\nAdd it anyway?`)) return go({ force: true }); throw e })
         c.invalidateQueries()
-        if (r?.temporary_password) setTemp(r.temporary_password)
+        if (r?.temporary_password) { setTemp(r.temporary_password); setCode(!!r.invitation) }
         else if (x.open && r?.id) nav(x.open(r))
         return { message: r?.created !== undefined ? `${r.created} added${r.skipped?.length ? `, ${r.skipped.length} skipped` : ''}.` : 'Saved.', ...r }
       }} />)}
-      <FormSheet open={!!temp} onClose={() => setTemp('')} title="User added" sub="Give this temporary password to the person yourself. It is shown once." fields={[]} submit={async () => {}} label="Done">{() => <p className="display rounded-2xl p-6 text-center text-[24px] select-all" style={{ background: 'var(--sunk)' }}>{temp}</p>}</FormSheet>
+      <FormSheet open={!!temp} onClose={() => setTemp('')} title="User added" sub={code ? `Give this invitation code to the person yourself. They open ${location.origin}/join and choose their own password. It is shown once.` : 'Give this temporary password to the person yourself. It is shown once.'} fields={[]} submit={async () => {}} label="Done">{() => <p className="display rounded-2xl p-6 text-center text-[24px] select-all" style={{ background: 'var(--sunk)' }}>{temp}</p>}</FormSheet>
     </>
   )
 }
