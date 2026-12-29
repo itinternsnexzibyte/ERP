@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
 import { api, ApiError } from './api'
+import { forget, offlineFor } from './offline'
 
 export interface Me {
   id: number; name: string; email: string; role: string; role_key: string; home: string; scope: string; permissions: string[]; supplier_id: number | null; customer_id: number | null
@@ -19,10 +20,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   })
   const me = data ?? null
   useEffect(() => {
-    const out = () => client.setQueryData(['me'], null)
+    const out = () => { forget(); client.setQueryData(['me'], null) }
     addEventListener('signed-out', out)
     return () => removeEventListener('signed-out', out)
   }, [client])
+  useEffect(() => { offlineFor(me) }, [me?.id, me?.company.id]) // eslint-disable-line
   useLive(me)
   return <Ctx.Provider value={{ me, loading: isLoading, can: (...p) => !!me && p.some((x) => me.permissions.includes(x)) }}>{children}</Ctx.Provider>
 }

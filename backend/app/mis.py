@@ -2,7 +2,7 @@
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from . import models as m
@@ -239,11 +239,13 @@ REMIND = {"service_request", "amc_visit", "compliance", "ticket", "onboarding", 
 
 def daily(ctx):
     """Registers' own reminders and automatic steps. Safe to run every minute: each action happens once."""
-    from . import flows
+    from . import flows, workflow
     from .core import set_status
     from .engine import DONE, REG
     t, clock = datetime.now(IST).date(), datetime.now(IST)
     watch(ctx)
+    workflow.due(ctx)
+    ctx.db.execute(delete(R).where(R.kind.in_(("once", "punch_code")), R.created_at < now() - timedelta(days=30)))
     for x in find(ctx, "price_change", R.status == "approved", R.on_date <= t):
         flows.price_apply(ctx, x)
     for kind in ("amc", "warranty", "scheme"):

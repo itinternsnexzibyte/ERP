@@ -177,12 +177,12 @@ def punch_state(ctx: Ctx = need()):
     if ctx.supplier_id:
         fail("Not found", 404)
     x = next(iter(find(ctx, "attendance", R.user_id == ctx.uid, R.on_date == datetime.now(mis.IST).date(), limit=1)), None)
-    return dict(record=dict(id=x.id, place=x.data.get("place"), in_at=x.data.get("in_at"), out_at=x.data.get("out_at"), status=x.status) if x else None, day=datetime.now(mis.IST).date())
+    return dict(record=dict(id=x.id, place=x.data.get("place"), in_at=x.data.get("in_at"), out_at=x.data.get("out_at"), status=x.status) if x else None, day=datetime.now(mis.IST).date(), code=bool(ctx.setting("field_code")))
 
 
 @api.post("/hr/punch", tags=["People"])
-def punch(place: str = Form(), lat: float | None = Form(None), lng: float | None = Form(None), accuracy: float | None = Form(None), note: str = Form(""), photo: UploadFile | None = File(None), ctx: Ctx = need()):
-    """In the first time, out the second. In the field a photo and a location are needed; at the office the distance is checked."""
+def punch(place: str = Form(), lat: float | None = Form(None), lng: float | None = Form(None), accuracy: float | None = Form(None), note: str = Form(""), code: str = Form("", max_length=12), photo: UploadFile | None = File(None), ctx: Ctx = need()):
+    """In the first time, out the second. In the field a photo, a location and a one-time code are needed; at the office the distance is checked."""
     if ctx.supplier_id:
         fail("Not found", 404)
     if place not in ("office", "field", "home"):
@@ -193,6 +193,9 @@ def punch(place: str = Form(), lat: float | None = Form(None), lng: float | None
         fail("You have already marked in and out today.", 409)
     if place == "field" and (lat is None or not photo):
         fail("In the field, a photo and your location are needed.")
+    if place == "field" and ctx.setting("field_code"):
+        from .field_api import use_code
+        use_code(ctx, code)
     olat, olng = float(ctx.setting("office_lat")), float(ctx.setting("office_lng"))
     if place == "office" and olat and olng:
         if lat is None:

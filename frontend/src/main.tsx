@@ -10,7 +10,7 @@ import { SessionProvider } from './lib/session'
 import { ToastProvider } from './ui/kit'
 
 const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500) } },
+  defaultOptions: { mutations: { networkMode: 'always' }, queries: { networkMode: 'always', staleTime: 15_000, refetchOnWindowFocus: true, retry: (n, e) => n < 2 && navigator.onLine && !(e instanceof ApiError && e.status >= 400 && e.status < 500) } },
   mutationCache: new MutationCache(),
 })
 createRoot(document.getElementById('root')!).render(

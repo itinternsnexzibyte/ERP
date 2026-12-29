@@ -11,6 +11,8 @@ import { Icon } from '@/ui/icons'
 import { Avatar, Loading, problem, useToast } from '@/ui/kit'
 import { CoPowered, Mark } from '@/ui/logo'
 import { useRegisters } from '@/pages/boards'
+import { forget, waiting } from '@/lib/offline'
+import { OfflineBar } from './Offline'
 import { DEALER, PORTAL, SHARED, SPACES, spaceOf, type Item } from './nav'
 
 export type Portal = 'supplier' | 'dealer'
@@ -79,7 +81,7 @@ function Bells({ portal }: { portal?: Portal }) {
 function Profile({ portal }: { portal?: Portal }) {
   const me = useMe(), [open, set] = useState(false), box = useRef<HTMLDivElement>(null), client = useQueryClient(), nav = useNavigate(), toast = useToast()
   useEffect(() => { const f = (e: PointerEvent) => !box.current?.contains(e.target as Node) && set(false); addEventListener('pointerdown', f); return () => removeEventListener('pointerdown', f) }, [])
-  const out = async () => { try { await api('/auth/logout', {}) } finally { client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); client.setQueryData(['me'], null); nav(portal ? `/enter/${portal}/login` : '/login') } }
+  const out = async () => { const n = waiting(); if (n && !confirm(`${n} ${n === 1 ? 'piece' : 'pieces'} of your work still ${n === 1 ? 'waits' : 'wait'} on this phone. It is sent when you sign in here again. Sign out now?`)) return; try { await api('/auth/logout', {}) } catch (e: any) { if (!e.status) localStorage.setItem('leave', '1') } finally { await forget(); client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); client.setQueryData(['me'], null); nav(portal ? `/enter/${portal}/login` : '/login') } }
   const move = async (id: number) => { try { await api(`/auth/company/${id}`, {}); client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); nav('/app'); location.reload() } catch (e) { toast(problem(e), 'bad') } }
   return (
     <div ref={box} className="relative">
@@ -151,6 +153,7 @@ export function Shell({ portal }: { portal?: Portal }) {
           <span className="hidden flex-1 sm:block" />
           {me.company.demo && <span className="tag tag-warn hidden md:inline-flex">Demo company</span>}
           <button className="icon-btn" onClick={flip} aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}><AnimatePresence mode="wait" initial={false}><motion.span key={theme} initial={{ rotate: -90, scale: 0 }} animate={{ rotate: 0, scale: 1 }} exit={{ rotate: 90, scale: 0 }} transition={{ duration: 0.18 }}>{theme === 'dark' ? <Moon size={19} /> : <Sun size={19} />}</motion.span></AnimatePresence></button>
+          {!portal && <OfflineBar />}
           <Bells portal={portal} />
           <Profile portal={portal} />
         </header>

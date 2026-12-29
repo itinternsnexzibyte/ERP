@@ -10,7 +10,7 @@ import db
 
 BACKEND = db.ROOT / "backend"
 PY = next(p for p in (BACKEND / ".venv/Scripts/python.exe", BACKEND / ".venv/bin/python") if p.exists())
-PW = next((x.split("=", 1)[1].strip() for x in db.ENV.read_text().splitlines() if x.startswith("TEST_PASSWORD=")), "Test-pass-1234") if db.ENV.exists() else "Test-pass-1234"  # for the 15 logins of these records only
+PW = next((x.split("=", 1)[1].strip() for x in db.ENV.read_text().splitlines() if x.startswith("TEST_PASSWORD=")), "Test-pass-1234") if db.ENV.exists() else "Test-pass-1234"  # for the 16 logins of these records only
 PORT = "8211"
 
 
@@ -34,6 +34,7 @@ def main(what, again):
         sys.exit(bad)
     if not full:
         sys.exit("Nothing is saved yet. First: python scripts/test.py run")
+    code("from app import shared\nfrom app.db import SessionLocal\nwith SessionLocal() as db:\n    shared.sync(db); db.commit()")  # logins added since the run
     print(f"Open http://localhost:{PORT} and choose Dashboards. Press Ctrl C here to stop.")
     try:
         subprocess.run([str(PY), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", PORT, "--log-level", "warning"], cwd=BACKEND, env={**env, "DEMO_PASSWORD": PW})

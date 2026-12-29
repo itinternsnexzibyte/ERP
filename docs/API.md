@@ -224,8 +224,9 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/api/hr/punch/code` | Send Code |
 | GET | `/api/hr/today` | Punch State |
-| POST | `/api/hr/punch` | In the first time, out the second. In the field a photo and a location are needed; at the office the distance is checked. |
+| POST | `/api/hr/punch` | In the first time, out the second. In the field a photo, a location and a one-time code are needed; at the office the distance is checked. |
 
 ## incentive-rules
 
@@ -582,6 +583,12 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/suppliers/{id}/approve` | Approve Supplier |
 | POST | `/api/suppliers/{id}/rates` | Save Rate |
 
+## sync
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/sync` | One piece of field work, done exactly once however often the phone sends it. Work that waited keeps the time it was done. |
+
 ## system
 
 | Method | Path | Purpose |
@@ -637,3 +644,10 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | PUT | `/api/warehouses/{id}` | Edit Warehouse |
 | GET | `/api/warehouses/{id}/locations` | Locations |
 | POST | `/api/warehouses/{id}/locations` | Add Location |
+
+## workflows
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/workflows/options` | Options |
+| POST | `/api/workflows/try` | Which of the latest records would have met the conditions. Nothing is started. |

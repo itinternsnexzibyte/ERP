@@ -16,6 +16,7 @@ LOGINS = {
     "inventory": ("inventory@company.com", "Inventory", "inventory_manager"), "hr": ("hr@company.com", "HR", "hr_manager"), "performance": ("performance@company.com", "Performance", "performance_manager"),
     "bank": ("treasury@company.com", "Treasury", "treasury"), "make": ("production@company.com", "Production", "production_manager"), "service": ("service@company.com", "Service", "service_manager"),
     "marketing": ("marketing@company.com", "Marketing", "marketing_manager"), "audit": ("auditor@company.com", "Auditor", "auditor"), "system": ("sysadmin@company.com", "System Administrator", "it_admin"),
+    "supplier": ("supplier@company.com", "Supplier", "supplier"),
 }
 ADDRESSES = {address for address, _, _ in LOGINS.values()}
 MARK = "shared"  # kept where a password would be: these logins have none of their own
@@ -56,7 +57,8 @@ def sync(db):
         if place and ready:
             continue
         place = place or m.EmployeeProfile(company_id=company.id, user_id=user.id, warehouse_ids=[])
-        place.role_id, place.active, place.supplier_id = roles[role], True, None
+        place.role_id, place.active = roles[role], True
+        place.supplier_id = supplier(db, company).id if role == "supplier" else None
         place.customer_id = dealer(db, company).id if role == "dealer" else None
         db.add(place)
     db.flush()
@@ -71,3 +73,14 @@ def dealer(db, company):
         db.add(k)
         db.flush()
     return k
+
+
+def supplier(db, company):
+    """The same for the supplier portal. It is a supplier of its own, so no real supplier's orders and prices are shown."""
+    S = m.Supplier
+    s = db.scalar(select(S).where(S.company_id == company.id, S.code == "SUPPLIER"))
+    if not s:
+        s = S(company_id=company.id, code="SUPPLIER", name="Supplier login", state_code=company.state_code, approved=True)
+        db.add(s)
+        db.flush()
+    return s

@@ -33,11 +33,16 @@ def fail(message, code=400, **extra):
 
 
 # ---------------------------------------------------------------- session and audit
+BEFORE_COMMIT: list[Callable] = []
+
+
 def get_db():
     """One transaction per request. It commits before the answer is sent, or not at all."""
     db = SessionLocal()
     try:
         yield db
+        for fn in BEFORE_COMMIT:
+            fn(db)
         db.commit()
     except Exception:
         db.rollback()
@@ -250,6 +255,7 @@ SETTINGS = {
     "einvoice": (False, "E-invoice number (IRN) needed before goods leave", "Switch this on if your turnover needs e-invoicing.", "bool"),
     "mis_hour": (21, "Hour of the day when the owner's daily report is made", "0 to 23, Indian time.", "number"),
     "attendance_hour": (10, "Attendance must be approved before this hour", "Client rule: before 10:00. After it, managers are alerted.", "number"),
+    "field_code": (True, "One-time code needed to mark attendance in the field", "It goes to the person's e-mail when e-mail is connected, and is shown in the app until then.", "bool"),
     "office_lat": (0, "Office latitude", "Set both to check that people are at the office when they mark attendance.", "number"),
     "office_lng": (0, "Office longitude", "", "number"),
     "office_radius_m": (200, "Distance that counts as at the office, in metres", "", "number"),
@@ -298,12 +304,13 @@ ON_STATUS: list[Callable] = []
 
 def set_status(ctx, doc, to, note=None):
     db = ctx.db
-    kind, was = TYPE_OF[type(doc)], doc.status
+    kind, was, H = TYPE_OF[type(doc)], doc.status, m.StatusHistory
     doc.status = to
     db.flush()
+    new = was == to and not db.scalar(select(H.id).where(H.doc_type == kind, H.doc_id == doc.id).limit(1))
     db.add(m.StatusHistory(company_id=doc.company_id, doc_type=kind, doc_id=doc.id, from_status=was, to_status=to, note=note, user_id=db.info.get("user_id")))
     emit(db, doc.company_id, kind, doc.id, None if isinstance(doc, m.Record) else getattr(doc, "supplier_id", None))
-    if was != to:
+    if was != to or new:
         for fn in ON_STATUS:
             fn(ctx, kind, doc, to)
 

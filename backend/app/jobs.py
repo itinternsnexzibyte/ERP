@@ -8,7 +8,7 @@ from sqlalchemy import func, literal, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from . import mis, models as m, stock
-from .core import build_ctx, notify, now, set_status
+from .core import BEFORE_COMMIT, build_ctx, notify, now, set_status
 from .db import SessionLocal, settings
 from .purchase_api import performance
 
@@ -92,10 +92,11 @@ def run_sweep():
                 try:
                     ctx = system_ctx(db, c)
                     if ctx:
-                        sweep(ctx)
-                        db.commit()
-                        mis.daily(ctx)
-                        db.commit()
+                        for work in (sweep, mis.daily):
+                            work(ctx)
+                            for fn in BEFORE_COMMIT:
+                                fn(db)
+                            db.commit()
                 except Exception:
                     db.rollback()
                     log.exception("Scheduled work failed for company %s", c.id)

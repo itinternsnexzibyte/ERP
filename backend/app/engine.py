@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Body, Depends
 from sqlalchemy import Boolean, Date, Numeric, and_, cast, func, or_, select
 
 from . import models as m
-from .core import DOCS, ON_DECISION, TYPE_OF, C, Ctx, F, J, ListQ, act, col, document, emit, expect, fact, fail, listing, need, next_no, now, r2, set_status, submit
+from .core import DOCS, ON_DECISION, TYPE_OF, C, Ctx, F, J, ListQ, act, col, document, emit, expect, fact, fail, listing, may_decide, need, next_no, now, r2, set_status, submit
 
 api = APIRouter(tags=["Registers"])
 R = m.Record
@@ -286,8 +286,14 @@ def add(kind: str, values: dict = Body(), ctx: Ctx = need()):
 
 
 def may_open(ctx, s, x):
-    if mine_only(ctx, s) and not (s.own and ctx.uid in (x.user_id, x.created_by)) and x.status != s.shared:
+    if mine_only(ctx, s) and not (s.own and ctx.uid in (x.user_id, x.created_by)) and x.status != s.shared and not asked(ctx, x):
         fail("Not found", 404)
+
+
+def asked(ctx, x):
+    """Whoever must decide about a record may read it, also after deciding."""
+    A = m.ApprovalRequest
+    return ctx.db.scalar(select(A.id).where(A.doc_type == x.kind, A.doc_id == x.id, or_(A.decided_by == ctx.uid, and_(A.status == "pending", may_decide(ctx)))).limit(1))
 
 
 @api.put("/m/{kind}/{id}")

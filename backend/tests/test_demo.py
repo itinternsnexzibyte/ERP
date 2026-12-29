@@ -1,10 +1,9 @@
 """DEMO: every business workflow of the specification, from its first step to its last, through the API the screens use.
 
 Run it with:  .venv/Scripts/python -m pytest tests/test_demo.py -v
-It uses the test database, which is wiped first, so nothing reaches the real one. What is not built is skipped with the reason."""
+It uses the test database, which is wiped first, so nothing reaches the real one. """
 from datetime import date, timedelta
 
-import pytest
 from sqlalchemy import text
 
 from app.db import SessionLocal, engine
@@ -52,6 +51,17 @@ def test_demo_w1_w9_shortage_to_purchase_and_backorder(w):
     assert (b["on_hand"], b["reserved"], b["free"]) == (7, 7, 0)
     ship_order(w, first)
     assert w.bal(pid)["on_hand"] == 2 and waiting(second)
+
+
+def test_demo_w2_field_attendance_with_a_code(w):
+    from tests.test_field import test_field_attendance_needs_a_code
+    test_field_attendance_needs_a_code(w)
+    do(w, "attendance", w.sales_executive.get("/hr/today")["record"]["id"], "approve")  # payroll waits for this
+
+
+def test_demo_own_workflow(w):
+    from tests.test_field import test_workflow_runs_its_steps_in_order
+    test_workflow_runs_its_steps_in_order(w)
 
 
 def test_demo_w2_attendance_before_ten(w):
@@ -254,4 +264,6 @@ def test_demo_price_list(w):
 
 
 def test_demo_offline_to_sync(w):
-    pytest.skip("NOT BUILT: working without internet and syncing later (M29)")
+    from tests.test_field import test_offline_change_that_no_longer_fits_is_kept, test_visit_done_without_internet
+    test_visit_done_without_internet(w)
+    test_offline_change_that_no_longer_fits_is_kept(w)

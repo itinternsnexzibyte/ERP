@@ -18,6 +18,7 @@ const I = Object.fromEntries(['Product', 'Warehouses', 'ReceiveGoods'].map((n) =
 const P = Object.fromEntries(['Reorder', 'Supplier', 'Compare', 'EnterQuote', 'NewInvoice'].map((n) => [n, pick(buy, n)]))
 const A = Object.fromEntries(['Receive', 'Books'].map((n) => [n, pick(acc, n)]))
 const V = Object.fromEntries(['PortalHome', 'PortalProfile', 'PortalQuote'].map((n) => [n, pick(portal, n)]))
+const Workflow = lazy(() => import('./pages/admin/Workflow'))
 const Z = Object.fromEntries(['Settings', 'Roles', 'Teams', 'PriceLists', 'Setup'].map((n) => [n, pick(admin, n)]))
 const boards = () => import('./pages/boards'), dealer = () => import('./pages/dealer'), ai = () => import('./pages/Assistant')
 const B = Object.fromEntries(['Board', 'Modules', 'AllBoards', 'AllModules', 'Sessions', 'OwnerDay', 'Mine'].map((n) => [n, pick(boards, n)]))
@@ -97,6 +98,7 @@ export default function App() {
           <Route path="reports" element={<M.Reports />} />
           <Route path="notifications" element={<M.Notifications />} />
           <Route path="account" element={<M.Account />} />
+          <Route path="system/workflow/:id" element={<Keyed of={Workflow} />} />
           <Route path="admin/settings" element={<Z.Settings />} />
           <Route path="admin/roles" element={<Z.Roles />} />
           <Route path="admin/teams" element={<Z.Teams />} />

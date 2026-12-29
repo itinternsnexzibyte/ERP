@@ -118,17 +118,18 @@ export function OwnerDay() {
 /** Attendance for the signed-in person, and the requests that everyone may make. */
 export function Mine() {
   const { data: d, error, refetch } = useQuery({ queryKey: ['punch'], queryFn: () => api('/hr/today') }), list = useRegisters().filter((r) => r.mine)
-  const [place, setPlace] = useState('office'), [spot, setSpot] = useState<GeolocationCoordinates | null>(null), [photo, setPhoto] = useState<File | null>(null), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), box = useRef<HTMLInputElement>(null), toast = useToast(), c = useQueryClient()
+  const [place, setPlace] = useState('office'), [spot, setSpot] = useState<GeolocationCoordinates | null>(null), [photo, setPhoto] = useState<File | null>(null), [note, setNote] = useState(''), [code, setCode] = useState(''), [got, setGot] = useState<any>(null), [busy, setBusy] = useState(false), [err, setErr] = useState(''), box = useRef<HTMLInputElement>(null), toast = useToast(), c = useQueryClient()
   const locate = () => new Promise<GeolocationCoordinates | null>((ok) => (navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => { setSpot(p.coords); ok(p.coords) }, () => ok(null), { enableHighAccuracy: true, timeout: 12000 }) : ok(null)))
   const mark = async () => {
     setBusy(true); setErr('')
     try {
       const at = place === 'home' ? null : (await locate()) ?? spot, b = new FormData()
-      b.append('place', place); if (note) b.append('note', note); if (photo) b.append('photo', photo)
+      b.append('place', place); if (note) b.append('note', note); if (photo) b.append('photo', photo); if (place === 'field') b.append('code', code)
       if (at) { b.append('lat', String(at.latitude)); b.append('lng', String(at.longitude)); b.append('accuracy', String(at.accuracy)) }
-      toast((await api('/hr/punch', b)).message); setPhoto(null); setNote(''); c.invalidateQueries()
+      toast((await api('/hr/punch', b)).message); setPhoto(null); setNote(''); setCode(''); setGot(null); c.invalidateQueries()
     } catch (e) { setErr(problem(e)) } finally { setBusy(false) }
   }
+  const ask = async () => { setErr(''); try { setGot(await api('/hr/punch/code', {})); setCode('') } catch (e) { setErr(problem(e)) } }
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading />
   const r = d.record, done = !!r?.out_at
   return (
@@ -139,7 +140,12 @@ export function Mine() {
           {err && <Flag tone="bad">{err}</Flag>}
           {done ? <p className="soft">You have marked in and out today.</p> : <>
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Where are you?">{([['office', 'Office', Building2], ['field', 'In the field', MapPin], ['home', 'Home', House]] as const).map(([k, l, I]) => <button key={k} role="radio" aria-checked={place === k} onClick={() => setPlace(k)} className="grid justify-items-center gap-1.5 rounded-xl border p-3 font-semibold rule" style={place === k ? { background: 'var(--line)', color: 'var(--on-line)' } : undefined}><I size={20} />{l}</button>)}</div>
-            {place === 'field' && <><Btn onClick={() => box.current?.click()}><Camera size={16} />{photo ? photo.name : 'Take a photo'}</Btn><input ref={box} type="file" accept="image/*" capture="environment" hidden onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} /></>}
+            {place === 'field' && <><Btn onClick={() => box.current?.click()}><Camera size={16} />{photo ? photo.name : 'Take a photo'}</Btn><input ref={box} type="file" accept="image/*" capture="environment" hidden onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+              {d.code && <div className="grid gap-3 rounded-2xl p-4" style={{ background: 'var(--sunk)' }}>
+                <div className="flex flex-wrap items-center justify-between gap-2"><b className="font-semibold">One-time code</b><Btn size="sm" onClick={ask}>{got ? 'Get a new code' : 'Get my code'}</Btn></div>
+                {got && <p className="soft text-[13.5px]" role="status">{got.sent === 'app' ? <>Your code is <b className="num text-[20px] tracking-[.18em]" style={{ color: 'var(--ink)' }}>{got.code}</b>. </> : `${got.message} `}It works once, for {got.minutes} minutes.</p>}
+                <input className="input num" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" aria-label="One-time code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+              </div>}</>}
             {place !== 'home' && <p className="soft flex items-center gap-2 text-[13.5px]"><LocateFixed size={16} />{spot ? `Location found, within ${Math.round(spot.accuracy)} m` : 'Your location is read only when you press the button.'}</p>}
             <input className="input" placeholder="Note, if needed" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
             <Btn tone="primary" size="lg" busy={busy} onClick={mark}>{r ? 'Mark out' : 'Mark in'}</Btn></>}

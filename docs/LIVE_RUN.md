@@ -22,6 +22,6 @@ One order through five dashboards. These steps were rehearsed with the ready log
 10. **Accounts:** record the customer's payment for the full amount.
 11. **Owner Command Centre:** the sale, the purchase and the money received are all on the page.
 
-**Leave out:** working offline (not built), and the AI screens, which have nothing behind them. WhatsApp messages are prepared and sent by hand.
+**Leave out:** the AI screens, which have nothing behind them. WhatsApp messages are prepared and sent by hand.
 
 **Practise first** on the saved TEST records: `python scripts/test.py open`, then http://localhost:8211.

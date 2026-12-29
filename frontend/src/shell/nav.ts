@@ -65,7 +65,7 @@ const REGISTERS: Record<string, string> = {
   purchase: 'supplier_claim rate_contract',
   inventory: 'unit_rule tree vehicle trip label',
   owner: 'alert',
-  admin: 'automation report_plan integration api_key access_review backup conflict release incident policy notify_choice',
+  admin: 'workflow workflow_run task automation offline_work report_plan integration api_key access_review backup conflict release incident policy notify_choice',
   audit: 'legal_hold finding',
 }
 const AREA_OF: Record<string, string> = Object.fromEntries(Object.entries(REGISTERS).flatMap(([a, l]) => l.split(' ').map((k) => [k, a])))

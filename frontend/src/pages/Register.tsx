@@ -45,7 +45,7 @@ export function ImportSheet({ path, template, title, fields = [], close }: { pat
 const LOADED = ['bank_txn', 'price_change', 'employee', 'itc', 'market_order', 'sku_map', 'expense', 'holiday', 'dnc', 'consent', 'spend', 'asset', 'unit_rule', 'tree', 'alias', 'opening', 'candidate', 'rate_contract', 'warranty', 'cheque', 'budget', 'commitment', 'account', 'cost_centre', 'territory', 'vehicle', 'market_settlement', 'settlement', 'call', 'dealer_target', 'warranty_rule', 'loan', 'compliance']
 
 export default function Register() {
-  const { kind = '' } = useParams(), [sp, set] = useSearchParams(), { can } = useSession(), [load, setLoad] = useState(false)
+  const { kind = '' } = useParams(), [sp, set] = useSearchParams(), { can } = useSession(), nav = useNavigate(), [load, setLoad] = useState(false)
   const { data: d, error, refetch } = useQuery({ queryKey: ['register', kind], queryFn: () => api(`/m/${kind}?size=1`) })
   const banks = useQuery({ queryKey: ['pick', 'rec.bank_account', ''], queryFn: () => api('/pick/rec.bank_account'), enabled: load && kind === 'bank_txn' }).data
   const m = d?.module
@@ -56,7 +56,7 @@ export default function Register() {
       {kind === 'interest' && can('accounts.edit') && <Post path="/books/interest" icon="calculator">Work out interest</Post>}
       {kind === 'message' && can('marketing.edit') && <FormBtn size={null} label="Statements to all" title="Send statements" sub="Prepares one message for every customer who owes money and has agreed to messages." path="/messages/statements" submit="Prepare" fields={[{ name: 'template', label: 'Template', pick: 'rec.template', required: true }]} />}
       {m.can_add && LOADED.includes(kind) && <Btn onClick={() => setLoad(true)}><Upload size={16} />Import</Btn>}
-      {m.can_add && <Btn tone="primary" onClick={() => set((p) => { p.set('new', '1'); return p })}>New {m.one.toLowerCase()}</Btn>}
+      {m.can_add && <Btn tone="primary" onClick={() => kind === 'workflow' ? nav('/app/system/workflow/new') : set((p) => { p.set('new', '1'); return p })}>New {m.one.toLowerCase()}</Btn>}
     </>}>
       <DataTable key={kind} api={`/m/${kind}`} dates open={(r) => `/app/doc/${kind}/${r.id}`} filters={[{ key: 'status', label: 'Status', options: m.statuses.map((s: string) => ({ value: s, label: words(s) })) }, ...m.filters, { key: 'overdue', label: 'Past the date', kind: 'flag' }, { key: 'mine', label: 'Mine', kind: 'flag' }]}
         empty={<Empty title={`No ${m.many.toLowerCase()} yet`} icon={m.icon}>{m.help || (m.can_add ? `Add the first one with the button above.` : 'These appear by themselves.')}</Empty>} />

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/hero.svg" width="100%" alt="NexziByte ERP. One order travels through order, shortage, RFQ, approval, shipment, receipt, dispatch and paid."></p>
+<p align="center"><img src="docs/images/hero.svg" width="100%" alt="Bhavya Sales Corporation ERP. Every order. Every rupee. Under control. One order travels from lead to quotation, order, purchase, stock, dispatch and paid."></p>
 
 <p align="center">
   <b>Sales, inventory, purchase and suppliers on the same records.</b><br>
@@ -12,11 +12,22 @@
   <a href="docs/TRACKER.md">What is built</a>
 </p>
 
+## New
+
+<img src="docs/images/new.svg" width="100%" alt="Three new parts. Work without internet: visits are saved on the phone and sent when it is back. One-time code: needed for attendance in the field, it works once. Your own workflows: drag the steps into order, and records wait for the yes.">
+
+- **Field sales without internet.** Check-ins, check-outs, finished follow-ups and new leads are saved on the phone and sent by themselves later, with the time they were done. Pages opened earlier can still be read. The first opening on a phone needs internet. New orders, attendance and photos do too.
+- **One-time code for attendance in the field.** It goes to the person's e-mail once `SMTP_*` is set, and is shown in the app until then. The owner can switch it off under Rules and company.
+- **Your own workflows.** Under Administration, Workflows: choose what starts it and drag approvals, tasks, messages and waiting days into order. The record waits until the approval is given.
+- **Supplier Portal** has its own ready login and Autofill bar.
+
 ## How an order moves
 
 <img src="docs/images/story.svg" width="100%" alt="Six steps. Sales: an order needs more than there is in stock. Purchase: the shortage goes out to suppliers. Supplier: they quote and confirm in their portal. Warehouse: goods are inspected and posted to stock. Dispatch: the waiting order is sent. Accounts: invoice, receipt and payment.">
 
 ## Workspaces
+
+<img src="docs/images/dashboards.svg" width="100%" alt="Fifteen dashboards in five rows of three, and the Supplier Portal.">
 
 The Dashboards page (`/dashboards`) shows all fifteen, five rows of three. Each has its own sign-in in the same colour as the dashboard. Three blues (navy, royal blue and light blue) alternate across the page.
 
@@ -42,7 +53,7 @@ Suppliers have a portal of their own as well. Every figure opens the records beh
 
 **Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Only the Owner and System Administrator pages have a sign-up, and a new account there waits for approval.
 
-**Ready logins:** set `DEMO_PASSWORD` on the server to switch on one login for each dashboard, with an Autofill bar on its sign-in page. While it is set, anyone who opens the site can see these logins and enter as the owner. Remove it before real work: the logins stop at once.
+**Ready logins:** set `DEMO_PASSWORD` on the server to switch on one login for each dashboard and the supplier portal, with an Autofill bar on its sign-in page. While it is set, anyone who opens the site can see these logins and enter as the owner. Remove it before real work: the logins stop at once.
 
 **TEST:** `python scripts/test.py run` runs every workflow and keeps the records in a separate database on this computer. `python scripts/test.py open` opens them. [A live run to show](docs/LIVE_RUN.md) lists the steps, login by login.
 

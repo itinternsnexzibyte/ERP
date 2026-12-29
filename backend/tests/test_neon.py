@@ -130,7 +130,7 @@ def test_ready_logins_open_their_dashboards_only_while_switched_on(w, monkeypatc
         c = TestClient(app, headers={"x-erp": "1"})
         return c, c.post("/api/auth/login", json={"email": shared.LOGINS[door][0], "password": password, "door": door})
     monkeypatch.setattr(neon, "sign_in", lambda *a: pytest.fail("shared logins never reach Neon"))
-    assert enter("owner")[1].status_code == 401 and set(shared.LOGINS) == set(DOORS) - {"supplier"}
+    assert enter("owner")[1].status_code == 401 and set(shared.LOGINS) == set(DOORS)
     start("Show@123")
     start("Show@123")  # every start repeats it
     monkeypatch.setattr(neon, "URL", HOST + "/neondb/auth")

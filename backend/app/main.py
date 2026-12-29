@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from . import accounts_api, admin_api, boards_api, dash_api, dealer_api, docs_api, engine as registers, inventory_api, jobs, modules, ops_api, portal_api, purchase_api, reports_api, sales_api  # noqa: F401
+from . import accounts_api, admin_api, boards_api, dash_api, dealer_api, docs_api, engine as registers, field_api, inventory_api, jobs, modules, ops_api, portal_api, purchase_api, reports_api, sales_api, workflow  # noqa: F401
 from . import models as m
 from .core import session_of
 from .db import SessionLocal, engine, settings
@@ -165,7 +165,7 @@ async def refused(_, e):
     return JSONResponse(e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}, e.status_code)
 
 
-for mod in (admin_api, sales_api, inventory_api, purchase_api, portal_api, dealer_api, accounts_api, ops_api, boards_api, dash_api, reports_api, docs_api, registers):
+for mod in (admin_api, sales_api, field_api, workflow, inventory_api, purchase_api, portal_api, dealer_api, accounts_api, ops_api, boards_api, dash_api, reports_api, docs_api, registers):
     app.include_router(mod.api, prefix="/api")
 
 
@@ -215,6 +215,6 @@ def web(path: str):
         return JSONResponse({"message": "Not found"}, 404)
     f = (WEB / path).resolve()
     if path and f.is_relative_to(WEB) and f.is_file():
-        return FileResponse(f, headers={"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else None)
+        return FileResponse(f, headers={"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else {"Cache-Control": "no-cache"} if path == "sw.js" else None)
     index = WEB / "index.html"
     return FileResponse(index, headers={"Cache-Control": "no-cache"}) if index.is_file() else JSONResponse({"message": "The web app is not built yet. Run npm run build in frontend."}, 503)

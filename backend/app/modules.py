@@ -3,7 +3,7 @@
 What a step does to stock or money lives in books.py and flows.py."""
 from datetime import date
 
-from . import books as b, flows as f
+from . import books as b, flows as f, workflow as w
 from .core import col
 from .engine import ROWS, Module, Step, count, find, R
 
@@ -18,6 +18,8 @@ ROWS.update({
     "interco": ["product_id!|Product|product", "qty!|Quantity|number", "rate!|Rate|money", "tax|GST %|percent"],
     "stop": ["place!|Stop", "document|Dispatch or bill number", "done|Delivered|bool"],
     "slab": ["from_amount!|From sales of|money", "pct!|Rebate %|percent"],
+    "condition": ["field!|Look at", "is!|Is|select|equal,not_equal,at_least,at_most,contains,empty,filled", "value|Value"],
+    "step": ["do!|Step|select|approval,task,tell,wait", "role|Role|role", "text|Task or message", "days|Days|number"],
     "score": ["topic!|Topic", "score!|Score out of 10|number", "comment|Comment"],
 })
 WHY = "reason!|Reason|textarea"
@@ -199,6 +201,14 @@ M("dealer_target", "Dealer target", "Dealer targets", "sales", "DG", "customer_i
 # ---------------------------------------------------------------- owner, system, audit
 M("alert", "Alert", "Alert centre", "owner", "ALT", "title|What happened", "about|About", "level|Level|select|info,warning,critical", "link|Open", start="open", flow="open seen resolved", make=False, editable="none", icon="siren", edit="owner.dashboard", steps=[Step("seen", "Seen", "open", "seen"), Step("fix", "Resolved", "open seen", "resolved", ask=["note|What was done|textarea"], tone="primary", icon="check")])
 M("automation", "Rule", "Alert and workflow rules", "admin", "RL", "title!|Name", "record!|When this kind of record", "becomes!|Reaches this status", "role!|Tell everyone with the role|role", "text|Message", "min_amount|Only from this amount|money", steps=ON, icon="workflow", help="For example: record 'invoice', status 'paid', tell the Owner. The names are the ones in the address of a record's page.")
+M("workflow", "Workflow", "Workflows", "admin", "WF", "title!|Name", "record!|When this kind of record", "becomes!|Reaches this state", "match|Conditions|select|all,any", "conditions|Only if|rows:condition", "steps!|Steps|rows:step", "notes|Notes|textarea",
+  steps=ON, editable="active inactive", icon="workflow", calc=w.check, cols="title record becomes", help="Draw your own: when a record reaches a state, ask for an approval, give a task, tell people or wait, in the order you choose.")
+M("workflow_run", "Running workflow", "Running workflows", "admin", "WR", "title|Workflow and record", "on_date|Started|date", "user_id|Started by|staff", start="running", flow="running waiting_approval waiting_task waiting_date done", own="see", make=False, editable="none", icon="route",
+  panels=w.run_panels, steps=[Step("release", "Release the record", "waiting_approval refused waiting_task waiting_date", "released", ask=[WHY], do=w.release, tone="danger", confirm="The rest of this workflow is skipped and the record can move on.")])
+M("task", "Task", "Tasks", "admin", "TSK", "title!|What must be done", "user_id!|Person|staff", "due_on|Due|date", "about|About", "notes|Notes|textarea", start="open", flow="open done", own=True, icon="list-checks", panels=w.record_panel,
+  steps=[Step("done", "Mark as done", "open", "done", ask=["note|What was done|textarea"], do=w.task_done, tone="primary", icon="check", perm="own")], help="Your own list, and the tasks that workflows give you.")
+M("offline_work", "Offline work", "Work done without internet", "admin", "OW", "title|What", "user_id|Person|staff", "done_at|Done at|datetime", "sent_at|Sent at|datetime", "minutes|Sent this many minutes later|number", start="saved", flow="saved", own="see", make=False, editable="none", icon="cloud-off",
+  help="Done on a phone with no internet and sent later. The time comes from the phone's own clock.")
 M("report_plan", "Scheduled report", "Scheduled reports", "admin", "RP", "title!|Name", "report!|Report||The short name in the report's address, or owner_day for the owner's daily figures", "every!|How often|select|day,week,month", "emails!|Send to||E-mail addresses with commas between them", "last_on|Last sent|date", steps=ON, icon="calendar-clock")
 M("integration", "Outside service", "Outside services", "admin", "IG", "title!|Service", "purpose!|For|select|GST e-invoice,E-way bill,Bank feed,Payment gateway,WhatsApp,AI voice,Social media,Marketplace,E-mail,SMS,Maps", "provider|Provider", "due_on|Access ends on|date", "contact|Who can help", start="not_connected", flow="not_connected connected", steps=[Step("on", "Working", "not_connected failed", "connected", tone="primary"), Step("fail", "Not working", "connected", "failed", ask=[WHY]), Step("off", "Switched off", "connected failed", "not_connected")], icon="plug-zap", help="A register of the services the business depends on. Keep passwords and keys out of it.")
 M("api_key", "Access key", "Access keys", "admin", "KY", "title!|What uses it", "can!|It may|select|send_leads", "source|Lead source name", "ends_with|Key ends with", start="new", flow="new active revoked", editable="new active", edit="settings.manage", icon="key-round", cols="title can source ends_with", on_new=f.new_key, steps=[Step("show", "Make the key", "new active", "active", do=f.show_key, tone="primary", confirm="An earlier key of this entry stops working."), Step("revoke", "Revoke", "active", "revoked", tone="danger")])
