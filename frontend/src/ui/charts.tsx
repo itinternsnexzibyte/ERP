@@ -7,7 +7,7 @@ import { cx, ease, Panel, Empty } from './kit'
 
 /* One measure per axis, thin marks, text in text inks, a tooltip on every mark, and a table behind every chart. */
 /* Pastel fills; every mark also has its label or a table, so colour never carries the meaning alone. */
-export const SERIES = ['var(--sales)', 'var(--inventory)', 'var(--purchase)', 'var(--supplier)', 'var(--accounts)', 'var(--owner)']
+export const SERIES = ['var(--sales)', 'var(--inventory)', 'var(--purchase)', ...['sales', 'inventory', 'purchase'].map((x) => `color-mix(in oklab, var(--${x}) 62%, var(--ink))`)]
 type P = { label: string; value: number; link?: string; [k: string]: any }
 const label = (s: string) => (/^\d{4}-\d{2}$/.test(s) ? month(s) : /^\d{4}-\d{2}-\d{2}$/.test(s) ? shortDay(s) : s.includes('_') || /^[a-z]/.test(s) ? words(s) : s)
 

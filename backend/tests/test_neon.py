@@ -86,15 +86,19 @@ def test_added_by_the_administrator_means_no_sign_up(w, keys, monkeypatch):
 def test_someone_who_signs_up_waits_for_a_role(w, keys, monkeypatch):
     monkeypatch.setattr(neon, "join", lambda *a: "confirm")
     monkeypatch.setattr(neon, "sign_in", lambda e, p: (neon.check(token(sub="neon-9", email="walk.in@test.test")), {}))
-    c, me = TestClient(app, headers={"x-erp": "1"}), dict(email="walk.in@test.test", password="Long-enough-1")
+    c, me = TestClient(app, headers={"x-erp": "1"}), dict(email="walk.in@test.test", password="Long-enough-1", door="system")
+    for door in ("hr", "inventory", "dealer", ""):  # everyone else has to be added first
+        assert c.post("/api/auth/join", json=me | {"door": door}).status_code == 403
+        assert c.post("/api/auth/login", json=me | {"door": door}).status_code == 403
+    assert not w.owner.get("/admin/users", waiting="true")["items"]
     assert c.post("/api/auth/join", json=me).json() == {"step": "confirm"}
     assert c.post("/api/auth/join", json=me | {"email": "nonsense"}).status_code >= 400
     for _ in range(2):  # trying again does not make a second account
-        r = c.post("/api/auth/login", json=me | {"door": "inventory"})
+        r = c.post("/api/auth/login", json=me)
         assert r.status_code == 403 and r.json()["need"] == "wait" and "erp_session" not in r.cookies
     assert c.get("/api/auth/me").status_code == 401
     rows = w.owner.get("/admin/users", waiting="true")["items"]
-    assert [(r["email"], r["access"], r["role"]) for r in rows] == [("walk.in@test.test", "waiting", None)] and rows[0]["wants"] == "inventory"
+    assert [(r["email"], r["access"], r["role"]) for r in rows] == [("walk.in@test.test", "waiting", None)] and rows[0]["wants"] == "system"
     assert any("walk.in@test.test" in n["body"] for n in w.owner.get("/notifications")["items"])
     role = next(r["value"] for r in w.owner.get("/lookups")["roles"] if r["label"] == "Storekeeper")
     w.owner.put(f"/admin/users/{rows[0]['id']}", dict(name="Walk In", email="walk.in@test.test", role_id=role, active=True))

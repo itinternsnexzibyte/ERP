@@ -71,14 +71,14 @@ function Enter() {
   return <div className="mt-8 flex flex-wrap gap-3">{me && <Btn tone="primary" size="lg" go onClick={() => nav(me.home)}>Open your workspace</Btn>}<Btn tone={me ? 'glass' : 'primary'} size="lg" onClick={toDoors}>Choose your dashboard</Btn></div>
 }
 
-/** One card for each dashboard. It opens that dashboard's own page, where people sign in or sign up. */
+/** One card for each dashboard. It opens that dashboard's own page, in the same colour as the card. */
 const Doors = () => (
   <section id="dashboards" className="scroll-mt-16 bg-white">
     <div className="mx-auto max-w-[1240px] px-5 py-16 sm:px-8">
       <h2 className="!text-[clamp(30px,3.8vw,48px)]">Choose your dashboard</h2>
-      <ul className="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[...DOORS, SUPPLIER].map((d) => (
-        <li key={d.key}><Link to={`/enter/${d.key}/login`} className="group flex h-full items-start gap-4 rounded-[22px] p-5 transition-shadow hover:shadow-lg" style={{ background: WASH }}>
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: FILL }}><Icon name={d.icon} size={23} /></span>
+      <ul className="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[...DOORS.slice(0, 9), SUPPLIER, ...DOORS.slice(9)].map((d) => (
+        <li key={d.key} data-line={d.line}><Link to={`/enter/${d.key}/login`} className="group flex h-full items-start gap-4 rounded-[22px] p-5 transition-shadow hover:shadow-lg" style={{ background: 'var(--deep)' }}>
+          <span className="grid size-12 shrink-0 place-items-center rounded-2xl" style={{ background: 'var(--line)' }}><Icon name={d.icon} size={23} /></span>
           <span className="flex-1"><h3 className="!text-[18.5px] !font-bold">{d.name}</h3><span className="mt-1 block text-[14.5px] leading-snug opacity-80">{d.text}</span></span>
           <ArrowRight size={18} className="mt-1 shrink-0 opacity-50 transition-opacity group-hover:opacity-100" />
         </Link></li>))}</ul>
@@ -125,7 +125,7 @@ export default function Landing() {
     <div data-line="sales" data-theme="light" className="h-full overflow-y-auto bg-white" style={{ color: INK, ['--ink' as any]: INK, ['--line' as any]: FILL, ['--deep' as any]: WASH, ['--on-line' as any]: INK, ['--on-deep' as any]: INK, ['--card' as any]: '#fff' }} onScroll={(e) => set(e.currentTarget.scrollTop < 60)}>
       <header className={cx('fixed inset-x-0 top-0 z-40 transition-colors duration-300', top ? '' : 'bg-white shadow-lg')}>
         <div className="mx-auto flex h-[68px] max-w-[1240px] items-center gap-3 px-5 sm:px-8"><Logo size={32} /><span className="flex-1" /><a href="#dashboards" className="mr-3 hidden font-semibold hover:underline md:block">Dashboards</a><a href="#systems" className="mr-3 hidden font-semibold hover:underline md:block">Systems</a><a href="#control" className="mr-3 hidden font-semibold hover:underline md:block">Control</a>
-          {me ? <Btn tone="primary" onClick={() => nav(me.home)}>Workspace</Btn> : <Btn tone="primary" onClick={toDoors}>Sign in</Btn>}</div>
+          {me && <Btn tone="primary" onClick={() => nav(me.home)}>Workspace</Btn>}</div>
       </header>
       <main>
         <Journey />

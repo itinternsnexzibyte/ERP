@@ -4,7 +4,7 @@ import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
-import { DOOR, inside } from '@/lib/doors'
+import { DOOR, inside, SIGN_UP } from '@/lib/doors'
 import { useNeon, useSession } from '@/lib/session'
 import { Icon } from '@/ui/icons'
 import { problem, useToast, Btn } from '@/ui/kit'
@@ -96,7 +96,7 @@ const RULE = 'At least 10 characters with letters and numbers.'
 export function SignUp() {
   const door = useDoor(), enter = useEnter(), neon = useNeon()
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [step, setStep] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false)
-  const start = async (e: React.FormEvent) => { e.preventDefault(); setErr(null); setBusy(true); try { const { step } = await api('/auth/join', { email, password }); if (step === 'signin') await finish('', step); else setStep(step) } catch (x) { setErr(x as ApiError) } finally { setBusy(false) } }
+  const start = async (e: React.FormEvent) => { e.preventDefault(); setErr(null); setBusy(true); try { const { step } = await api('/auth/join', { email, password, door }); if (step === 'signin') await finish('', step); else setStep(step) } catch (x) { setErr(x as ApiError) } finally { setBusy(false) } }
   const finish = async (code: string, now = step) => {
     if (now === 'confirm') await api('/auth/confirm', { email, code })
     if (now === 'reset') await api('/auth/reset', { email, token: code, password })
@@ -104,6 +104,7 @@ export function SignUp() {
     const go = (d?: string) => enter({ email, password, door: d })
     await go(door).catch((x) => { const at = elsewhere(x); if (at !== undefined) return go(at || undefined); if (x.data?.need === 'wait') return setStep('wait'); throw x })
   }
+  if (!door || !SIGN_UP.includes(door)) return <Navigate to={way(door ?? 'owner', door ? 'login' : 'signup')} replace />
   if (step === 'wait') return <Waiting email={email} door={door} />
   return (
     <Frame door={door}>
@@ -141,8 +142,8 @@ export function Login() {
   const first = need === 'choose', at = elsewhere(err)
   return (
     <Frame door={door}>
-      {neon && !first && <Tabs at="in" door={door} />}
-      <Head door={door} title={first ? 'Welcome' : 'Sign in'}>{first ? 'Your administrator has already added you. Choose your password now; you use it from here on.' : neon ? 'Use your e-mail and password. If your administrator added you, sign in directly.' : 'Use the account your administrator gave you.'}</Head>
+      {neon && !first && door && SIGN_UP.includes(door) && <Tabs at="in" door={door} />}
+      <Head door={door} title={first ? 'Welcome' : 'Sign in'}>{first ? 'Your administrator has already added you. Choose your password now; you use it from here on.' : neon ? door && SIGN_UP.includes(door) ? 'Use your e-mail and password.' : 'Use the e-mail address your administrator added. The first time, type the password you want to use.' : 'Use the account your administrator gave you.'}</Head>
       <form onSubmit={send} className="grid gap-4">
         {err && !first && <Wrong key={Date.now()}>{problem(err)}{at !== undefined && <Link className="ml-1 underline" to={way(at || undefined, 'login')}>Go to the right page</Link>}</Wrong>}
         <Text label="E-mail" type="email" value={email} onChange={setEmail} auto="username" />

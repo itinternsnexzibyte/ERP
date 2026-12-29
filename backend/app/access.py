@@ -96,3 +96,13 @@ DOORS = {
     "inventory": ("Inventory and Warehouse", "/app/inventory", "inventory.dashboard"), "hr": ("HR and Payroll", "/app/hr", "hr.view"), "performance": ("Employee Performance", "/app/performance", "perf.view"),
     "bank": ("Banking and Treasury", "/app/bank", "bank.view"), "make": ("Manufacturing", "/app/make", "make.view"), "service": ("Workshop and Service", "/app/service", "service.view"),
     "marketing": ("Marketing and CRM", "/app/marketing", "marketing.view"), "audit": ("Auditor", "/app/audit", "audit.view"), "system": ("System Administrator", "/app/system", "it.view"), "supplier": ("Supplier Portal", "/supplier", "portal.use")}
+
+# Only these two may be asked for by signing up. Everywhere else the administrator adds the e-mail address first.
+SIGN_UP = ("owner", "system")
+
+
+def opens(home):
+    """The dashboard a role starts on, from its home page."""
+    home = {"/app/warehouse": "/app/inventory", "/app/admin/users": "/app/system"}.get(home, home)
+    fits = [(len(page), name) for name, page, _ in DOORS.values() if home == page or home.startswith(page + "/")]
+    return max(fits)[1] if fits else None

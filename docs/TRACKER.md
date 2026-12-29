@@ -2,7 +2,7 @@
 
 ## Built
 
-- [x] Landing page, a card, sign-in and sign-up for each dashboard, one fixed colour each, password reset, sessions, optional sign-in through Neon Auth
+- [x] Landing page, a card and sign-in for each dashboard, sign-up for owner and administrator only, three colours, password reset, sessions, optional sign-in through Neon Auth
 - [x] Owner page with company setup steps, companies, roles, permissions, teams, approval limits, delegation, audit trail
 - [x] **Sales:** leads, import, assignment, follow-ups, customers, pipeline board, quotations, orders, price lists, targets, incentives, collections
 - [x] **Field sales:** day plan, map, check-in and check-out with location, visit results

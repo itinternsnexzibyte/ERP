@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session as Db
 from . import models as m
 from . import neon
 from . import engine
-from .access import DOORS, PERMISSIONS
+from .access import DOORS, PERMISSIONS, SIGN_UP, opens
 from .core import C, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
 from .db import settings
 from .docs_api import BUILD, VIEW
@@ -62,6 +62,8 @@ def name_of(address):
 
 def signed_up(db, address, door=None):
     """Someone nobody added: the account exists but opens nothing until the administrator gives it a role."""
+    if door not in SIGN_UP:
+        fail("This e-mail address has not been given access yet. Ask your administrator to add it, then sign in here.", 403)
     company = db.scalar(select(m.Company).where(m.Company.active).order_by(m.Company.id).limit(1)) or fail("The company has not been set up yet.", 403)
     user = U(email=address, name=name_of(address), password_hash=ph.hash(secrets.token_urlsafe(24)))
     db.add(user)
@@ -132,9 +134,11 @@ def neon_only():
 
 
 @api.post("/auth/join", tags=["Sign-in"])
-def join(request: Request, address: str = Body(alias="email"), password: str = Body(), db: Db = Depends(get_db, scope="function")):
+def join(request: Request, address: str = Body(alias="email"), password: str = Body(), door: str = Body(""), db: Db = Depends(get_db, scope="function")):
     """Sign up with Neon Auth: choose a password, then confirm the address with the e-mailed code."""
     neon_only()
+    if door not in SIGN_UP:
+        fail("Sign-up is only for the owner and the administrator. If your e-mail address was added, sign in directly.", 403)
     limit(f"join:{request.client.host if request.client else '?'}", 10, 300)
     address = address.strip().lower()
     limit(f"mail:{address}", 10, 300)
@@ -303,7 +307,7 @@ def lookups(ctx: Ctx = need()):
     sells = {"sales_manager", "team_leader", "sales_executive", "field_executive", "inside_sales", "sales_admin"}
     buys = {"purchase_manager", "purchase_leader", "purchase_executive", "procurement_officer"}
     return {"warehouses": opts(m.Warehouse, "name", m.Warehouse.active, *ctx.in_wh(m.Warehouse.id)), "all_warehouses": opts(m.Warehouse, "name", m.Warehouse.active), "sources": opts(m.LeadSource, "name", m.LeadSource.active), "categories": opts(m.ProductCategory), "units": opts(m.ProductUnit, "code"), "departments": opts(m.Department), "teams": opts(m.Team, "name", m.Team.active), "branches": opts(m.Branch),
-            "stages": [dict(value=s.id, label=s.name, kind=s.kind) for s in db.scalars(select(m.PipelineStage).where(m.PipelineStage.company_id == c).order_by(m.PipelineStage.position))], "roles": opts(m.Role),
+            "stages": [dict(value=s.id, label=s.name, kind=s.kind) for s in db.scalars(select(m.PipelineStage).where(m.PipelineStage.company_id == c).order_by(m.PipelineStage.position))], "roles": [r | {"opens": opens(r.pop("home"))} for r in opts(m.Role, home="home")],
             "staff": [dict(value=s.id, label=s.name, hint=s.role) for s in staff], "sellers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in sells], "buyers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in buys], "settings": {k: ctx.setting(k) for k in SETTINGS}}
 
 

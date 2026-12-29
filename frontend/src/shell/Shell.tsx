@@ -61,13 +61,13 @@ function Bells({ portal }: { portal?: Portal }) {
     <div ref={box} className="relative">
       <button className="icon-btn relative" onClick={() => set(!open)} aria-label={`Notifications, ${me.unread} unread`} aria-expanded={open}>
         <motion.span key={me.unread} animate={me.unread ? { rotate: [0, -16, 13, -8, 0] } : undefined} transition={{ duration: 0.55 }}><Bell size={19} /></motion.span>
-        {me.unread > 0 && <motion.span key={`n${me.unread}`} initial={{ scale: 0 }} animate={{ scale: 1 }} className="num absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold text-white" style={{ background: '#d11a5b' }}>{me.unread > 99 ? '99+' : me.unread}</motion.span>}
+        {me.unread > 0 && <motion.span key={`n${me.unread}`} initial={{ scale: 0 }} animate={{ scale: 1 }} className="num absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold text-white" style={{ background: '#86280c' }}>{me.unread > 99 ? '99+' : me.unread}</motion.span>}
       </button>
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: -8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.98 }} transition={{ duration: 0.18 }} className="card fixed right-3 z-50 mt-2 w-[min(94vw,390px)] origin-top-right overflow-hidden sm:absolute sm:right-0" style={{ background: 'var(--raise)', boxShadow: 'var(--shadow-lg)' }}>
             <div className="panel-head pb-2"><h2 className="flex-1">Notifications</h2>{me.unread > 0 && <button className="linkish text-[13px]" onClick={() => read()}>Mark all as read</button>}</div>
-            <ul className="max-h-[56vh] overflow-auto">{(data?.items ?? []).slice(0, 12).map((n: any) => <li key={n.id}><button className="flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-(--mute-bg)" onClick={() => { if (!n.read_at) read([n.id]); set(false); if (n.link) nav(n.link) }}><span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: n.read_at ? 'var(--rule-strong)' : { bad: '#d11a2a', warn: '#d98a00', good: '#0f9d63' }[n.tone as string] ?? 'var(--line)' }} /><span className="flex-1"><b className="block font-semibold">{n.title}</b><span className="soft block text-[13.5px]">{n.body}</span><span className="faint text-[12.5px]">{ago(n.at)}</span></span></button></li>)}{!data?.items?.length && <li className="soft px-5 py-8 text-center">You are up to date.</li>}</ul>
+            <ul className="max-h-[56vh] overflow-auto">{(data?.items ?? []).slice(0, 12).map((n: any) => <li key={n.id}><button className="flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-(--mute-bg)" onClick={() => { if (!n.read_at) read([n.id]); set(false); if (n.link) nav(n.link) }}><span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: n.read_at ? 'var(--rule-strong)' : { bad: 'var(--bad)', warn: 'var(--purchase)', good: 'var(--inventory)' }[n.tone as string] ?? 'var(--line)' }} /><span className="flex-1"><b className="block font-semibold">{n.title}</b><span className="soft block text-[13.5px]">{n.body}</span><span className="faint text-[12.5px]">{ago(n.at)}</span></span></button></li>)}{!data?.items?.length && <li className="soft px-5 py-8 text-center">You are up to date.</li>}</ul>
             <button className="linkish w-full border-t py-3 rule" onClick={() => { set(false); nav(`/${portal ?? 'app'}/notifications`) }}>See all</button>
           </motion.div>
         )}
@@ -106,9 +106,7 @@ export function Shell({ portal }: { portal?: Portal }) {
   const found = spaceOf(at.pathname)
   if (found && spaces.some((s) => s.key === found)) kept.current = found
   const homeKey = spaceOf(me.home) ?? spaces[0]?.key
-  // Field sales and performance are dashboards of their own inside a department, so they keep their own colour.
   const line = kept.current || homeKey, space = spaces.find((s) => s.key === line) ?? spaces[0]
-  const look = line === 'sales' && (me.home === '/app/sales/me' || at.pathname === '/app/sales/me') ? 'field' : at.pathname === '/app/performance' ? 'performance' : line
   useEffect(() => { setMenu(false) }, [at.pathname])
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind((x) => !x) } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
   const everything = [...spaces.flatMap((s) => s.groups.flatMap((g) => g[1])), ...(portal ? [] : SHARED)].filter((x) => ok(x.need)).filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
@@ -119,7 +117,7 @@ export function Shell({ portal }: { portal?: Portal }) {
     </NavLink>
   )
   const side = (
-    <div className="flex h-full" data-line={look}>
+    <div className="flex h-full" data-line={line}>
       {spaces.length > 1 && (
         <div className="flex w-[66px] shrink-0 flex-col items-center gap-1 overflow-y-auto py-4 no-bar" style={{ background: 'var(--card)', borderRight: '1px solid var(--rule)' }}>
           <button onClick={() => nav('/app')} className="mb-3 shrink-0" style={{ color: 'var(--tone)' }} aria-label="Home"><Mark size={34} /></button>
@@ -139,7 +137,7 @@ export function Shell({ portal }: { portal?: Portal }) {
     </div>
   )
   return (
-    <div className="flex h-full" data-line={look}>
+    <div className="flex h-full" data-line={line}>
       <aside className="no-print hidden lg:block">{side}</aside>
       <AnimatePresence>
         {menu && <div className="fixed inset-0 z-[60] lg:hidden"><motion.div className="absolute inset-0 bg-[#120d1f]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMenu(false)} /><motion.div className="absolute inset-y-0 left-0" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 360, damping: 38 }}>{side}<button className="absolute top-4 -right-12 grid size-10 place-items-center rounded-full bg-white text-black" onClick={() => setMenu(false)} aria-label="Close menu"><X size={20} /></button></motion.div></div>}

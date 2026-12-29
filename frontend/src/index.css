@@ -5,40 +5,29 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Every department has its own pastel. --line is its fill, --deep the paler wash behind menus and headers, --tone the readable shade for text, icons and thin lines. */
-:root {
-  --sales: #c3b5f2; --inventory: #9edcc9; --purchase: #f9c2a0; --supplier: #a9cdf5; --accounts: #f0d68a; --owner: #f3b3c8; --admin: #bcc7d6; --hr: #a3dbe4; --bank: #bcd8a4; --make: #e3c6ac; --service: #b3bdf5; --marketing: #e2b5ea; --audit: #d0cabc; --field: #cbe288; --performance: #d3b1c4; --dealer: #f7b8b0;
-  --sales-deep: #ebe5fc; --inventory-deep: #daf3ea; --purchase-deep: #fde8da; --supplier-deep: #e0edfc; --accounts-deep: #faf0d2; --owner-deep: #fce4ec; --admin-deep: #e8edf3; --hr-deep: #dcf3f7; --bank-deep: #e8f3de; --make-deep: #f6ebdf; --service-deep: #e5e8fd; --marketing-deep: #f7e6f9; --audit-deep: #f3f1eb; --field-deep: #f1f8dc; --performance-deep: #f6eaf1; --dealer-deep: #fde4e1;
-  --sales-tone: #5b43a8; --inventory-tone: #17695a; --purchase-tone: #95481b; --supplier-tone: #275f9e; --accounts-tone: #745609; --owner-tone: #97325a; --admin-tone: #465469; --hr-tone: #1c6472; --bank-tone: #48692b; --make-tone: #785030; --service-tone: #3f4d9e; --marketing-tone: #803a8d; --audit-tone: #5d553f; --field-tone: #51660f; --performance-tone: #7d3f60; --dealer-tone: #943f38;
+/* Three colours in all: purple, mint and peach. --line is the fill, --deep the pale wash behind menus and headers, --tone the readable shade for text, icons and thin lines. */
+:root, [data-theme='light'] {
+  --sales: #c3b5f2; --sales-deep: #ebe5fc; --sales-tone: #5b43a8;
+  --inventory: #9edcc9; --inventory-deep: #daf3ea; --inventory-tone: #17695a;
+  --purchase: #f9c2a0; --purchase-deep: #fde8da; --purchase-tone: #95481b;
   --bg: #f8f7fb; --card: #fff; --raise: #fff; --sunk: #eeecf2; --ink: #1b1726; --soft: #5d5870; --faint: #787389; --rule: #e3e0ea; --rule-strong: #cbc6d6;
-  --good: #0b7a4b; --good-bg: #dcf5e8; --warn: #8a5300; --warn-bg: #fdeecb; --bad: #b4232a; --bad-bg: #fde4e4; --info: #1f5fbf; --info-bg: #e2edfc; --mute-bg: #eae8f0;
+  --good: #17695a; --good-bg: #daf3ea; --warn: #95481b; --warn-bg: #fde8da; --bad: #86280c; --bad-bg: #f9c2a0; --info: #5b43a8; --info-bg: #ebe5fc; --mute-bg: #eae8f0;
   --shadow: 0 1px 2px rgb(27 23 38 / .05), 0 8px 24px -12px rgb(27 23 38 / .14); --shadow-lg: 0 30px 70px -20px rgb(27 23 38 / .38);
   --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: #2a2438; --on-deep: #2a2438;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 [data-theme='dark'] {
-  --sales-deep: color-mix(in srgb, #c3b5f2 17%, #17151f); --inventory-deep: color-mix(in srgb, #9edcc9 17%, #17151f); --purchase-deep: color-mix(in srgb, #f9c2a0 17%, #17151f); --supplier-deep: color-mix(in srgb, #a9cdf5 17%, #17151f); --accounts-deep: color-mix(in srgb, #f0d68a 17%, #17151f); --owner-deep: color-mix(in srgb, #f3b3c8 17%, #17151f); --admin-deep: color-mix(in srgb, #bcc7d6 17%, #17151f); --hr-deep: color-mix(in srgb, #a3dbe4 17%, #17151f); --bank-deep: color-mix(in srgb, #bcd8a4 17%, #17151f); --make-deep: color-mix(in srgb, #e3c6ac 17%, #17151f); --service-deep: color-mix(in srgb, #b3bdf5 17%, #17151f); --marketing-deep: color-mix(in srgb, #e2b5ea 17%, #17151f); --audit-deep: color-mix(in srgb, #d0cabc 17%, #17151f); --field-deep: color-mix(in srgb, #cbe288 17%, #17151f); --performance-deep: color-mix(in srgb, #d3b1c4 17%, #17151f); --dealer-deep: color-mix(in srgb, #f7b8b0 17%, #17151f);
-  --sales-tone: #c3b5f2; --inventory-tone: #9edcc9; --purchase-tone: #f9c2a0; --supplier-tone: #a9cdf5; --accounts-tone: #f0d68a; --owner-tone: #f3b3c8; --admin-tone: #bcc7d6; --hr-tone: #a3dbe4; --bank-tone: #bcd8a4; --make-tone: #e3c6ac; --service-tone: #b3bdf5; --marketing-tone: #e2b5ea; --audit-tone: #d0cabc; --field-tone: #cbe288; --performance-tone: #d3b1c4; --dealer-tone: #f7b8b0; --on-deep: #efecf7;
+  --sales-deep: color-mix(in srgb, #c3b5f2 17%, #17151f); --sales-tone: #c3b5f2;
+  --inventory-deep: color-mix(in srgb, #9edcc9 17%, #17151f); --inventory-tone: #9edcc9;
+  --purchase-deep: color-mix(in srgb, #f9c2a0 17%, #17151f); --purchase-tone: #f9c2a0;
+  --on-deep: #efecf7;
   --bg: #100e16; --card: #17151f; --raise: #201d2b; --sunk: #0c0a11; --ink: #efecf7; --soft: #aaa4bc; --faint: #7d778f; --rule: #2a2637; --rule-strong: #3d384e;
-  --good: #58d79b; --good-bg: #0d3324; --warn: #f0be5a; --warn-bg: #3a2a08; --bad: #ff8f90; --bad-bg: #421619; --info: #8dbaff; --info-bg: #12294d; --mute-bg: #272336;
+  --good: #9edcc9; --good-bg: #17392f; --warn: #f9c2a0; --warn-bg: #3b2415; --bad: #ff9d6e; --bad-bg: #54230c; --info: #c3b5f2; --info-bg: #2d2548; --mute-bg: #272336;
   --shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 10px 30px -14px rgb(0 0 0 / .8); --shadow-lg: 0 30px 80px -20px #000;
 }
-[data-line='sales'] { --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone) }
-[data-line='inventory'] { --line: var(--inventory); --deep: var(--inventory-deep); --tone: var(--inventory-tone) }
-[data-line='purchase'] { --line: var(--purchase); --deep: var(--purchase-deep); --tone: var(--purchase-tone) }
-[data-line='supplier'] { --line: var(--supplier); --deep: var(--supplier-deep); --tone: var(--supplier-tone) }
-[data-line='accounts'] { --line: var(--accounts); --deep: var(--accounts-deep); --tone: var(--accounts-tone) }
-[data-line='owner'] { --line: var(--owner); --deep: var(--owner-deep); --tone: var(--owner-tone) }
-[data-line='admin'] { --line: var(--admin); --deep: var(--admin-deep); --tone: var(--admin-tone) }
-[data-line='hr'] { --line: var(--hr); --deep: var(--hr-deep); --tone: var(--hr-tone) }
-[data-line='bank'] { --line: var(--bank); --deep: var(--bank-deep); --tone: var(--bank-tone) }
-[data-line='make'] { --line: var(--make); --deep: var(--make-deep); --tone: var(--make-tone) }
-[data-line='service'] { --line: var(--service); --deep: var(--service-deep); --tone: var(--service-tone) }
-[data-line='marketing'] { --line: var(--marketing); --deep: var(--marketing-deep); --tone: var(--marketing-tone) }
-[data-line='audit'] { --line: var(--audit); --deep: var(--audit-deep); --tone: var(--audit-tone) }
-[data-line='field'] { --line: var(--field); --deep: var(--field-deep); --tone: var(--field-tone) }
-[data-line='performance'] { --line: var(--performance); --deep: var(--performance-deep); --tone: var(--performance-tone) }
-[data-line='dealer'] { --line: var(--dealer); --deep: var(--dealer-deep); --tone: var(--dealer-tone) }
+[data-line='sales'], [data-line='owner'], [data-line='admin'], [data-line='dealer'], [data-line='marketing'] { --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone) }
+[data-line='inventory'], [data-line='supplier'], [data-line='make'], [data-line='service'] { --line: var(--inventory); --deep: var(--inventory-deep); --tone: var(--inventory-tone) }
+[data-line='purchase'], [data-line='accounts'], [data-line='bank'], [data-line='hr'], [data-line='audit'] { --line: var(--purchase); --deep: var(--purchase-deep); --tone: var(--purchase-tone) }
 
 @layer base {
   * { min-width: 0 }

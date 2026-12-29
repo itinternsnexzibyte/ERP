@@ -18,7 +18,7 @@
 
 ## Workspaces
 
-Every dashboard has a card on the home page, its own sign-in and sign-up, and one fixed pastel colour.
+Every dashboard has a card on the home page and its own sign-in, in the same colour as the dashboard. Three colours are used: purple for the company and selling, mint for goods, peach for buying, money and people.
 
 | Dashboard | What people do there |
 |---|---|
@@ -40,7 +40,7 @@ Every dashboard has a card on the home page, its own sign-in and sign-up, and on
 
 Suppliers have a portal of their own as well. Every figure opens the records behind it. 93 reports download as PDF, Excel or CSV.
 
-**Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Anyone else signs up on a dashboard's page and waits for approval.
+**Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Only the Owner and System Administrator pages have a sign-up, and a new account there waits for approval.
 
 **AI:** the assistant, insight cards and AI calling are screens only. Nothing behind them is connected.
 
