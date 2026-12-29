@@ -111,15 +111,24 @@ def picture(data, box=21 * mm):
     return [im]
 
 
+def letterhead(company, title, under=()):
+    """Our name and details on the left, what the paper is on the right."""
+    reach = "  |  ".join(v for v in (f"Phone: {company.phone}" if company.phone else "", f"E-mail: {company.email}" if company.email else "") if v)
+    left = [P(company.name, 17, NAVY, True)] + [P(v, 8.5, SOFT) for v in (company.address, reach, f"GSTIN: {company.gstin}" if company.gstin else "") if v]
+    W = 180 * mm
+    return [Table([[left, [P(title, 17, NAVY, True, 2), *under]]], colWidths=[W * .62, W * .38], style=FLAT), Spacer(1, 3 * mm), Table([[""]], colWidths=[W], rowHeights=[1], style=[("LINEABOVE", (0, 0), (-1, 0), 1.2, NAVY)]), Spacer(1, 3 * mm)]
+
+
+def foot_note(text):
+    return type("Foot", (Pages,), {"note": text.encode("cp1252", "replace").decode("cp1252")})
+
+
 def quotation_pdf(company, x, customer, seller, products, units, photos):
     buf, W = io.BytesIO(), 180 * mm
     no = x.no + (f" Rev {x.revision}" if x.revision else "")
     draft = x.status in ("draft", "pending_approval", "rejected")
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm - 6, rightMargin=15 * mm - 6, topMargin=14 * mm, bottomMargin=20 * mm, title=f"Quotation {no}", author=company.name)
-    reach = "  |  ".join(v for v in (f"Phone: {company.phone}" if company.phone else "", f"E-mail: {company.email}" if company.email else "") if v)
-    left = [P(company.name, 17, NAVY, True)] + [P(v, 8.5, SOFT) for v in (company.address, reach, f"GSTIN: {company.gstin}" if company.gstin else "") if v]
-    right = [P("QUOTATION", 17, NAVY, True, 2)] + ([P("DRAFT, NOT YET APPROVED", 8, colors.HexColor("#b42318"), True, 2)] if draft else [])
-    out = [Table([[left, right]], colWidths=[W * .64, W * .36], style=FLAT), Spacer(1, 3 * mm), Table([[""]], colWidths=[W], rowHeights=[1], style=[("LINEABOVE", (0, 0), (-1, 0), 1.2, NAVY)]), Spacer(1, 3 * mm)]
+    out = letterhead(company, "QUOTATION", [P("DRAFT, NOT YET APPROVED", 8, colors.HexColor("#b42318"), True, 2)] if draft else [])
 
     bill = next((a for a in customer.addresses if a.kind == "billing"), None) or next(iter(customer.addresses), None)
     where = ", ".join(v for v in ((bill.line, bill.city, bill.pincode) if bill else (customer.city,)) if v)
@@ -178,5 +187,5 @@ def quotation_pdf(company, x, customer, seller, products, units, photos):
     sign = [("LINEABOVE", (0, 1), (0, 1), .6, INK), ("LINEABOVE", (2, 1), (2, 1), .6, INK), *FLAT, ("TOPPADDING", (0, 1), (-1, 1), 3)]
     out += [Spacer(1, 5 * mm), KeepTogether([P("We look forward to receiving your order.", 9), Spacer(1, 5 * mm), Table([[P("Accepted by the customer", 8.5, bold=True), "", P(f"For {company.name}", 8.5, bold=True)], [P("Name, signature, date and stamp", 8, SOFT), "", P("Authorised signatory", 8, SOFT)]], colWidths=[W * .4, W * .2, W * .4], rowHeights=[20 * mm, None], style=sign)])]
     foot = f"{company.name}  |  Quotation {no}" + ("  |  DEMO, NOT VALID" if company.is_demo else "")
-    doc.build(out, canvasmaker=type("Foot", (Pages,), {"note": foot.encode("cp1252", "replace").decode("cp1252")}))
+    doc.build(out, canvasmaker=foot_note(foot))
     return buf.getvalue()

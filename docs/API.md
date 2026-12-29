@@ -347,6 +347,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/products` | Products |
 | POST | `/api/products` | Create Product |
+| GET | `/api/products/template` | Product Template |
+| POST | `/api/products/import` | New products from Excel or CSV, photos included. Good rows are saved; the others come back with the reason. |
 | PUT | `/api/products/{id}` | Edit Product |
 | GET | `/api/products/{id}` | Product Detail |
 | GET | `/api/products/scan/{code}` | Scan |

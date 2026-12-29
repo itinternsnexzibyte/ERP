@@ -72,3 +72,44 @@ def test_product_photos(w):
     assert w.sales_executive.call("GET", f"/pdf/quotation/{q}").content.startswith(b"%PDF")
     w.owner.call("PUT", "/admin/settings", json={"values": {}, "company": {"quotation_terms": "Goods once sold are not taken back."}})
     assert w.owner.get("/admin/settings")["company"]["quotation_terms"].startswith("Goods")
+
+
+def test_products_by_excel_and_downloads(w):
+    import io
+    import re
+    from openpyxl import load_workbook
+    from openpyxl.drawing.image import Image as Pic
+    from PIL import Image
+    empty = w.owner.call("GET", "/products/template").content
+    b = load_workbook(io.BytesIO(empty))
+    s, buf = b["Products"], io.BytesIO()
+    assert s.max_row == 1  # no made-up rows
+    s.append(["xl-1", "Excel Tap", "Excel Taps", "Maker", 84818020, None, 18, "1,250.50", 900])
+    s.append(["XL-2", "Excel Pipe", None, None, None, "NOPE"])
+    s.append(["XL-1", "Excel Tap again"])
+    s.append(["XL-3", "Excel Rate", None, None, None, None, 0.18])
+    s.append(["XL-4", "Excel Plain", "excel taps"])
+    s.append(["XL-5", "Excel HSN", "Lost Category", None, "12"])
+    Image.new("RGB", (300, 200), "red").save(buf, "PNG")
+    s.add_image(Pic(buf), "K2")
+    out = io.BytesIO()
+    b.save(out)
+
+    def send(who, code=200):
+        return who.call("POST", "/products/import", code, files={"file": ("p.xlsx", out.getvalue())})
+    send(w.sales_executive, 403)
+    r = send(w.owner)
+    assert r["created"] == 2 and [e["row"] for e in r["errors"]] == [3, 4, 5, 7], r
+    assert "HSN" in r["errors"][3]["reason"]
+    row = w.owner.get("/products", search="XL-1")["items"][0]
+    assert row["photo"] and row["list_price"] == 1250.5 and row["category"] == "Excel Taps"
+    assert w.owner.get("/products", search="XL-4")["items"][0]["category"] == "Excel Taps"
+    assert send(w.owner)["created"] == 0
+
+    pdf = w.owner.call("GET", "/products?export=pdf&search=XL-").content
+    assert pdf.startswith(b"%PDF") and len(re.findall(rb"/Subtype /Image", pdf)) >= 2  # the photo and the logo
+    ws = load_workbook(io.BytesIO(w.owner.call("GET", "/products?export=xlsx&search=XL-").content)).active
+    assert ws["A1"].value == "Photo" and ws["B1"].value == "SKU" and len(ws._images) == 1
+    assert w.owner.call("GET", "/products?export=pdf&search=nothing-like-this").content.startswith(b"%PDF")
+    w.owner.post(f"/suppliers/{w.s1}/rates", product_id=row["id"], rate=10)
+    assert w.p1.call("GET", "/portal/products?export=pdf").content.startswith(b"%PDF")

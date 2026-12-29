@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from . import models as m
-from . import photos
+from . import photos, product_file
 from .core import C, J, ZERO, Ctx, ListQ, emit, expect, fail, listing, need, next_no, notify, now, set_status
 from .purchase_api import InvIn, SupplierQuoteIn, performance, save_quote, submit_invoice
 
@@ -61,9 +61,9 @@ def dashboard(ctx: Ctx = use):
 @api.get("/products")
 def products(q: ListQ = Depends(), ctx: Ctx = use):
     """What this supplier sells to the company, at its own rates."""
-    P, T, G = m.Product, m.SupplierProduct, m.ProductCategory
-    return listing(ctx, q, "Products", [C("id", "", P.id, show=False), C("photo", "Photo", photos.link(), "photo"), C("sku", "Item code", func.coalesce(T.supplier_sku, P.sku)), C("name", "Product", P.name), C("category", "Category", G.name), C("hsn", "HSN", P.hsn), C("tax_rate", "GST", P.tax_rate, "pct"), C("rate", "Your rate", T.rate, "money")],
-                   J(T, (P, P.id == T.product_id), (G, G.id == P.category_id)), [T.company_id == ctx.cid, T.supplier_id == me(ctx), P.active], [P.sku, P.name, T.supplier_sku], {}, sort="name")
+    P, T, G, U = m.Product, m.SupplierProduct, m.ProductCategory, m.ProductUnit
+    return listing(ctx, q, "Products", [C("id", "", P.id, show=False), C("photo", "Photo", photos.link(), "photo"), C("sku", "Item code", func.coalesce(T.supplier_sku, P.sku)), C("name", "Product", P.name), C("category", "Category", G.name), C("hsn", "HSN", P.hsn), C("tax_rate", "GST", P.tax_rate, "pct"), C("rate", "Your rate", T.rate, "money"), C("brand", "", P.brand, show=False), C("unit", "", U.code, show=False), C("description", "", P.description, show=False)],
+                   J(T, (P, P.id == T.product_id), (G, G.id == P.category_id), (U, U.id == P.unit_id)), [T.company_id == ctx.cid, T.supplier_id == me(ctx), P.active], [P.sku, P.name, T.supplier_sku], {}, sort="name", file=product_file.exporter(ctx, "rate", ctx.db.get(m.Supplier, me(ctx)).name))
 
 
 @api.get("/orders")

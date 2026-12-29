@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, func, or_, select, true
 from sqlalchemy.orm import aliased
 
-from . import models as m, photos, stock
+from . import models as m, photos, product_file, stock
 from .core import (C, D, J, ZERO, Ctx, ListQ, decision, emit, expect, fail, listing, need, next_no, notify, now, r2, r3, set_status, submit)
 from .ledger import ADJ, AR, CLEAR, COGS, INV, OUT_TAX, RET, journal, make_invoice
 
@@ -56,8 +56,8 @@ def products(q: ListQ = Depends(), ctx: Ctx = need("product.view")):
     return listing(ctx, q, "Products", [
         C("id", "", P.id, show=False), C("photo", "Photo", photos.link(), "photo"), C("sku", "SKU", P.sku), C("name", "Product", P.name), C("category", "Category", G.name), C("brand", "Brand", P.brand), C("unit", "Unit", U.code),
         C("list_price", "List price", P.list_price, "money"), *cost_col(ctx, C("standard_cost", "Standard cost", P.standard_cost, "money")), C("on_hand", "On hand", sums(ctx, B.on_hand), "qty"),
-        C("free", "Free", sums(ctx, FREE), "qty"), C("tax_rate", "GST", P.tax_rate, "pct", show=False), C("active", "Active", P.active, "bool")],
-        J(P, (G, G.id == P.category_id), (U, U.id == P.unit_id)), [], [P.sku, P.name, P.brand, P.barcode], {"active": P.active, "category_id": P.category_id, "brand": P.brand}, sort="name")
+        C("free", "Free", sums(ctx, FREE), "qty"), C("tax_rate", "GST", P.tax_rate, "pct", show=False), C("hsn", "HSN", P.hsn, show=False), C("description", "", P.description, show=False), C("active", "Active", P.active, "bool")],
+        J(P, (G, G.id == P.category_id), (U, U.id == P.unit_id)), [], [P.sku, P.name, P.brand, P.barcode], {"active": P.active, "category_id": P.category_id, "brand": P.brand}, sort="name", file=product_file.exporter(ctx))
 
 
 def save_product(ctx, p, d):
@@ -74,6 +74,20 @@ def save_product(ctx, p, d):
     ctx.db.flush()
     emit(ctx.db, ctx.cid, "product", p.id)
     return {"id": p.id}
+
+
+@api.get("/products/template")
+def product_template(ctx: Ctx = need("product.edit")):
+    return product_file.template(ctx)
+
+
+@api.post("/products/import")
+def import_products(file: UploadFile = File(), ctx: Ctx = need("product.edit")):
+    """New products from Excel or CSV, photos included. Good rows are saved; the others come back with the reason."""
+    raw = file.file.read(20 * 1024 * 1024 + 1)
+    if len(raw) > 20 * 1024 * 1024:
+        fail("The file is larger than 20 MB.")
+    return product_file.load(ctx, file.filename or "", raw, lambda r: ctx.db.get(P, save_product(ctx, P(), ProductIn(**r))["id"]))
 
 
 @api.post("/products")

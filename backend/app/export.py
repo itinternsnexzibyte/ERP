@@ -35,7 +35,8 @@ def attach(data, name, mime):
     return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-def table_file(title, cols, rows, fmt, company=""):
+def table_file(title, cols, rows, fmt, company="", pics=None):
+    """pics: pictures by row id, for an Excel file with a photo column."""
     name = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-").lower() + f"-{date.today()}"
     if fmt == "csv":
         out = io.StringIO()
@@ -45,7 +46,7 @@ def table_file(title, cols, rows, fmt, company=""):
         return attach("\ufeff" + out.getvalue(), name + ".csv", "text/csv; charset=utf-8")
     if fmt == "xlsx":
         from openpyxl import Workbook
-        from openpyxl.styles import Font, PatternFill
+        from openpyxl.styles import Alignment, Font, PatternFill
         from openpyxl.utils import get_column_letter
         wb = Workbook()
         ws = wb.active
@@ -63,6 +64,23 @@ def table_file(title, cols, rows, fmt, company=""):
             if fmt_:
                 for x in ws[letter][1:]:
                     x.number_format = fmt_
+        if pics:
+            from openpyxl.drawing.image import Image
+            ws.insert_cols(1)
+            ws["A1"], ws["A1"].font, ws["A1"].fill = "Photo", Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="2B2540")
+            for i in range(len(cols), 0, -1):  # widths stay with the letter, not with the moved column
+                ws.column_dimensions[get_column_letter(i + 1)].width = ws.column_dimensions[get_column_letter(i)].width
+            ws.column_dimensions["A"].width = 14
+            for n, r in enumerate(rows, 2):
+                if data := pics.get(r["id"]):
+                    im = Image(io.BytesIO(data))
+                    k = 84 / max(im.width, im.height)
+                    im.width, im.height = im.width * k, im.height * k
+                    ws.add_image(im, f"A{n}")
+                    ws.row_dimensions[n].height = 66
+            for row in ws.iter_rows(min_row=2):
+                for x in row:
+                    x.alignment = Alignment(vertical="center")
         ws.freeze_panes, ws.auto_filter.ref = "A2", ws.dimensions
         buf = io.BytesIO()
         wb.save(buf)

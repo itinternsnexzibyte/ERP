@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { api } from '@/lib/api'
+import { api, download } from '@/lib/api'
 import { day, plus, type Row } from '@/lib/format'
 import { useLookups, useSession } from '@/lib/session'
 import { FormSheet, type FieldDef } from '@/ui/form'
@@ -10,7 +10,7 @@ import { DataTable, type Filter } from '@/ui/table'
 
 /* Every list in the system is one entry here: where it reads, what opens, how it filters and what can be started from it. */
 type L = Record<string, any>
-type New = { label: string; need?: string[]; to?: string; path?: string; fields?: (l: L) => FieldDef[]; sub?: string; pack?: (v: any) => any; open?: (r: any) => string }
+type New = { label: string; need?: string[]; to?: string; path?: string; fields?: (l: L) => FieldDef[]; sub?: ReactNode; save?: string; pack?: (v: any) => any; open?: (r: any) => string }
 interface Def { title: string; sub?: string; api: string; open?: (r: Row) => string | null; filters?: (l: L) => Filter[]; dates?: boolean; make?: New[]; bulk?: (rows: Row[], clear: () => void, l: L) => ReactNode; row?: (r: Row, l: L) => ReactNode; empty?: [string, string, string]; extra?: Row }
 
 const st = (s: string): Filter => ({ key: 'status', label: 'Status', options: s.split(' ').map((v) => ({ value: v, label: v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) })) })
@@ -50,7 +50,10 @@ const D: Record<string, Def> = {
   'sales/invoices': { title: 'Sales invoices', api: '/invoices', open: doc('invoice'), dates: true, filters: () => [st('posted part_paid paid'), flag('unpaid', 'Unpaid'), flag('overdue', 'Overdue')] },
   'sales/collections': { title: 'Collections', sub: 'What customers owe, oldest first. Record every reminder and promise here. Accounts records the money.', api: '/outstanding', open: doc('invoice'), dates: true, filters: (l) => [from('owner_id', 'Salesperson', 'sellers')(l), { key: 'bucket', label: 'Age', options: ['0-15', '16-30', '31-60', '61-90', '90+'].map((v) => ({ value: v, label: `${v} days` })) }, flag('overdue', 'Overdue')], row: (r) => <Remind r={r} /> },
   'sales/incentives': { title: 'Incentives', sub: 'Worked out from posted sales and approved by the owner.', api: '/incentives', open: doc('incentive'), filters: () => [st('pending_approval approved rejected')] },
-  'inventory/products': { title: 'Products', sub: 'The one product list that sales, stock and purchase all use.', api: '/products', open: (r) => `/app/inventory/products/${r.id}`, filters: (l) => [from('category_id', 'Category', 'categories')(l), { key: 'active', label: 'In use', options: [{ value: 'true', label: 'In use' }, { value: 'false', label: 'Stopped' }] }], make: [{ label: 'New product', need: ['product.edit'], path: '/products', fields: productFields, pack: (v) => ({ ...v, attributes: {} }), open: (r) => `/app/inventory/products/${r.id}` }] },
+  'inventory/products': { title: 'Products', sub: 'The one product list that sales, stock and purchase all use.', api: '/products', open: (r) => `/app/inventory/products/${r.id}`, filters: (l) => [from('category_id', 'Category', 'categories')(l), { key: 'active', label: 'In use', options: [{ value: 'true', label: 'In use' }, { value: 'false', label: 'Stopped' }] }], make: [{ label: 'New product', need: ['product.edit'], path: '/products', fields: (l) => [{ name: 'photo', label: 'Photo', kind: 'photo', hint: 'JPG, PNG or WebP. Shown in the list, on quotations and in downloads.' }, ...productFields(l)], pack: ({ photo: _, ...v }) => ({ ...v, attributes: {} }), open: (r) => `/app/inventory/products/${r.id}` },
+      { label: 'Add from Excel', need: ['product.edit'], path: '/products/import', save: 'Add products', sub: <>Add many products at once, photos included. <button type="button" className="linkish" onClick={() => download('/products/template')}>Download the empty sheet</button>, fill it in, then choose it here.</>, fields: () => [{ name: 'file', label: 'Filled-in sheet', kind: 'file', required: true }] },
+      { label: 'New category', need: ['product.edit'], path: '/admin/lists/categories', fields: () => [{ name: 'name', label: 'Category name', required: true }] }],
+    empty: ['No products yet', 'Add the first product, or add many at once from Excel.', 'package'] },
   'inventory/stock': { title: 'Stock on hand', sub: 'Free is what can be promised today: on hand, less reserved and blocked.', api: '/stock', open: (r) => `/app/inventory/products/${r.product_id}`, filters: (l) => [from('warehouse_id', 'Warehouse', 'warehouses')(l), from('category_id', 'Category', 'categories')(l), { key: 'state', label: 'Level', options: [{ value: 'low', label: 'Low' }, { value: 'out', label: 'Out of stock' }] }, flag('reserved', 'Has reservations'), flag('damaged', 'Has damaged units'), flag('transit', 'In transit')], row: (r, l) => <StockMenu r={r} l={l} /> },
   'inventory/ledger': { title: 'Stock ledger', sub: 'Every movement, with the document that caused it. Entries cannot be changed or removed.', api: '/stock/ledger', dates: true, open: (r) => (r.ref_id && r.ref_type && r.ref_type !== 'putaway' ? `/app/doc/${r.ref_type}/${r.ref_id}` : null), filters: (l) => [from('warehouse_id', 'Warehouse', 'warehouses')(l), { key: 'bucket', label: 'Kind of stock', options: opt('good', 'damaged', 'transit') }] },
   'inventory/batches': { title: 'Batches', api: '/stock/batches', filters: (l) => [from('warehouse_id', 'Warehouse', 'warehouses')(l), { key: 'state', label: 'Expiry', options: [{ value: 'expiring', label: 'Expiring soon' }, { value: 'expired', label: 'Expired' }] }] },
@@ -115,22 +118,26 @@ function UserMenu({ r, l }: { r: Row; l: L }) {
 }
 
 export function MakeButtons({ make, l }: { make: New[]; l: L }) {
-  const nav = useNavigate(), { can } = useSession(), [at, set] = useState<number | null>(null), c = useQueryClient(), [temp, setTemp] = useState(''), [code, setCode] = useState(false)
+  const nav = useNavigate(), { can } = useSession(), [at, set] = useState<number | null>(null), c = useQueryClient(), [temp, setTemp] = useState(''), [code, setCode] = useState(false), [bad, setBad] = useState<any[]>([])
   const mine = make.filter((x) => !x.need || can(...x.need))
   return (
     <>
       {[...mine].reverse().map((x) => <Btn key={x.label} tone={x === mine[0] ? 'primary' : 'default'} go={!!x.to} onClick={() => (x.to ? nav(x.to) : set(mine.indexOf(x)))}>{x.label}</Btn>)}
-      {mine.map((x, i) => x.path && <FormSheet key={x.label} open={at === i} onClose={() => set(null)} title={x.label} sub={x.sub} fields={x.fields!(l)} label={x.label === 'Import' ? 'Import leads' : 'Save'} submit={async (v, raw) => {
+      {mine.map((x, i) => x.path && <FormSheet key={x.label} open={at === i} onClose={() => set(null)} title={x.label} sub={x.sub} fields={x.fields!(l)} label={x.save ?? (x.label === 'Import' ? 'Import leads' : 'Save')} submit={async (v, raw) => {
         const f = x.fields!(l)
         let body: any = x.pack ? x.pack(v) : v
         if (f.some((y) => y.kind === 'file')) { body = new FormData(); body.append('file', raw.file) }
         const go = (extra = {}) => api(x.path!, body instanceof FormData ? body : { ...body, ...extra })
         const r = await go().catch((e) => { if (e.data?.duplicates && confirm(`${e.message}\n\n${e.data.duplicates.map((d: any) => `${d.name ?? d.no ?? ''} (${d.kind})`).join('\n')}\n\nAdd it anyway?`)) return go({ force: true }); throw e })
+        let lost = ''
+        if (raw.photo && r?.id) { const pic = new FormData(); pic.append('file', raw.photo); await api(`${x.path}/${r.id}/photo`, pic).catch((e) => { lost = e.message }) }
         c.invalidateQueries()
+        if (r?.errors?.length) setBad(r.errors)
         if (r?.temporary_password || r?.join) { setTemp(r.join ? `${location.origin}/signup` : r.temporary_password); setCode(!!r.join) }
         else if (x.open && r?.id) nav(x.open(r))
-        return { message: r?.created !== undefined ? `${r.created} added${r.skipped?.length ? `, ${r.skipped.length} skipped` : ''}.` : 'Saved.', ...r }
+        return { message: r?.created !== undefined ? `${r.created} added${r.skipped?.length ? `, ${r.skipped.length} skipped` : ''}.` : lost ? `Saved without the photo. ${lost}` : 'Saved.', ...r }
       }} />)}
+      <FormSheet open={!!bad.length} onClose={() => setBad([])} title="These rows were not added" sub="Correct them in the file and upload it again. Rows already added are left as they are." fields={[]} submit={async () => {}} label="Done">{() => <ul className="grid gap-2">{bad.slice(0, 200).map((b) => <li key={b.row} className="rounded-xl px-4 py-3" style={{ background: 'var(--sunk)' }}><b>Row {b.row}{b.name ? `, ${b.name}` : ''}</b><br /><span className="soft">{b.reason}</span></li>)}</ul>}</FormSheet>
       <FormSheet open={!!temp} onClose={() => setTemp('')} title="User added" sub={code ? 'Send this address to the person. They open it, enter the e-mail address you added and choose their own password.' : 'Give this temporary password to the person yourself. It is shown once.'} fields={[]} submit={async () => {}} label="Done">{() => <p className="display rounded-2xl p-6 text-center text-[22px] break-all select-all" style={{ background: 'var(--sunk)' }}>{temp}</p>}</FormSheet>
     </>
   )

@@ -356,7 +356,7 @@ def coerce(col, v):
         fail("That filter value is not valid.")
 
 
-def listing(ctx, q: ListQ, title, cols, frm, where=(), search=(), filters=None, on_date=None, sort="-id", group_by=None):
+def listing(ctx, q: ListQ, title, cols, frm, where=(), search=(), filters=None, on_date=None, sort="-id", group_by=None, file=None):
     """Filter, search, sort, page and total a table. With ?export= the same rows come back as a file."""
     db, where, filters = ctx.db, list(where), filters or {}
     if q.search and search:
@@ -393,7 +393,7 @@ def listing(ctx, q: ListQ, title, cols, frm, where=(), search=(), filters=None, 
     shown = [c for c in cols if c.show and not (q.export and c.kind == "photo")]
     if q.export:
         rows = [dict(r._mapping) for r in db.execute(stmt.limit(50000))]
-        return table_file(title, shown, rows, q.export, ctx.company.name)
+        return (file and file(title, shown, rows, q.export)) or table_file(title, shown, rows, q.export, ctx.company.name)
     rows = [dict(r._mapping) for r in db.execute(stmt.limit(q.size).offset((q.page - 1) * q.size))]
     return {"items": rows, "total": head[0], "page": q.page, "size": q.size, "title": title,
             "totals": {c.key: float(v) for c, v in zip(summed, head[1:])},
