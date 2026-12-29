@@ -18,20 +18,31 @@
 
 ## Workspaces
 
-| | Workspace | What people do there |
-|:-:|---|---|
-| 🟣 | **Sales and field sales** | Leads, pipeline board, quotations, orders, visits on a map, targets, collections |
-| 🟢 | **Inventory and warehouse** | Receive, inspect, store, pick, pack, dispatch, count, transfer, reorder |
-| 🟠 | **Purchase** | Requisitions, requests to suppliers, comparison, approval, orders, invoice matching |
-| 🔵 | **Supplier portal** | Quote, confirm, ship, invoice and follow payments, with a separate sign-in |
-| 🟡 | **Accounts** | Invoices, receipts, payables, trial balance, checks against stock |
-| 🔴 | **Owner** | The whole company on one page, with approvals and settings |
+Every dashboard has a card on the home page, its own sign-in and sign-up, and one fixed pastel colour.
 
-Every figure opens the records behind it. 45 reports download as PDF, Excel or CSV.
+| Dashboard | What people do there |
+|---|---|
+| **Owner Command Centre** | The whole company, a daily report of thirty figures, alerts, every other dashboard |
+| **Accounts** | Invoices, receipts, payments, vouchers, expenses, GST, TDS, budgets, assets, final accounts |
+| **Sales Manager** | Leads, pipeline, quotations, orders, targets, schemes, contracts, price lists, collections |
+| **Employee and Field Sales** | My day, visits on a map, follow-ups, attendance, expense claims |
+| **Dealer Portal** | Own prices, orders, invoices, statement, payments, schemes, questions |
+| **Purchase** | Requisitions, requests to suppliers, comparison, orders, invoice matching, claims |
+| **Inventory and Warehouse** | Receive, inspect, store, pick, pack, dispatch, count, transfer, reorder, labels |
+| **HR and Payroll** | Employees, attendance, leave, shifts, hiring, payroll, payslips |
+| **Employee Performance** | Scorecards, targets reached, reviews, training |
+| **Banking and Treasury** | Accounts, statement matching, cheques, settlements, loans, cash ahead |
+| **Manufacturing** | Bills of material, work orders, stages, downtime, quality, cost |
+| **Workshop and Service** | Requests, job cards, warranty, claims, maintenance contracts |
+| **Marketing and CRM** | Campaigns, leads by source, messages, calls, marketplaces |
+| **Auditor** | Read-only books, unusual entries, remarks, audit pack |
+| **System Administrator** | Users, roles, rules, access keys, devices, health, backups |
 
-## Ten colours to sign in with
+Suppliers have a portal of their own as well. Every figure opens the records behind it. 93 reports download as PDF, Excel or CSV.
 
-<p align="center"><img src="docs/images/sign-in.webp" width="85%" alt="Recording of the sign-in page. Choosing a colour sweeps it across the page."></p>
+**Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Anyone else signs up on a dashboard's page and waits for approval.
+
+**AI:** the assistant, insight cards and AI calling are screens only. Nothing behind them is connected.
 
 ## How it is built
 
@@ -70,7 +81,7 @@ cd backend
 .venv\Scripts\python -m uvicorn app.main:app --port 8210
 ```
 
-Open http://localhost:8210. Staff sign in at `/login`, suppliers at `/supplier/login`.
+Open http://localhost:8210. Choose a dashboard on the home page to sign in.
 
 While changing the frontend, also run `npm run dev` in `frontend` and open http://localhost:5210.
 

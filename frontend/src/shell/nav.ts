@@ -1,9 +1,14 @@
+import { DOORS } from '../lib/doors'
+
 export interface Item { to: string; label: string; icon: string; need?: string[]; end?: boolean; badge?: 'approvals' }
 export interface Space { key: string; label: string; icon: string; home: string; need: string[]; groups: [string, Item[]][] }
 const i = (to: string, label: string, icon: string, need?: string[], more?: Partial<Item>): Item => ({ to, label, icon, need, ...more })
 
 export const SPACES: Space[] = [
-  { key: 'owner', label: 'Company', icon: 'gauge', home: '/app/owner', need: ['owner.dashboard'], groups: [['', [i('/app/owner', 'Company overview', 'gauge', ['owner.dashboard'])]]] },
+  { key: 'owner', label: 'Company', icon: 'gauge', home: '/app/owner', need: ['owner.dashboard'], groups: [
+    ['', [i('/app/owner', 'Company overview', 'gauge', ['owner.dashboard'], { end: true }), i('/app/owner/day', 'Daily report', 'calendar', ['owner.dashboard']), i('/app/modules', 'All modules', 'layers')]],
+    ['Dashboards', DOORS.filter((d) => !['owner', 'dealer'].includes(d.key)).map((d) => i(d.home, d.name, d.icon, [d.need], { end: true }))],
+  ] },
   { key: 'sales', label: 'Sales', icon: 'trending-up', home: '/app/sales', need: ['lead.view', 'customer.view', 'sales.dashboard'], groups: [
     ['', [i('/app/sales', 'Overview', 'dashboard', ['sales.dashboard'], { end: true }), i('/app/sales/me', 'My day', 'calendar', ['activity.edit'])]],
     ['Find', [i('/app/sales/leads', 'Leads', 'user-plus', ['lead.view']), i('/app/sales/customers', 'Customers', 'building', ['customer.view']), i('/app/sales/pipeline', 'Pipeline', 'kanban', ['opportunity.view'])]],
@@ -31,21 +36,51 @@ export const SPACES: Space[] = [
     ['Money out', [i('/app/accounts/payables', 'Supplier invoices', 'file-text', ['accounts.view']), i('/app/accounts/payments', 'Payments', 'send', ['accounts.view'])]],
     ['Books', [i('/app/accounts/books', 'Trial balance and checks', 'scale', ['accounts.view']), i('/app/accounts/journals', 'Journal', 'book', ['accounts.view'])]],
   ] },
-  { key: 'admin', label: 'Administration', icon: 'settings', home: '/app/admin/users', need: ['user.manage', 'settings.manage', 'audit.view'], groups: [
-    ['', [i('/app/admin/users', 'Users', 'users', ['user.manage']), i('/app/admin/roles', 'Roles and access', 'shield', ['user.manage']), i('/app/admin/settings', 'Rules and company', 'settings', ['settings.manage']), i('/app/admin/setup', 'Lists and stages', 'list-checks', ['settings.manage', 'sales.config']), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view']), i('/app/admin/outbox', 'Outgoing e-mail', 'mail', ['settings.manage'])]],
+  { key: 'bank', label: 'Banking', icon: 'banknote', home: '/app/bank', need: ['bank.view'], groups: [['', [i('/app/bank', 'Overview', 'dashboard', ['bank.view'], { end: true })]]] },
+  { key: 'hr', label: 'People', icon: 'users', home: '/app/hr', need: ['hr.view', 'perf.view'], groups: [['', [i('/app/hr', 'HR overview', 'dashboard', ['hr.view'], { end: true }), i('/app/performance', 'Performance', 'trophy', ['perf.view'], { end: true })]]] },
+  { key: 'make', label: 'Manufacturing', icon: 'factory', home: '/app/make', need: ['make.view'], groups: [['', [i('/app/make', 'Overview', 'dashboard', ['make.view'], { end: true })]]] },
+  { key: 'service', label: 'Service', icon: 'wrench', home: '/app/service', need: ['service.view'], groups: [['', [i('/app/service', 'Overview', 'dashboard', ['service.view'], { end: true })]]] },
+  { key: 'marketing', label: 'Marketing', icon: 'megaphone', home: '/app/marketing', need: ['marketing.view'], groups: [['', [i('/app/marketing', 'Overview', 'dashboard', ['marketing.view'], { end: true }), i('/app/marketing/ai-calls', 'AI calling', 'bot', ['marketing.view'])]]] },
+  { key: 'audit', label: 'Audit', icon: 'search-check', home: '/app/audit', need: ['audit.remark', 'audit.view'], groups: [['', [i('/app/audit', 'Overview', 'dashboard', ['audit.view'], { end: true }), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view'])]]] },
+  { key: 'admin', label: 'Administration', icon: 'settings', home: '/app/admin/users', need: ['user.manage', 'settings.manage', 'it.view'], groups: [
+    ['', [i('/app/system', 'System overview', 'monitor', ['it.view'], { end: true }), i('/app/system/sessions', 'Signed-in devices', 'smartphone', ['it.view', 'user.manage']), i('/app/admin/users', 'Users', 'users', ['user.manage']), i('/app/admin/roles', 'Roles and access', 'shield', ['user.manage']), i('/app/admin/settings', 'Rules and company', 'settings', ['settings.manage']), i('/app/admin/setup', 'Lists and stages', 'list-checks', ['settings.manage', 'sales.config']), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view']), i('/app/admin/outbox', 'Outgoing e-mail', 'mail', ['settings.manage'])]],
   ] },
 ]
-export const SHARED: Item[] = [i('/app/approvals', 'Approvals', 'stamp', undefined, { badge: 'approvals' }), i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase', 'report.accounts'])]
+export const SHARED: Item[] = [i('/app/mine', 'Attendance and requests', 'calendar-check'), i('/app/assistant', 'Assistant', 'bot'), i('/app/approvals', 'Approvals', 'stamp', undefined, { badge: 'approvals' }), i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase', 'report.accounts', 'report.hr', 'report.make', 'report.marketing'])]
 export const PORTAL: Space = { key: 'supplier', label: 'Supplier portal', icon: 'truck', home: '/supplier', need: [], groups: [['', [
   i('/supplier', 'Overview', 'dashboard', undefined, { end: true }), i('/supplier/products', 'Your products', 'package'), i('/supplier/rfqs', 'Requests to quote', 'file-question'), i('/supplier/orders', 'Purchase orders', 'shopping-cart'), i('/supplier/invoices', 'Invoices', 'receipt-text'), i('/supplier/payments', 'Payments', 'banknote'), i('/supplier/returns', 'Returns', 'undo-2'), i('/supplier/profile', 'Profile and documents', 'building')]]] }
+
+export const DEALER: Space = { key: 'dealer', label: 'Dealer portal', icon: 'store', home: '/dealer', need: [], groups: [['', [
+  i('/dealer', 'Overview', 'dashboard', undefined, { end: true }), i('/dealer/catalogue', 'Products and order', 'package'), i('/dealer/orders', 'My orders', 'shopping-cart'), i('/dealer/invoices', 'Invoices', 'receipt-text'), i('/dealer/statement', 'Statement', 'scroll'), i('/dealer/payments', 'Payments', 'banknote'), i('/dealer/schemes', 'Schemes', 'gift'), i('/dealer/questions', 'Questions', 'message-circle')]]] }
+
+/** Which department a register belongs to, so that its pages keep that department's menu and colour. */
+const REGISTERS: Record<string, string> = {
+  accounts: 'account cost_centre voucher expense note advance interest period budget commitment einvoice eway itc gst_return tds tds_challan asset asset_care depreciation dispute compliance interco interco_in dealer_payment',
+  bank: 'bank_account bank_txn cheque settlement loan',
+  hr: 'employee attendance leave shift holiday opening candidate onboarding staff_doc payroll payslip review training',
+  make: 'work_centre bom plan work_order downtime quality',
+  service: 'service_request job_card warranty_rule warranty claim amc amc_visit',
+  marketing: 'campaign spend connector assignment_rule template consent message call_campaign call dnc voice_order alias market_account sku_map market_order market_return market_settlement',
+  sales: 'contract scheme territory route ticket price_change dealer_target',
+  purchase: 'supplier_claim rate_contract',
+  inventory: 'unit_rule tree vehicle trip label',
+  owner: 'alert',
+  admin: 'automation report_plan integration api_key access_review backup conflict release incident policy notify_choice',
+  audit: 'legal_hold finding',
+}
+const AREA_OF: Record<string, string> = Object.fromEntries(Object.entries(REGISTERS).flatMap(([a, l]) => l.split(' ').map((k) => [k, a])))
 
 const DOCS: Record<string, string> = { visit: 'sales', quotation: 'sales', order: 'sales', incentive: 'sales', invoice: 'accounts', supplier_invoice: 'purchase', grn: 'inventory', pick: 'inventory', pack: 'inventory', dispatch: 'inventory', transfer: 'inventory', adjustment: 'inventory', count: 'inventory', sales_return: 'inventory', requisition: 'purchase', rfq: 'purchase', po: 'purchase', purchase_return: 'purchase' }
 /** Which line a page belongs to. Shared pages keep the line you came from. */
 export function spaceOf(path: string): string | null {
   const [, root, a, b] = path.split('/')
-  if (root === 'supplier') return 'supplier'
+  if (root === 'supplier' || root === 'dealer') return root
+  if (a === 'm') return AREA_OF[b] ?? null
+  if (a === 'performance') return 'hr'
+  if (a === 'system') return 'admin'
+  if (a === 'modules') return 'owner'
   if (a === 'warehouse') return 'inventory'
-  if (a === 'doc') return DOCS[b] ?? null
+  if (a === 'doc') return DOCS[b] ?? AREA_OF[b] ?? null
   if (a === 'admin' && ['teams', 'price-lists'].includes(b)) return 'sales'
   return SPACES.some((s) => s.key === a) ? a : null
 }

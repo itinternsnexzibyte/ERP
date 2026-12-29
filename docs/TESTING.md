@@ -28,7 +28,7 @@ Automated tests are in `backend/tests` and use their own database. They create w
 
 1. Add two people with different roles. Sign in as each: menus and figures differ.
 2. Order more than you have. Follow the shortage through to dispatch.
-3. Invite a supplier. Sign in at `/supplier/login` in a private window and quote.
+3. Invite a supplier. Sign in at `/enter/supplier/login` in a private window and quote.
 4. On a phone, plan a visit, check in at the customer, check out.
 5. Print an invoice and compare the tax with your accountant.
 6. Restore a backup on another computer.

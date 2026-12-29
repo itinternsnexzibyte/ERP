@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import { useSession } from './lib/session'
 import { Mark } from './ui/logo'
 import { Loading } from './ui/kit'
-import { Shell } from './shell/Shell'
+import { Shell, type Portal } from './shell/Shell'
 
 const pick = (load: () => Promise<any>, name: string) => lazy<ComponentType<any>>(() => load().then((m) => ({ default: m[name] })))
 const Landing = lazy(() => import('./pages/Landing')), auth = () => import('./pages/Auth')
@@ -19,18 +19,25 @@ const P = Object.fromEntries(['Reorder', 'Supplier', 'Compare', 'EnterQuote', 'N
 const A = Object.fromEntries(['Receive', 'Books'].map((n) => [n, pick(acc, n)]))
 const V = Object.fromEntries(['PortalHome', 'PortalProfile', 'PortalQuote'].map((n) => [n, pick(portal, n)]))
 const Z = Object.fromEntries(['Settings', 'Roles', 'Teams', 'PriceLists', 'Setup'].map((n) => [n, pick(admin, n)]))
+const boards = () => import('./pages/boards'), dealer = () => import('./pages/dealer'), ai = () => import('./pages/Assistant')
+const B = Object.fromEntries(['Board', 'Modules', 'AllBoards', 'AllModules', 'Sessions', 'OwnerDay', 'Mine'].map((n) => [n, pick(boards, n)]))
+const K = Object.fromEntries(['Home', 'Catalogue', 'Orders', 'Invoices', 'Statement', 'Payments', 'Schemes', 'Questions', 'Document'].map((n) => [n, pick(dealer, n)]))
+const Assistant = pick(ai, 'Assistant'), AiCalls = pick(ai, 'AiCalls'), Register = lazy(() => import('./pages/Register'))
+const BOARDS: [string, string][] = [['hr', 'hr'], ['performance', 'hr'], ['bank', 'bank'], ['make', 'make'], ['service', 'service'], ['marketing', 'marketing'], ['audit', 'audit'], ['system', 'admin']]
 const M = Object.fromEntries(['Approvals', 'Reports', 'Notifications', 'Account'].map((n) => [n, pick(misc, n)]))
 
 const Splash = () => <div className="grid h-full place-items-center" style={{ color: 'var(--sales)' }}><span className="animate-pulse"><Mark size={52} /></span></div>
-function Guard({ portal, children }: { portal?: boolean; children: ReactNode }) {
+function Guard({ portal, children }: { portal?: Portal; children: ReactNode }) {
   const { me, loading } = useSession(), at = useLocation()
   if (loading) return <Splash />
-  if (!me) return <Navigate to={`${portal ? '/supplier/login' : '/login'}?next=${encodeURIComponent(at.pathname + at.search)}`} replace />
+  if (!me) return <Navigate to={`${portal ? `/enter/${portal}/login` : '/login'}?next=${encodeURIComponent(at.pathname + at.search)}`} replace />
   if (me.must_change_password) return <FirstPassword />
-  if (!!me.supplier_id !== !!portal) return <Navigate to={me.home} replace />
+  if ((me.supplier_id ? 'supplier' : me.customer_id ? 'dealer' : undefined) !== portal) return <Navigate to={me.home} replace />
   return <>{children}</>
 }
 const Home = () => { const { me } = useSession(); return <Navigate to={me!.home} replace /> }
+const Keyed2 = ({ of: C }: any) => { const { door } = useParams(); return <C key={door} /> }
+const ByKind = () => { const { kind } = useParams(); return <Register key={kind} /> }
 const Keyed = ({ of: C, ...p }: any) => { const { id } = useParams(); return <C key={id} {...p} /> }
 
 export default function App() {
@@ -39,14 +46,25 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/supplier/login" element={<Login portal />} />
+        <Route path="/enter/:door/login" element={<Keyed2 of={Login} />} />
+        <Route path="/enter/:door/signup" element={<Keyed2 of={SignUp} />} />
+        <Route path="/supplier/login" element={<Navigate to="/enter/supplier/login" replace />} />
+        <Route path="/dealer/login" element={<Navigate to="/enter/dealer/login" replace />} />
         <Route path="/forgot" element={<Forgot />} />
         <Route path="/reset" element={<Reset />} />
         <Route path="/signup" element={<SignUp />} /><Route path="/join" element={<SignUp />} />
         <Route path="/app" element={<Guard><Shell /></Guard>}>
           <Route index element={<Home />} />
-          <Route path="owner" element={<D.Owner />} />
-          <Route path="sales" element={<D.Sales />} />
+          <Route path="owner" element={<><D.Owner /><B.AllBoards /></>} />
+          <Route path="owner/day" element={<B.OwnerDay />} />
+          <Route path="modules" element={<B.AllModules />} />
+          <Route path="mine" element={<B.Mine />} />
+          <Route path="assistant" element={<Assistant />} />
+          <Route path="m/:kind" element={<ByKind />} />
+          {BOARDS.map(([k, a]) => <Route key={k} path={k} element={<B.Board key={k} of={k} area={a} />} />)}
+          <Route path="marketing/ai-calls" element={<AiCalls />} />
+          <Route path="system/sessions" element={<B.Sessions />} />
+          <Route path="sales" element={<><D.Sales /><B.Modules area="sales" /></>} />
           <Route path="sales/me" element={<D.SalesMe />} />
           <Route path="sales/leads/:id" element={<Keyed of={S.Lead} />} />
           <Route path="sales/customers/:id" element={<Keyed of={S.Customer} />} />
@@ -56,12 +74,12 @@ export default function App() {
           <Route path="sales/targets" element={<S.Targets />} />
           <Route path="sales/quotations/:id/edit" element={<Keyed of={Builder} kind="quotation" />} />
           <Route path="sales/orders/:id/edit" element={<Keyed of={Builder} kind="order" />} />
-          <Route path="inventory" element={<D.Inventory />} />
+          <Route path="inventory" element={<><D.Inventory /><B.Modules area="inventory" /></>} />
           <Route path="inventory/products/:id" element={<Keyed of={I.Product} />} />
           <Route path="inventory/warehouses" element={<I.Warehouses />} />
           <Route path="inventory/receipts/new" element={<I.ReceiveGoods />} />
           <Route path="warehouse" element={<D.WarehouseFloor />} />
-          <Route path="purchase" element={<D.Purchase />} />
+          <Route path="purchase" element={<><D.Purchase /><B.Modules area="purchase" /></>} />
           <Route path="purchase/me" element={<D.Purchase mine />} />
           <Route path="purchase/reorder" element={<P.Reorder />} />
           <Route path="purchase/suppliers/:id" element={<Keyed of={P.Supplier} />} />
@@ -71,7 +89,7 @@ export default function App() {
           <Route path="purchase/compare/:id" element={<Keyed of={P.Compare} />} />
           <Route path="purchase/orders/:id/edit" element={<Keyed of={Builder} kind="po" />} />
           <Route path="purchase/invoices/new" element={<P.NewInvoice />} />
-          <Route path="accounts" element={<D.Accounts />} />
+          <Route path="accounts" element={<><D.Accounts /><B.Modules area="accounts" /></>} />
           <Route path="accounts/receive" element={<A.Receive />} />
           <Route path="accounts/books" element={<A.Books />} />
           <Route path="approvals" element={<M.Approvals />} />
@@ -86,7 +104,7 @@ export default function App() {
           <Route path="doc/:type/:id" element={<Suspense fallback={<Loading />}><Doc /></Suspense>} />
           <Route path=":area/:list" element={<List />} />
         </Route>
-        <Route path="/supplier" element={<Guard portal><Shell portal /></Guard>}>
+        <Route path="/supplier" element={<Guard portal="supplier"><Shell portal="supplier" /></Guard>}>
           <Route index element={<V.PortalHome />} />
           <Route path="profile" element={<V.PortalProfile />} />
           <Route path="rfqs/:id/quote" element={<Keyed of={V.PortalQuote} />} />
@@ -95,6 +113,13 @@ export default function App() {
           <Route path="account" element={<M.Account />} />
           <Route path="doc/:type/:id" element={<Doc portal />} />
           <Route path=":list" element={<List portal />} />
+        </Route>
+        <Route path="/dealer" element={<Guard portal="dealer"><Shell portal="dealer" /></Guard>}>
+          <Route index element={<K.Home />} />
+          {(['Catalogue', 'Orders', 'Invoices', 'Statement', 'Payments', 'Schemes', 'Questions'] as const).map((n) => { const X = K[n]; return <Route key={n} path={n.toLowerCase()} element={<X />} /> })}
+          <Route path="doc/:type/:id" element={<K.Document />} />
+          <Route path="notifications" element={<M.Notifications />} />
+          <Route path="account" element={<M.Account />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

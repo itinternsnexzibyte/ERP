@@ -4,7 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Body
 from sqlalchemy import select
 
-from . import models as m, photos, stock
+from . import engine, models as m, photos, stock
 from .core import DOCS, ZERO, Ctx, F, act, col, decide, document, expect, fact, fail, link_to, listing, names, need, ListQ, C, J, may_decide, D
 from .inventory_api import gate
 from .ledger import credit_state
@@ -133,12 +133,12 @@ def invoice(ctx, x):
     rec = ctx.db.execute(select(m.Receipt.no, m.Receipt.received_on, m.Receipt.method, m.ReceiptAllocation.amount).join(m.Receipt, m.Receipt.id == m.ReceiptAllocation.receipt_id).where(m.ReceiptAllocation.invoice_id == x.id)).all()
     whs = [dict(value=w.id, label=w.name) for w in find(ctx, m.Warehouse, m.Warehouse.active)]
     left = x.total - x.paid - x.credited
-    return document(ctx, x, f"Tax invoice for {k.name}", ["posted", "part_paid", "paid"], [fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("GSTIN", k.gstin), fact("Date", x.invoice_on, "date"), fact("Due", x.due_on, "date"), fact("E-way bill", x.eway_no), fact("Paid", x.paid, "money"), fact("Credited", x.credited, "money"), fact("Balance", left, "money")],
-        SALE, [sale_line(P, i) for i in x.items], [
+    return document(ctx, x, f"{'Debit note' if x.kind == 'debit_note' else 'Tax invoice'} for {k.name}", ["posted", "part_paid", "paid"], [fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("GSTIN", k.gstin), fact("Date", x.invoice_on, "date"), fact("Due", x.due_on, "date"), fact("E-way bill", x.eway_no), fact("Paid", x.paid, "money"), fact("Credited", x.credited, "money"), fact("Balance", left, "money")],
+        SALE if x.items else [col("name", "Description"), col("rate", "GST %", "pct"), col("amount", "Amount", "money")], [sale_line(P, i) for i in x.items] or [dict(id=1, name=x.memo, rate=x.tax_rate, amount=x.subtotal)], [
         act(ctx, "receipt", "Record receipt", f"goto:/app/accounts/receivables?customer={k.id}", left > 0, "receipt.post", "primary", icon="banknote"),
-        act(ctx, "eway", "Add e-way bill number", f"/invoices/{x.id}/eway", not sent, "invoice.post", fields=[F("eway_no", "12-digit number from the GST e-way portal", required=True, value=x.eway_no)]),
+        act(ctx, "eway", "Add e-way bill number", f"/invoices/{x.id}/eway", not sent and x.kind == "goods", "invoice.post", fields=[F("eway_no", "12-digit number from the GST e-way portal", required=True, value=x.eway_no)]),
         act(ctx, "return", "Customer return", f"/invoices/{x.id}/return", bool(sent), "return.edit", fields=[F("warehouse_id", "Return to", "select", options=whs, required=True), F("lines", "What came back", "lines", key="invoice_item_id", columns=[col("name", "Product"), col("qty", "Sold", "qty"), F("good_qty", "Good", "number"), F("damaged_qty", "Damaged", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, qty=i.qty, good_qty=0, damaged_qty=0) for i in x.items]), *REASON])],
-        [link_to(ctx.db.get(m.SalesOrder, x.order_id), "Sales order"), link_to(sent, "Dispatch") if sent else None, *[link_to(r, "Return") for r in find(ctx, m.SalesReturn, m.SalesReturn.invoice_id == x.id)]],
+        [link_to(ctx.db.get(m.SalesOrder, x.order_id), "Sales order") if x.order_id else None, link_to(sent, "Dispatch") if sent else None, *[link_to(r, "Return") for r in find(ctx, m.SalesReturn, m.SalesReturn.invoice_id == x.id)]],
         [dict(label="Before tax", value=x.subtotal), *[dict(label=a, value=b) for a, b in tax if b], dict(label="Total", value=x.total)], [dict(title="Receipts", columns=[col("no", "Receipt"), col("received_on", "Date", "date"), col("method", "Method", "status"), col("amount", "Amount", "money")], rows=[dict(r._mapping) for r in rec])] if rec else [], True,
         [dict(tone="bad", text=f"{(date.today() - x.due_on).days} days overdue.") if left > 0 and x.due_on < date.today() else None])
 
@@ -389,6 +389,9 @@ def purchase_return(ctx, x):
 
 
 def build(ctx, kind, id):
+    if kind in engine.REG:
+        s = engine.reg(ctx, kind)
+        return engine.detail(ctx, ctx.get(s.cls, id))
     if kind not in BUILD:
         fail("Not found", 404)
     ctx.require(*VIEW[kind])
@@ -471,7 +474,12 @@ def pdf(kind: str, id: int, ctx: Ctx = need()):
         fail("There is no PDF for this document.", 404)
     x = ctx.get(DOCS[kind], id)
     party = None
-    if hasattr(x, "customer_id"):
+    if kind in engine.REG:
+        party = ctx.db.get(m.Customer, x.customer_id) if x.customer_id else ctx.db.get(m.Supplier, x.supplier_id) if x.supplier_id else None
+        if kind == "label":
+            from .pdf import labels_pdf
+            return attach(labels_pdf(ctx.db.get(m.Product, x.product_id), int(x.qty)), f"{d['no'].replace('/', '-')}.pdf", "application/pdf")
+    elif hasattr(x, "customer_id"):
         party = ctx.db.get(m.Customer, x.customer_id)
     elif kind in ("pack", "dispatch", "pick"):
         party = ctx.db.get(m.Customer, ctx.db.get(m.SalesOrder, x.order_id).customer_id)

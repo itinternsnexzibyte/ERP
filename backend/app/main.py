@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from . import accounts_api, admin_api, dash_api, docs_api, inventory_api, jobs, portal_api, purchase_api, reports_api, sales_api
+from . import accounts_api, admin_api, boards_api, dash_api, dealer_api, docs_api, engine as registers, inventory_api, jobs, modules, ops_api, portal_api, purchase_api, reports_api, sales_api  # noqa: F401
 from . import models as m
 from .core import session_of
 from .db import SessionLocal, engine, settings
@@ -107,7 +107,7 @@ async def guard(request: Request, call_next):
     global last_used
     if request.url.path.startswith("/api/") and request.url.path != "/api/health":
         last_used = time.monotonic()
-    if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-erp") != "1":
+    if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-erp") != "1" and not request.url.path.startswith("/api/hooks/"):
         return JSONResponse({"message": "This request did not come from the app."}, 403)  # stops cross-site form posts
     r = await call_next(request)
     r.headers["X-Content-Type-Options"] = "nosniff"
@@ -165,7 +165,7 @@ async def refused(_, e):
     return JSONResponse(e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}, e.status_code)
 
 
-for mod in (admin_api, sales_api, inventory_api, purchase_api, portal_api, accounts_api, dash_api, reports_api, docs_api):
+for mod in (admin_api, sales_api, inventory_api, purchase_api, portal_api, dealer_api, accounts_api, ops_api, boards_api, dash_api, reports_api, docs_api, registers):
     app.include_router(mod.api, prefix="/api")
 
 
@@ -183,10 +183,15 @@ async def live(ws: WebSocket):
     if origin and origin.split("://")[-1] != host and origin != settings.public_url:
         return await ws.close(4403)
 
+    def outside(db, s):
+        """Portal logins hear only about their own records. A dealer's screens refresh by their own notifications."""
+        p = db.scalar(select(m.EmployeeProfile).where(m.EmployeeProfile.user_id == s.user_id, m.EmployeeProfile.company_id == s.company_id))
+        return p and (p.supplier_id or (-1 if p.customer_id else None))
+
     def who():
         with SessionLocal() as db:
             s = session_of(db, ws.cookies.get("erp_session"))
-            return s and dict(user=s.user_id, company=s.company_id, supplier=db.scalar(select(m.EmployeeProfile.supplier_id).where(m.EmployeeProfile.user_id == s.user_id, m.EmployeeProfile.company_id == s.company_id)))
+            return s and dict(user=s.user_id, company=s.company_id, supplier=outside(db, s))
     me = await asyncio.to_thread(who)
     await ws.accept()
     if not me:

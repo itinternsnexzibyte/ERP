@@ -55,6 +55,6 @@ except Exception as e:
     Write-Host "Connected.`n" -ForegroundColor Green
     if ($File) { & $python -m app.cli supplier $File; exit $LASTEXITCODE }
     & $python -m app.cli setup
-    if ($LASTEXITCODE -eq 0) { Write-Host 'Now open /signup on your Render address, not on localhost.' -ForegroundColor Green }
+    if ($LASTEXITCODE -eq 0) { Write-Host 'Now open /login on your Render address, not on localhost.' -ForegroundColor Green }
 }
 finally { Pop-Location }

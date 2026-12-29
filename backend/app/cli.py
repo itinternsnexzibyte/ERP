@@ -16,7 +16,7 @@ from . import neon
 from .admin_api import ph
 from .catalogue import load
 from .db import BACKEND, SessionLocal, settings
-from .setup import add_user, new_company
+from .setup import add_user, new_company, sync_access
 
 
 def migrate():
@@ -44,14 +44,15 @@ def main():
     s.add_parser("supplier").add_argument("file")
     a = p.parse_args()
     migrate()
-    if a.cmd == "migrate":
-        return
     with SessionLocal() as db:
-        if a.cmd == "access":
+        if a.cmd == "migrate":
+            if db.scalar(select(m.Company.id).limit(1)):
+                sync_access(db)
+        elif a.cmd == "access":
             u = db.scalar(select(m.User).where(m.User.email == a.email.strip().lower())) or sys.exit("Nobody has this e-mail address.")
             code = secrets.token_urlsafe(9) + "7a"
             u.password_hash, u.neon_id, u.must_change_password, u.locked_until, u.failed_logins = ph.hash(code), None, True, None, 0
-            print(f"They can choose a new password at {settings.public_url}/signup" if neon.on() else f"Temporary password: {code}")
+            print(f"They can choose a new password at {settings.public_url}/login" if neon.on() else f"Temporary password: {code}")
         elif a.cmd == "supplier":
             load(db, a.file)
         elif a.cmd == "company":
@@ -73,7 +74,7 @@ def main():
                 sys.exit("The password is too weak. Nothing was created.")
             add_user(db, new_company(db, code, name, state), who, mail, "owner", pw)
             if neon.on():
-                print(f"\nNow open {settings.public_url}/signup and choose your password for {mail}.\n")
+                print(f"\nNow open {settings.public_url}/login and choose your password for {mail}.\n")
         db.commit()
     print("Done.")
 

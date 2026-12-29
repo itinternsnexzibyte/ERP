@@ -6,6 +6,7 @@ import { month, qty, short, shortDay, words } from '@/lib/format'
 import { cx, ease, Panel, Empty } from './kit'
 
 /* One measure per axis, thin marks, text in text inks, a tooltip on every mark, and a table behind every chart. */
+/* Pastel fills; every mark also has its label or a table, so colour never carries the meaning alone. */
 export const SERIES = ['var(--sales)', 'var(--inventory)', 'var(--purchase)', 'var(--supplier)', 'var(--accounts)', 'var(--owner)']
 type P = { label: string; value: number; link?: string; [k: string]: any }
 const label = (s: string) => (/^\d{4}-\d{2}$/.test(s) ? month(s) : /^\d{4}-\d{2}-\d{2}$/.test(s) ? shortDay(s) : s.includes('_') || /^[a-z]/.test(s) ? words(s) : s)
@@ -37,7 +38,7 @@ export function ChartCard({ title, side, data, cols, children, className, i }: {
 export const Legend = ({ items }: { items: [string, string][] }) => <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-medium soft">{items.map(([n, c]) => <span key={n} className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-[3px]" style={{ background: c }} />{n}</span>)}</div>
 
 /** Trend over time. One or two series on the same axis. */
-export function Trend({ data, keys = [['value', 'var(--line)', '']], fmt = short, h = 226 }: { data: P[]; keys?: [string, string, string][]; fmt?: (v: any) => string; h?: number }) {
+export function Trend({ data, keys = [['value', 'var(--tone)', '']], fmt = short, h = 226 }: { data: P[]; keys?: [string, string, string][]; fmt?: (v: any) => string; h?: number }) {
   const [ref, w] = useWidth(), [at, setAt] = useState<number | null>(null), still = useReducedMotion()
   const L = 52, R = 10, T = 12, B = 26
   const top = nice(Math.max(...data.flatMap((d) => keys.map(([k]) => Number(d[k])))))
@@ -56,7 +57,7 @@ export function Trend({ data, keys = [['value', 'var(--line)', '']], fmt = short
           {data.map((d, i) => (i % every === (data.length - 1) % every) && <text key={i} x={x(i)} y={h - 6} textAnchor={i === data.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'} fontSize="12" fill="var(--faint)">{label(d.label)}</text>)}
           {keys.map(([k, c]) => (
             <g key={k}>
-              {keys.length === 1 && <motion.path d={`${path(k)}L${x(data.length - 1)},${T + ih}L${x(0)},${T + ih}Z`} fill={c} initial={{ opacity: 0 }} animate={{ opacity: 0.1 }} transition={{ delay: still ? 0 : 0.5, duration: 0.6 }} />}
+              {keys.length === 1 && <motion.path d={`${path(k)}L${x(data.length - 1)},${T + ih}L${x(0)},${T + ih}Z`} fill={c} initial={{ opacity: 0 }} animate={{ opacity: 0.14 }} transition={{ delay: still ? 0 : 0.5, duration: 0.6 }} />}
               <motion.path d={path(k)} fill="none" stroke={c} strokeWidth={2.5} strokeLinecap="round" initial={still ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1, ease }} />
               {at === null && <motion.circle initial={still ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 }} cx={x(data.length - 1)} cy={y(data[data.length - 1][k])} r={4.5} fill={c} stroke="var(--card)" strokeWidth={2} />}
             </g>
@@ -110,7 +111,7 @@ export function Funnel({ data }: { data: P[] }) {
           <li key={d.label}>
             <button onClick={() => d.link && go(d.link)} className="group grid w-full grid-cols-[92px_1fr_auto] items-center gap-3 text-left" title={i && prev ? `${Math.round((Number(d.value) / prev) * 100)}% of ${label(data[i - 1].label).toLowerCase()}` : undefined}>
               <span className="text-[13.5px] font-medium">{label(d.label)}</span>
-              <span className="flex h-8 justify-center"><motion.span className="h-full rounded-[5px] transition-[filter] group-hover:brightness-110" style={{ background: `color-mix(in oklab, var(--line) ${100 - i * 11}%, var(--deep))` }} initial={{ width: 0 }} animate={{ width: `${Math.max(share * 100, 1)}%` }} transition={{ duration: 0.8, ease, delay: i * 0.07 }} /></span>
+              <span className="flex h-8 justify-center"><motion.span className="h-full rounded-[5px] transition-[filter] group-hover:brightness-110" style={{ background: `color-mix(in oklab, var(--line) ${100 - i * 9}%, var(--deep))` }} initial={{ width: 0 }} animate={{ width: `${Math.max(share * 100, 1)}%` }} transition={{ duration: 0.8, ease, delay: i * 0.07 }} /></span>
               <span className="num w-20 text-right"><b>{qty(d.value)}</b> <span className="faint text-[12.5px]">{Math.round(share * 100)}%</span></span>
             </button>
           </li>

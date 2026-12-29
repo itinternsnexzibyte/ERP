@@ -75,7 +75,7 @@ export const Loading = ({ rows = 6 }: { rows?: number }) => <div className="grid
 export function Empty({ title, children, icon }: { title: string; children?: ReactNode; icon?: string }) {
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="grid place-items-center gap-2 px-6 py-12 text-center">
-      <span className="mb-1 grid size-14 place-items-center rounded-2xl" style={{ background: 'color-mix(in srgb, var(--line) 13%, transparent)', color: 'var(--line)' }}>{icon ? <Icon name={icon} size={26} /> : <Inbox size={26} />}</span>
+      <span className="mb-1 grid size-14 place-items-center rounded-2xl" style={{ background: 'color-mix(in srgb, var(--line) 13%, transparent)', color: 'var(--tone)' }}>{icon ? <Icon name={icon} size={26} /> : <Inbox size={26} />}</span>
       <h3>{title}</h3>
       {children && <div className="soft max-w-[46ch]">{children}</div>}
     </motion.div>
@@ -154,22 +154,9 @@ export function Sheet({ open, onClose, title, sub, children, wide, footer }: { o
   )
 }
 
-/** Numbers roll up to their value the first time they appear. */
-export function Count({ value, format }: { value: number; format: (n: number) => string }) {
-  const still = useReducedMotion(), [n, set] = useState(still ? value : 0), last = useRef(still ? value : 0)
-  useEffect(() => {
-    if (still || document.hidden) { set(value); last.current = value; return }
-    const from = last.current, t0 = performance.now()
-    let raf = 0
-    const go = (t: number) => { const p = Math.min(1, (t - t0) / 850), e = 1 - (1 - p) ** 4; set(p === 1 ? value : from + (value - from) * e); if (p < 1) raf = requestAnimationFrame(go) }
-    raf = requestAnimationFrame(go)
-    const safe = setTimeout(() => set(value), 1100)
-    last.current = value
-    return () => { cancelAnimationFrame(raf); clearTimeout(safe) }
-  }, [value, still])
-  return <span className="num">{format(n)}</span>
-}
-export const Rise = ({ children, i = 0, className }: { children: ReactNode; i?: number; className?: string }) => <motion.div className={className} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease, delay: Math.min(i, 10) * 0.045 }}>{children}</motion.div>
+/** A figure. It is shown at once and never counts up, so nobody reads a number that is not real. */
+export const Count = ({ value, format }: { value: number; format: (n: number) => string }) => <span className="num">{format(value)}</span>
+export const Rise = ({ children, className }: { children: ReactNode; i?: number; className?: string }) => <div className={className}>{children}</div>
 export function Panel({ title, side, children, className, i }: { title?: ReactNode; side?: ReactNode; children: ReactNode; className?: string; i?: number }) {
   return <Rise i={i} className={cx('card flex flex-col', className)}>{title && <div className="panel-head"><h2 className="flex-1">{title}</h2>{side}</div>}{children}</Rise>
 }

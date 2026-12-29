@@ -49,6 +49,54 @@ Every report has filters and downloads as PDF, Excel or CSV, and prints.
 | accounts | Supplier ageing | Days past the due date. |
 | accounts | Trial balance |  |
 | accounts | GST on sales | Tax charged by rate. Check with your accountant before filing. |
+| accounts | Account ledger | Every entry of an account. Choose one, or leave it empty for all. |
+| accounts | Day book | Every journal in date order. |
+| accounts | Cash book | Cash accounts with the running balance. |
+| accounts | Bank book | Bank accounts with the running balance. |
+| accounts | Trading account | Sales less the direct cost of what was sold. |
+| accounts | Profit and loss | Income less costs of the period. Minus figures are costs. |
+| accounts | Balance sheet | What the company has and owes on the end date. The start date is not used. |
+| accounts | Cash flow | What moved cash and bank, by the account on the other side. Transfers between own accounts are left out. |
+| accounts | Customer ledger | Bills, payments and credits of each customer. |
+| accounts | Supplier ledger | Bills, payments and debits of each supplier. |
+| accounts | GST sales register | Invoice by invoice, for GSTR-1. Check with your accountant before filing. |
+| accounts | GST purchase register | Posted supplier bills, for the input credit. |
+| accounts | HSN summary | Sales by HSN code and rate. |
+| accounts | TDS register |  |
+| accounts | Fixed asset register |  |
+| accounts | Expenses by account |  |
+| accounts | Expense claims |  |
+| accounts | Budget and actual | Approved budgets that touch the period. |
+| accounts | Interest on late payments |  |
+| accounts | Vouchers |  |
+| accounts | Inter-company sales |  |
+| sales | Sales by segment | Metres and numbers are added up apart. |
+| sales | Profit by customer | Invoiced goods less the average cost of what was dispatched. Lines not dispatched yet are left out. |
+| sales | Price list uploads |  |
+| sales | Support tickets |  |
+| inventory | Stock by segment | Good stock and stock on the way. |
+| inventory | How long the stock lasts | Free stock divided by the average use of the last 60 days. |
+| inventory | Products with missing details | What is still empty on active products. |
+| inventory | Delivery trips |  |
+| purchase | Supplier claims |  |
+| hr | Attendance summary | Approved days in the period. |
+| hr | Attendance register |  |
+| hr | Leave register |  |
+| hr | Payroll register | Statutory figures follow the rates in Settings. Check them with your consultant. |
+| hr | Employee list |  |
+| make | Production register |  |
+| make | Work in progress | Work orders that are released or running, and their unfinished cost. |
+| make | Quality checks |  |
+| make | Downtime |  |
+| make | Service income | Service bills, before GST. |
+| make | Service jobs |  |
+| make | Warranty register |  |
+| make | Maintenance contracts |  |
+| marketing | Campaign results | Leads are counted by the lead source named on the campaign. |
+| marketing | Call register |  |
+| marketing | Message register |  |
+| marketing | Marketplace sales |  |
+| marketing | Marketplace settlements |  |
 
 # Roles
 
@@ -56,16 +104,16 @@ Starting roles. The owner can change them under Administration, Roles and access
 
 | Role | Sees | Permissions |
 |---|---|---|
-| Owner | everything in the company | 66 |
-| Administrator | everything in the company | 66 |
-| Sales Manager | everything in the company | 27 |
-| Sales Team Leader | their team | 23 |
-| Sales Executive | their own records | 19 |
-| Field Sales Executive | their own records | 19 |
-| Inside Sales Executive | their own records | 18 |
-| Sales Admin | everything in the company | 25 |
-| Inventory Manager | everything in the company | 24 |
-| Warehouse Manager | everything in the company | 21 |
+| Owner | everything in the company | 93 |
+| Administrator | everything in the company | 93 |
+| Sales Manager | everything in the company | 34 |
+| Sales Team Leader | their team | 24 |
+| Sales Executive | their own records | 20 |
+| Field Sales Executive | their own records | 20 |
+| Inside Sales Executive | their own records | 19 |
+| Sales Admin | everything in the company | 26 |
+| Inventory Manager | everything in the company | 25 |
+| Warehouse Manager | everything in the company | 22 |
 | Warehouse Supervisor | everything in the company | 15 |
 | Storekeeper | everything in the company | 6 |
 | Stock Controller | everything in the company | 14 |
@@ -77,5 +125,18 @@ Starting roles. The owner can change them under Administration, Roles and access
 | Procurement Officer | their own records | 14 |
 | Purchase Approver | everything in the company | 9 |
 | Purchase Accounts Executive | everything in the company | 9 |
-| Accountant | everything in the company | 16 |
+| Accountant | everything in the company | 20 |
+| Accounts Manager | everything in the company | 25 |
+| Bank and Treasury Executive | everything in the company | 4 |
+| HR Manager | everything in the company | 7 |
+| HR Executive | everything in the company | 3 |
+| Production Manager | everything in the company | 10 |
+| Quality Inspector | everything in the company | 4 |
+| Service Manager | everything in the company | 6 |
+| Technician | everything in the company | 5 |
+| Marketing Manager | everything in the company | 11 |
+| Telecaller | everything in the company | 7 |
+| Auditor | everything in the company | 17 |
+| IT Administrator | everything in the company | 4 |
 | Supplier | their own records | 1 |
+| Dealer | their own records | 1 |

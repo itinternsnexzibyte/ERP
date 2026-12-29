@@ -10,7 +10,7 @@ from typing import Literal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
-from fastapi import APIRouter, Body, Cookie, Depends, File, Form, Request, Response, UploadFile
+from fastapi import APIRouter, HTTPException, Body, Cookie, Depends, File, Form, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, func, or_, select, update
@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session as Db
 
 from . import models as m
 from . import neon
-from .access import PERMISSIONS
+from . import engine
+from .access import DOORS, PERMISSIONS
 from .core import C, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
 from .db import settings
 from .docs_api import BUILD, VIEW
@@ -59,16 +60,16 @@ def name_of(address):
     return re.sub(r"[^\w]+", " ", address.split("@")[0]).strip().title()[:120] or "New person"
 
 
-def signed_up(db, address):
+def signed_up(db, address, door=None):
     """Someone nobody added: the account exists but opens nothing until the administrator gives it a role."""
     company = db.scalar(select(m.Company).where(m.Company.active).order_by(m.Company.id).limit(1)) or fail("The company has not been set up yet.", 403)
     user = U(email=address, name=name_of(address), password_hash=ph.hash(secrets.token_urlsafe(24)))
     db.add(user)
     db.flush()
     # The role is only a placeholder. An inactive profile grants nothing, and approving asks for the real role.
-    db.add(E(company_id=company.id, user_id=user.id, role_id=db.scalar(select(m.Role.id).where(m.Role.key == "storekeeper")), warehouse_ids=[], active=False))
+    db.add(E(company_id=company.id, user_id=user.id, role_id=db.scalar(select(m.Role.id).where(m.Role.key == "storekeeper")), warehouse_ids=[], active=False, wants=door))
     bosses = db.scalars(select(E.user_id).join(m.Role, m.Role.id == E.role_id).where(E.company_id == company.id, E.active, m.Role.key.in_(("owner", "admin")))).all()
-    notify(db, "Someone signed up", f"{address} is waiting for a role.", "/app/admin/users", users=bosses, company_id=company.id)
+    notify(db, "Someone signed up", f"{address} asks for {DOORS[door][0] if door else 'a role'}.", "/app/admin/users", users=bosses, company_id=company.id)
     return user
 
 
@@ -76,10 +77,31 @@ def signed_up(db, address):
 WAITING = and_(E.active.is_(False), U.neon_id.is_not(None), U.last_login_at.is_(None))
 
 
-def neon_user(db, address, password):
+def first_time(db, address, password):
+    """The administrator already added this address, but the person has never signed in. There is nothing to sign up for:
+    the password they type becomes theirs once the code sent to that address proves it is them."""
+    user = db.scalar(select(U).join(E, E.user_id == U.id).where(U.email == address, U.active, U.neon_id.is_(None), E.active).limit(1))
+    if not user:
+        return None
+    if len(password) < 10 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        fail("This is your first sign-in, so choose your password now: at least 10 characters with letters and numbers.", 403, need="choose")
+    return neon.join(address, password, user.name)
+
+
+def neon_user(db, address, password, door=None):
     """Neon Auth checks the password; the token it signs names the person; the ERP decides who that is here."""
     limit(f"mail:{address}", 10, 300)
-    got = neon.sign_in(address, password)
+    try:
+        got = neon.sign_in(address, password)
+    except HTTPException as e:
+        if e.status_code != 401:
+            raise
+        step = first_time(db, address, password)
+        if step in ("confirm", "reset"):
+            fail("Welcome. This is your first sign-in, so we sent a code to your e-mail address.", 403, need="code" if step == "confirm" else "reset")
+        if step != "signin":
+            raise
+        got = neon.sign_in(address, password)
     if not got:
         neon.send_code(address)
         fail("Confirm your e-mail address first. We sent you a code.", 403, need="code")
@@ -88,7 +110,7 @@ def neon_user(db, address, password):
     user = db.scalar(select(U).where(U.neon_id == claims["sub"]).with_for_update())
     if not user:  # first visit with this confirmed address
         mail = str(claims.get("email") or "").strip().lower()
-        user = db.scalar(select(U).where(U.email == mail).with_for_update()) or signed_up(db, mail)
+        user = db.scalar(select(U).where(U.email == mail).with_for_update()) or signed_up(db, mail, door)
         if user.neon_id:
             fail("This e-mail address belongs to another login. Ask your administrator.", 403)
         user.neon_id, user.must_change_password = claims["sub"], False
@@ -140,11 +162,13 @@ def confirm(request: Request, address: str = Body(alias="email"), code: str = Bo
 
 
 @api.post("/auth/login", tags=["Sign-in"])
-def login(request: Request, response: Response, email: str = Body(), password: str = Body(), portal: bool = Body(False), db: Db = Depends(get_db, scope="function")):
+def login(request: Request, response: Response, email: str = Body(), password: str = Body(), portal: bool = Body(False), door: str | None = Body(None), db: Db = Depends(get_db, scope="function")):
     ip = request.client.host if request.client else "?"
     limit(f"ip:{ip}", 30, 60)
+    door = door if door in DOORS else None
+    kind = door if door in ("dealer", "supplier") else "supplier" if portal else "staff"
     if neon.on():
-        return enter(db, response, request, neon_user(db, email.strip().lower(), password), portal)
+        return enter(db, response, request, neon_user(db, email.strip().lower(), password, door), kind)
     user = db.scalar(select(U).where(U.email == email.strip().lower()).with_for_update())
     wrong = "The e-mail or password is not right."
     if user and user.locked_until and user.locked_until > now():
@@ -161,17 +185,18 @@ def login(request: Request, response: Response, email: str = Body(), password: s
                 user.locked_until, user.failed_logins = now() + timedelta(minutes=15), 0
             db.commit()
         fail(wrong, 401)
-    return enter(db, response, request, user, portal)
+    return enter(db, response, request, user, kind)
 
 
-def enter(db, response, request, user, portal):
-    places = db.execute(select(E.company_id, E.supplier_id).join(m.Company, m.Company.id == E.company_id).where(E.user_id == user.id, E.active, m.Company.active).order_by(E.company_id)).all()
+def enter(db, response, request, user, kind):
+    places = db.execute(select(E.company_id, E.supplier_id, E.customer_id).join(m.Company, m.Company.id == E.company_id).where(E.user_id == user.id, E.active, m.Company.active).order_by(E.company_id)).all()
     if not places:
         if db.scalar(select(E.id).join(U, U.id == E.user_id).where(U.id == user.id, WAITING).limit(1)):
             fail("Your account is ready. The company's administrator now has to approve it. After that, just sign in.", 403, need="wait")
         fail("This login has no active company. Ask your administrator.", 403)
-    if bool(places[0].supplier_id) != portal:
-        fail("This is a supplier login. Use the supplier sign-in page." if places[0].supplier_id else "This is an employee login. Use the employee sign-in page.", 403, other=True)
+    is_ = "supplier" if places[0].supplier_id else "dealer" if places[0].customer_id else "staff"
+    if is_ != kind:
+        fail(f"This is {'an employee' if is_ == 'staff' else f'a {is_}'} login. Use the {'employee' if is_ == 'staff' else is_} sign-in page.", 403, other=True, kind=is_)
     user.failed_logins, user.locked_until, user.last_login_at = 0, None, now()
     open_session(db, response, request, user, places[0].company_id)
     return who(build_ctx(db, user.id, places[0].company_id))
@@ -181,10 +206,10 @@ def who(ctx):
     P = m.EmployeeProfile
     places = ctx.db.execute(select(m.Company.id, m.Company.name, m.Company.is_demo, m.Role.name.label("role")).join(P, P.company_id == m.Company.id).join(m.Role, m.Role.id == P.role_id).where(P.user_id == ctx.uid, P.active, m.Company.active).order_by(m.Company.id)).all()
     N, A = m.Notification, m.ApprovalRequest
-    return {"id": ctx.uid, "name": ctx.user.name, "email": ctx.user.email, "role": ctx.role.name, "role_key": ctx.role.key, "home": ctx.role.home, "scope": ctx.role.scope, "permissions": sorted(ctx.perms), "supplier_id": ctx.supplier_id, "must_change_password": ctx.user.must_change_password and not neon.on(), "consent": ctx.profile.location_consent_at is not None,
+    return {"id": ctx.uid, "name": ctx.user.name, "email": ctx.user.email, "role": ctx.role.name, "role_key": ctx.role.key, "home": ctx.role.home, "scope": ctx.role.scope, "permissions": sorted(ctx.perms), "supplier_id": ctx.supplier_id, "customer_id": ctx.profile.customer_id, "must_change_password": ctx.user.must_change_password and not neon.on(), "consent": ctx.profile.location_consent_at is not None,
             "company": {"id": ctx.cid, "name": ctx.company.name, "demo": ctx.company.is_demo, "state_code": ctx.company.state_code}, "companies": [dict(p._mapping) for p in places],
             "unread": ctx.db.scalar(select(func.count()).select_from(N).where(N.user_id == ctx.uid, N.company_id == ctx.cid, N.read_at.is_(None))),
-            "approvals": 0 if ctx.supplier_id else ctx.db.scalar(select(func.count()).select_from(A).where(may_decide(ctx), A.status == "pending"))}
+            "approvals": 0 if ctx.supplier_id or ctx.profile.customer_id else ctx.db.scalar(select(func.count()).select_from(A).where(may_decide(ctx), A.status == "pending"))}
 
 
 @api.get("/auth/me", tags=["Sign-in"])
@@ -274,7 +299,7 @@ def lookups(ctx: Ctx = need()):
 
     def opts(M, label="name", *where, **extra):
         return [dict(value=o.id, label=getattr(o, label), **{k: getattr(o, v) for k, v in extra.items()}) for o in db.scalars(select(M).where(*([M.company_id == c] if hasattr(M, "company_id") else []), *where).order_by(getattr(M, label)))]
-    staff = db.execute(select(U.id, U.name, m.Role.name.label("role"), m.Role.key, E.team_id).join(E, E.user_id == U.id).join(m.Role, m.Role.id == E.role_id).where(E.company_id == c, E.active, U.active, E.supplier_id.is_(None)).order_by(U.name)).all()
+    staff = db.execute(select(U.id, U.name, m.Role.name.label("role"), m.Role.key, E.team_id).join(E, E.user_id == U.id).join(m.Role, m.Role.id == E.role_id).where(E.company_id == c, E.active, U.active, E.supplier_id.is_(None), E.customer_id.is_(None)).order_by(U.name)).all()
     sells = {"sales_manager", "team_leader", "sales_executive", "field_executive", "inside_sales", "sales_admin"}
     buys = {"purchase_manager", "purchase_leader", "purchase_executive", "procurement_officer"}
     return {"warehouses": opts(m.Warehouse, "name", m.Warehouse.active, *ctx.in_wh(m.Warehouse.id)), "all_warehouses": opts(m.Warehouse, "name", m.Warehouse.active), "sources": opts(m.LeadSource, "name", m.LeadSource.active), "categories": opts(m.ProductCategory), "units": opts(m.ProductUnit, "code"), "departments": opts(m.Department), "teams": opts(m.Team, "name", m.Team.active), "branches": opts(m.Branch),
@@ -283,18 +308,29 @@ def lookups(ctx: Ctx = need()):
 
 
 @api.get("/pick/{kind}", tags=["Lists"])
-def pick(kind: Literal["product", "customer", "supplier", "lead", "opportunity"], q: str = "", id: int | None = None, ctx: Ctx = need()):
+def pick(kind: str, q: str = "", id: int | None = None, ctx: Ctx = need()):
     """Type-ahead for form fields."""
     if ctx.supplier_id:
         fail("Not found", 404)
+    if kind.startswith("rec."):
+        s, X = engine.reg(ctx, kind[4:]), m.Record
+        st = select(X.id, func.coalesce(X.title, X.no), X.no).where(X.company_id == ctx.cid, X.kind == s.key, X.id == id if id else (X.status.not_in(("inactive", "cancelled", "rejected", "retired")) & or_(X.title.ilike(f"%{q.strip()}%"), X.no.ilike(f"%{q.strip()}%"))))
+        return {"items": [dict(value=a, label=b, hint=c) for a, b, c in ctx.db.execute(st.order_by(X.id.desc()).limit(20))]}
+    if kind not in ("product", "customer", "supplier", "lead", "opportunity", "invoice"):
+        fail("Not found", 404)
+    if kind == "invoice":
+        ctx.require("order.view", "accounts.view", "invoice.post", "service.view")
+        X = m.SalesInvoice
+        st = select(X.id, X.no, m.Customer.name).join(m.Customer, m.Customer.id == X.customer_id).where(X.company_id == ctx.cid, *ctx.mine(X.owner_id), X.id == id if id else or_(X.no.ilike(f"%{q.strip()}%"), m.Customer.name.ilike(f"%{q.strip()}%")))
+        return {"items": [dict(value=a, label=b, hint=c) for a, b, c in ctx.db.execute(st.order_by(X.id.desc()).limit(20))]}
     like, P, K, S, L, O = f"%{q.strip()}%", m.Product, m.Customer, m.Supplier, m.Lead, m.Opportunity
     if kind == "product":
         st = select(P.id, P.name, P.sku).where(P.id == id if id else (P.active & or_(P.name.ilike(like), P.sku.ilike(like), P.barcode == q)))
     elif kind == "customer":
-        ctx.require("customer.view", "accounts.view")
+        ctx.require("customer.view", "accounts.view", "service.view", "marketing.view")
         st = select(K.id, K.name, K.code).where(K.company_id == ctx.cid, *ctx.mine(K.owner_id, K.created_by), K.id == id if id else (K.active & or_(K.name.ilike(like), K.code.ilike(like), K.phone.ilike(like))))
     elif kind == "supplier":
-        ctx.require("supplier.view", "rfq.view", "po.view")
+        ctx.require("supplier.view", "rfq.view", "po.view", "accounts.view")
         st = select(S.id, S.name, S.code).where(S.company_id == ctx.cid, S.id == id if id else (S.active & S.approved & or_(S.name.ilike(like), S.code.ilike(like))))
     elif kind == "lead":
         ctx.require("lead.view")
@@ -326,7 +362,10 @@ def search(q: str, ctx: Ctx = need()):
         M = DOCS[kind]
         own = [] if ctx.role.scope == "all" else ctx.mine(*[getattr(M, c) for c in ("owner_id", "buyer_id") if hasattr(M, c)]) if any(hasattr(M, c) for c in ("owner_id", "buyer_id")) else []
         add(kind.replace("_", " ").capitalize() if kind not in ("po", "grn", "rfq") else {"po": "Purchase order", "grn": "Goods receipt", "rfq": "RFQ"}[kind], VIEW[kind], M, [M.no], "no", "status", f"/app/doc/{kind}/{{id}}", *own)
-    return {"items": out[:24]}
+    X, may = m.Record, [k for k, s in engine.REG.items() if ctx.can(s.view, s.edit)]
+    for o in db.scalars(select(X).where(X.company_id == ctx.cid, X.kind.in_(may), or_(X.no.ilike(like), X.title.ilike(like))).order_by(X.id.desc()).limit(8)):
+        out.append(dict(kind=engine.REG[o.kind].one, title=o.title or o.no, sub=o.no, link=f"/app/doc/{o.kind}/{o.id}"))
+    return {"items": out[:28]}
 
 
 # ---------------------------------------------------------------- notifications
@@ -366,6 +405,8 @@ def file_access(ctx, entity, id, write=False):
         if entity == "supplier_invoice" and ctx.get(m.SupplierInvoice, id).supplier_id == ctx.supplier_id:
             return
         fail("Not found", 404)
+    if entity in engine.REG:
+        return engine.detail(ctx, ctx.get(DOCS[entity], id))
     if entity not in VIEW:
         fail("Not found", 404)
     ctx.require(*VIEW[entity])
@@ -387,6 +428,10 @@ def files(entity: str, id: int, ctx: Ctx = need()):
 @api.post("/files", tags=["Files"])
 def upload(entity: str = Form(), id: int = Form(), kind: str | None = Form(None), expires_on: date | None = Form(None), file: UploadFile = File(), ctx: Ctx = need()):
     file_access(ctx, entity, id, True)
+    return {"id": keep_file(ctx, entity, id, file, kind, expires_on)}
+
+
+def keep_file(ctx, entity, id, file, kind=None, expires_on=None):
     name = re.sub(r"[^\w.\- ()]", "_", (file.filename or "file").replace("\\", "/").split("/")[-1])[-200:]
     ext = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext not in SAFE:
@@ -404,7 +449,7 @@ def upload(entity: str = Form(), id: int = Form(), kind: str | None = Form(None)
     ctx.db.add(a)
     ctx.db.flush()
     emit(ctx.db, ctx.cid, entity, id, supplier_id=ctx.supplier_id)
-    return {"id": a.id}
+    return a.id
 
 
 @api.get("/files/{id}", tags=["Files"])
@@ -448,7 +493,7 @@ def users(q: ListQ = Depends(), ctx: Ctx = need("user.manage")):
     from sqlalchemy.orm import aliased
     M2 = aliased(m.User)
     return listing(ctx, q, "Users", [C("id", "", U.id, show=False), C("name", "Name", U.name, "person"), C("email", "E-mail", U.email), C("role", "Role", case((WAITING, None), else_=m.Role.name)), C("role_id", "", E.role_id, show=False), C("team", "Team", T.name), C("team_id", "", E.team_id, show=False), C("manager", "Reports to", M2.name), C("manager_id", "", E.manager_id, show=False), C("department_id", "", E.department_id, show=False), C("supplier", "Supplier", S.name),
-                   C("supplier_id", "", E.supplier_id, show=False), C("warehouse_ids", "", E.warehouse_ids, show=False), C("title", "", E.title, show=False), C("phone", "", U.phone, show=False), C("last_login_at", "Last sign-in", U.last_login_at, "datetime"), C("active", "", E.active, show=False), C("access", "Access", case((WAITING, "waiting"), (E.active, "active"), else_="switched_off"), "status")],
+                   C("supplier_id", "", E.supplier_id, show=False), C("customer_id", "", E.customer_id, show=False), C("wants", "Asked for", case((WAITING, E.wants), else_=None), "status"), C("warehouse_ids", "", E.warehouse_ids, show=False), C("title", "", E.title, show=False), C("phone", "", U.phone, show=False), C("last_login_at", "Last sign-in", U.last_login_at, "datetime"), C("active", "", E.active, show=False), C("access", "Access", case((WAITING, "waiting"), (E.active, "active"), else_="switched_off"), "status")],
                    J(E, (U, U.id == E.user_id), (m.Role, m.Role.id == E.role_id), (T, T.id == E.team_id), (S, S.id == E.supplier_id), (M2, M2.id == E.manager_id)), [E.company_id == ctx.cid], [U.name, U.email, m.Role.name], {"role_id": E.role_id, "active": E.active, "waiting": lambda v: WAITING, "portal": lambda v: E.supplier_id.is_not(None)}, sort="name")
 
 
@@ -462,6 +507,7 @@ class UserIn(BaseModel):
     manager_id: int | None = None
     department_id: int | None = None
     supplier_id: int | None = None
+    customer_id: int | None = None
     warehouse_ids: list[int] = []
     active: bool = True
 
@@ -472,8 +518,12 @@ def put_profile(ctx, user, d):
         fail("Only the owner can give this role.", 403)
     if (role.key == "supplier") != bool(d.supplier_id):
         fail("A supplier login needs the Supplier role and a supplier, and nobody else may have one.")
+    if (role.key == "dealer") != bool(d.customer_id):
+        fail("A dealer login needs the Dealer role and a customer, and nobody else may have one.")
     if d.supplier_id:
         ctx.get(m.Supplier, d.supplier_id)
+    if d.customer_id:
+        ctx.get(m.Customer, d.customer_id)
     if d.team_id:
         ctx.get(m.Team, d.team_id)
     for w in d.warehouse_ids:
@@ -486,7 +536,7 @@ def put_profile(ctx, user, d):
     old = ctx.db.get(m.Role, p.role_id) if p.id else None
     if old and old.key == "owner" and ctx.role.key != "owner":
         fail("Only the owner can change an owner's login.", 403)
-    p.role_id, p.team_id, p.manager_id, p.department_id, p.supplier_id, p.warehouse_ids, p.title, p.active = d.role_id, d.team_id, d.manager_id, d.department_id, d.supplier_id, d.warehouse_ids, d.title, d.active
+    p.role_id, p.team_id, p.manager_id, p.department_id, p.supplier_id, p.customer_id, p.warehouse_ids, p.title, p.active = d.role_id, d.team_id, d.manager_id, d.department_id, d.supplier_id, d.customer_id, d.warehouse_ids, d.title, d.active
     ctx.db.add(p)
     if not d.active:
         ctx.db.execute(update(m.Session).where(m.Session.user_id == user.id, m.Session.company_id == ctx.cid).values(revoked_at=now()))
@@ -502,6 +552,8 @@ def create_user(d: UserIn, ctx: Ctx = need("user.manage")):
     ctx.db.add(u)
     ctx.db.flush()
     put_profile(ctx, u, d)
+    if neon.on():  # sent only when the company has set up outgoing mail
+        email(ctx.db, ctx.cid, address, f"You now have access to {ctx.company.name}", f"Hello {u.name},\n\nOpen {settings.public_url}/login and sign in with this e-mail address. Choose your password there; the first time, a code is sent to you to confirm it is you.")
     return {"id": u.id, "join": True} if neon.on() else {"id": u.id, "temporary_password": temp}
 
 
@@ -533,7 +585,7 @@ def reset_user(id: int, ctx: Ctx = need("user.manage")):
 def roles(ctx: Ctx = need("user.manage")):
     used = dict(ctx.db.execute(select(E.role_id, func.count()).where(E.company_id == ctx.cid, E.active).group_by(E.role_id)).all())
     return {"areas": [dict(key=a, items=[dict(key=k, label=v) for k, v in g.items()]) for a, g in PERMISSIONS.items() if a != "portal"],
-            "roles": [dict(id=r.id, key=r.key, name=r.name, scope=r.scope, users=used.get(r.id, 0), permissions=[p.key for p in r.permissions], locked=r.key in ("owner", "admin", "supplier")) for r in ctx.db.scalars(select(m.Role).order_by(m.Role.id))]}
+            "roles": [dict(id=r.id, key=r.key, name=r.name, scope=r.scope, users=used.get(r.id, 0), permissions=[p.key for p in r.permissions], locked=r.key in ("owner", "admin", "supplier", "dealer")) for r in ctx.db.scalars(select(m.Role).order_by(m.Role.id))]}
 
 
 @admin.put("/roles/{id}")
@@ -541,7 +593,7 @@ def edit_role(id: int, permissions: list[str] = Body(), scope: Literal["all", "t
     if ctx.role.key != "owner":
         fail("Only the owner can change what a role may do.", 403)
     r = ctx.db.get(m.Role, id) or fail("Not found", 404)
-    if r.key in ("owner", "admin", "supplier"):
+    if r.key in ("owner", "admin", "supplier", "dealer"):
         fail("This role is fixed.")
     r.permissions = list(ctx.db.scalars(select(m.Permission).where(m.Permission.key.in_(permissions), m.Permission.area != "portal")))
     r.scope = scope
@@ -591,8 +643,11 @@ def put_settings(values: dict = Body({}), company: dict = Body({}), ctx: Ctx = n
 
 
 @admin.post("/approval-rules")
-def add_rule(doc_type: Literal["quotation", "order", "requisition", "rfq", "po", "transfer", "adjustment", "purchase_return", "incentive"] = Body(), level: int = Body(1, ge=1, le=5), min_value: Decimal = Body(Decimal(0), ge=0), role_id: int = Body(), ctx: Ctx = need("settings.manage")):
+def add_rule(doc_type: str = Body(), level: int = Body(1, ge=1, le=5), min_value: Decimal = Body(Decimal(0), ge=0), role_id: int = Body(), ctx: Ctx = need("settings.manage")):
+    from .core import ON_DECISION
     R = m.ApprovalRule
+    if doc_type not in ON_DECISION:
+        fail("This kind of record is not approved.")
     if ctx.db.scalar(select(R.id).where(R.company_id == ctx.cid, R.doc_type == doc_type, R.level == level, R.active)):
         fail("This level already has a rule. Remove it first.", 409)
     ctx.db.add(R(company_id=ctx.cid, doc_type=doc_type, level=level, min_value=min_value, role_id=role_id))

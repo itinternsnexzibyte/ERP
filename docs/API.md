@@ -56,6 +56,12 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/approvals` | Approvals |
 | POST | `/api/approvals/{id}/decide` | Decide One |
 
+## audit
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/audit/pack` | The auditor's file: every statement and register for one period, each as an Excel workbook. |
+
 ## auth
 
 | Method | Path | Purpose |
@@ -71,6 +77,19 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/auth/password` | Change Password |
 | POST | `/api/auth/forgot` | The answer is the same whether or not the address exists. |
 | POST | `/api/auth/reset` | `token` comes from the e-mailed link, or is the e-mailed code when Neon Auth is used. |
+
+## boards
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/boards/{key}` | Board |
+
+## books
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/books/interest` | Interest |
+| GET | `/api/books/accounts` | Chart |
 
 ## collections
 
@@ -111,6 +130,24 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/dashboards/purchase/me` | Purchase Me |
 | GET | `/api/dashboards/accounts` | Accounts |
 | GET | `/api/dashboards/owner` | The whole business on one page: demand, stock, purchasing and money. |
+
+## dealer
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/dealer/dashboard` | Dashboard |
+| GET | `/api/dealer/schemes` | Schemes |
+| GET | `/api/dealer/products` | The catalogue at this dealer's own price. Stock is shown as available or not, never as a count. |
+| POST | `/api/dealer/orders` | Place |
+| GET | `/api/dealer/orders` | Orders |
+| GET | `/api/dealer/invoices` | Invoices |
+| GET | `/api/dealer/statement` | Bills, payments and credits in date order with the running balance. |
+| GET | `/api/dealer/payments` | Payments |
+| POST | `/api/dealer/payments` | Pay |
+| GET | `/api/dealer/tickets` | Tickets |
+| POST | `/api/dealer/tickets` | Ask |
+| GET | `/api/dealer/doc/{kind}/{id}` | Doc |
+| GET | `/api/dealer/pdf/invoice/{id}` | Invoice Pdf |
 
 ## delegations
 
@@ -177,6 +214,19 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/history/{entity}/{id}` | History |
 
+## hooks
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/hooks/lead` | A website form posts here with 'Authorization: Bearer <key>'. Each enquiry becomes exactly one lead. |
+
+## hr
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/hr/today` | Punch State |
+| POST | `/api/hr/punch` | In the first time, out the second. In the field a photo and a location are needed; at the office the distance is checked. |
+
 ## incentive-rules
 
 | Method | Path | Purpose |
@@ -224,6 +274,24 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/lookups` | Lookups |
 
+## m
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/m/{kind}/template` | Template |
+| POST | `/api/m/{kind}/import` | First answers with what would happen to each row. Saving needs a second call. |
+| GET | `/api/m/{kind}` | Rows |
+| POST | `/api/m/{kind}` | Add |
+| GET | `/api/m/{kind}/form` | Form |
+| PUT | `/api/m/{kind}/{id}` | Change |
+| POST | `/api/m/{kind}/{id}/do/{key}` | Press |
+
+## marketing
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/marketing/leads/import` | Lead files downloaded from Facebook, Instagram, IndiaMART and others. |
+
 ## me
 
 | Method | Path | Purpose |
@@ -235,6 +303,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/messages` | Buyer Message |
+| POST | `/api/messages/statements` | One statement message for every customer who owes money and has agreed to messages. |
 
 ## notifications
 
@@ -271,6 +340,13 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/outstanding` | Outstanding |
+
+## owner
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/owner/day` | Owner Day |
+| GET | `/api/owner/days` | Owner Days |
 
 ## packs
 
@@ -398,6 +474,12 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/receipts` | Receipts |
 | POST | `/api/receipts` | Post money received and settle invoices, oldest first unless allocations are given. |
 
+## registers
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/registers` | Every register this person may open, with how many records are still open. The menus and dashboards list them. |
+
 ## reorder
 
 | Method | Path | Purpose |
@@ -499,6 +581,15 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/suppliers/{id}` | Supplier Detail |
 | POST | `/api/suppliers/{id}/approve` | Approve Supplier |
 | POST | `/api/suppliers/{id}/rates` | Save Rate |
+
+## system
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/system/sessions` | Sessions |
+| DELETE | `/api/system/sessions/{id}` | End Session |
+| GET | `/api/system/health` | Health |
+| GET | `/api/system/export` | Every row of this company as CSV files in one ZIP: a copy the owner can keep. |
 
 ## targets
 

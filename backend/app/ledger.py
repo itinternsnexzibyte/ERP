@@ -20,6 +20,9 @@ def journal(ctx, ref, key, rows, memo="", on=None):
         return
     if sum(r[1] for r in rows) != sum(r[2] for r in rows):
         fail("The accounting entry does not balance. Nothing was posted.", 500)
+    day, X = on or date.today(), m.Record
+    if ctx.db.scalar(select(X.id).where(X.company_id == ctx.cid, X.kind == "period", X.status == "locked", X.on_date <= day, X.due_on >= day).limit(1)):
+        fail(f"The books are locked for {day:%d %b %Y}.", 409)
     e = m.JournalEntry(company_id=ctx.cid, no=next_no(ctx, "JV"), entry_on=on or date.today(), memo=memo, ref_type=ref[0], ref_id=ref[1], ref_no=ref[2], key=key)
     e.lines = [m.JournalLine(account=a, debit=d, credit=c, party=p) for a, d, c, p in rows]
     ctx.db.add(e)
@@ -77,4 +80,7 @@ def make_invoice(ctx, order, pack, quantities, eway_no=None):
     ctx.db.flush()
     journal(ctx, ("invoice", inv.id, inv.no), f"invoice:{inv.id}", [(AR, inv.total, 0, customer.name), (SALES, 0, sub, None), (OUT_TAX, 0, tax, None)], f"Sales invoice {inv.no}")
     emit(ctx.db, ctx.cid, "invoice", inv.id)
+    if ctx.setting("einvoice"):
+        from .engine import make
+        make(ctx, "einvoice", customer_id=customer.id, amount=inv.total, title=f"IRN for {inv.no}", dedupe_on=inv.id).invoice_id = inv.id
     return inv

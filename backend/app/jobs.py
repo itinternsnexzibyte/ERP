@@ -7,7 +7,7 @@ from email.message import EmailMessage
 from sqlalchemy import func, literal, select, text
 from sqlalchemy.dialects.postgresql import insert
 
-from . import models as m, stock
+from . import mis, models as m, stock
 from .core import build_ctx, notify, now, set_status
 from .db import SessionLocal, settings
 from .purchase_api import performance
@@ -93,6 +93,8 @@ def run_sweep():
                     ctx = system_ctx(db, c)
                     if ctx:
                         sweep(ctx)
+                        db.commit()
+                        mis.daily(ctx)
                         db.commit()
                 except Exception:
                     db.rollback()

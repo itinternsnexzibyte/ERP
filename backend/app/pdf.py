@@ -9,6 +9,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from . import engine
+
 INK, SOFT, LINE, TINT = colors.HexColor("#1d1a2b"), colors.HexColor("#6b667c"), colors.HexColor("#dcd8e6"), colors.HexColor("#f5f3fa")
 NAMES = {"quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Credit note", "grn": "Goods receipt note", "pick": "Picking list", "pack": "Packing slip", "dispatch": "Delivery challan", "transfer": "Stock transfer", "count": "Stock count",
          "requisition": "Purchase requisition", "rfq": "Request for quotation", "po": "Purchase order", "purchase_return": "Debit note"}
@@ -63,7 +65,7 @@ def document_pdf(company, d, party=None):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=17 * mm, title=d["no"], author=company.name)
     W = doc.width
-    name = NAMES.get(d["type"], d["type"])
+    name = "Debit note" if d["title"].startswith("Debit note") else NAMES.get(d["type"]) or engine.REG[d["type"]].one
     left = [P(company.name, 14, bold=True), P(company.address or "", 8, SOFT), P(f"GSTIN {company.gstin}" if company.gstin else "", 8, SOFT)]
     right = [P(name, 15, bold=True, align=2), P(d["no"], 9.5, SOFT, align=2), P(d["status"].replace("_", " ").capitalize(), 8.5, SOFT, align=2)]
     out = [Table([[left, right]], colWidths=[W * .58, W * .42], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 1, INK), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 5 * mm)]
@@ -96,4 +98,27 @@ def table_pdf(title, cols, rows, company, _cell):
     more = len(rows) > 3000
     out = [P(title, 15, bold=True), P(f"{company} | {len(rows):,} rows" + (" | first 3,000 shown, use Excel for all" if more else ""), 8.5, SOFT), Spacer(1, 5 * mm), grid(meta, [{k: r[k] for k in r} for r in rows[:3000]], doc.width, 7.5)]
     doc.build(out, onFirstPage=footer(f"{company} | {title}"), onLaterPages=footer(f"{company} | {title}"))
+    return buf.getvalue()
+
+
+def labels_pdf(product, n):
+    """Sheets of barcode labels, 24 to a page."""
+    from reportlab.graphics.barcode import code128
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO()
+    c, code = canvas.Canvas(buf, pagesize=A4), product.barcode or product.sku
+    w, h = A4[0] / 3, A4[1] / 8
+    for i in range(min(n, 2400)):
+        if i and i % 24 == 0:
+            c.showPage()
+        x, y = (i % 3) * w, A4[1] - (i % 24 // 3 + 1) * h
+        c.setFont("Helvetica-Bold", 8)
+        c.drawCentredString(x + w / 2, y + h - 12 * mm, product.name[:38].encode("cp1252", "replace").decode("cp1252"))
+        b = code128.Code128(code, barHeight=12 * mm, barWidth=0.3 * mm)
+        if b.width > w - 8 * mm:
+            b = code128.Code128(code, barHeight=12 * mm, barWidth=0.3 * mm * (w - 8 * mm) / b.width)
+        b.drawOn(c, x + (w - b.width) / 2, y + 9 * mm)
+        c.setFont("Helvetica", 8)
+        c.drawCentredString(x + w / 2, y + 5 * mm, code)
+    c.save()
     return buf.getvalue()

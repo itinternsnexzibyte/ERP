@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 import { api, ApiError } from './api'
 
 export interface Me {
-  id: number; name: string; email: string; role: string; role_key: string; home: string; scope: string; permissions: string[]; supplier_id: number | null
+  id: number; name: string; email: string; role: string; role_key: string; home: string; scope: string; permissions: string[]; supplier_id: number | null; customer_id: number | null
   must_change_password: boolean; consent: boolean; company: { id: number; name: string; demo: boolean; state_code: string }
   companies: { id: number; name: string; role: string; is_demo: boolean }[]; unread: number; approvals: number
 }
@@ -52,7 +52,7 @@ function useLive(me: Me | null) {
 export interface Opt { value: any; label: string; hint?: string; kind?: string }
 export function useLookups() {
   const { me } = useSession()
-  return useQuery<Record<string, any>>({ queryKey: ['lookups', me?.company.id], queryFn: () => api('/lookups'), staleTime: 60_000, enabled: !!me && !me.supplier_id }).data ?? {}
+  return useQuery<Record<string, any>>({ queryKey: ['lookups', me?.company.id], queryFn: () => api('/lookups'), staleTime: 60_000, enabled: !!me && !me.supplier_id && !me.customer_id }).data ?? {}
 }
 
 /** Whether passwords live in Neon Auth or in the ERP itself. The server decides. */

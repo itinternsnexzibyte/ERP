@@ -60,6 +60,29 @@ def test_people_the_company_added_get_in(w, keys, monkeypatch):
     assert enter().status_code == 200
 
 
+def test_added_by_the_administrator_means_no_sign_up(w, keys, monkeypatch):
+    """First sign-in: they choose a password and confirm a code, and nobody has to approve anything."""
+    role = next(r["value"] for r in w.owner.get("/lookups")["roles"] if r["label"] == "HR Manager")
+    w.owner.post("/admin/users", name="Added Person", email="added@test.test", role_id=role)
+    joined = []
+
+    def sign_in(e, p):
+        if not joined or joined[-1] == "waiting":
+            raise HTTPException(401, {"message": "The e-mail or password is not right."})
+        return neon.check(token(sub="neon-added", email="added@test.test")), {}
+    monkeypatch.setattr(neon, "sign_in", sign_in)
+    monkeypatch.setattr(neon, "join", lambda e, p, n: joined.append("waiting") or "confirm")
+    monkeypatch.setattr(neon, "confirm", lambda e, code: joined.append("done"))
+    c = TestClient(app, headers={"x-erp": "1"})
+    enter = lambda p: c.post("/api/auth/login", json=dict(email="added@test.test", password=p, door="hr"))
+    assert enter("short").json()["need"] == "choose" and not joined
+    assert enter("Long-enough-1").json()["need"] == "code"
+    assert c.post("/api/auth/confirm", json=dict(email="added@test.test", code="123456")).status_code == 200
+    r = enter("Long-enough-1")
+    assert r.status_code == 200 and r.json()["home"] == "/app/hr"
+    assert not any(x["email"] == "added@test.test" for x in w.owner.get("/admin/users", waiting="true")["items"])
+
+
 def test_someone_who_signs_up_waits_for_a_role(w, keys, monkeypatch):
     monkeypatch.setattr(neon, "join", lambda *a: "confirm")
     monkeypatch.setattr(neon, "sign_in", lambda e, p: (neon.check(token(sub="neon-9", email="walk.in@test.test")), {}))
@@ -67,11 +90,11 @@ def test_someone_who_signs_up_waits_for_a_role(w, keys, monkeypatch):
     assert c.post("/api/auth/join", json=me).json() == {"step": "confirm"}
     assert c.post("/api/auth/join", json=me | {"email": "nonsense"}).status_code >= 400
     for _ in range(2):  # trying again does not make a second account
-        r = c.post("/api/auth/login", json=me)
+        r = c.post("/api/auth/login", json=me | {"door": "inventory"})
         assert r.status_code == 403 and r.json()["need"] == "wait" and "erp_session" not in r.cookies
     assert c.get("/api/auth/me").status_code == 401
     rows = w.owner.get("/admin/users", waiting="true")["items"]
-    assert [(r["email"], r["access"], r["role"]) for r in rows] == [("walk.in@test.test", "waiting", None)]
+    assert [(r["email"], r["access"], r["role"]) for r in rows] == [("walk.in@test.test", "waiting", None)] and rows[0]["wants"] == "inventory"
     assert any("walk.in@test.test" in n["body"] for n in w.owner.get("/notifications")["items"])
     role = next(r["value"] for r in w.owner.get("/lookups")["roles"] if r["label"] == "Storekeeper")
     w.owner.put(f"/admin/users/{rows[0]['id']}", dict(name="Walk In", email="walk.in@test.test", role_id=role, active=True))

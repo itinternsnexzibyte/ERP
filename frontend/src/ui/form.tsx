@@ -9,7 +9,7 @@ const PlacePicker = lazy(() => import('./map'))
 
 export interface FieldDef {
   name: string; label: string; kind?: string; required?: boolean; hint?: string; value?: any; options?: { value: any; label: string; hint?: string }[]
-  pick?: 'product' | 'customer' | 'supplier' | 'lead' | 'opportunity'; columns?: any[]; rows?: any[]; key?: string; scan?: boolean; half?: boolean; min?: any; placeholder?: string; show?: (v: any) => boolean; step?: string
+  pick?: string; columns?: any[]; rows?: any[]; key?: string; scan?: boolean; half?: boolean; min?: any; placeholder?: string; show?: (v: any) => boolean; step?: string
 }
 
 /** Search box that finds records on the server while you type. */
@@ -23,7 +23,7 @@ export function Picker({ kind, value, onChange, id, placeholder, invalid, small 
   return (
     <div ref={box} className="relative">
       <Search size={15} className="faint pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" />
-      <input id={key} className={cx('input !pl-9', small && 'input-sm')} role="combobox" aria-expanded={open} aria-controls={`${key}-list`} aria-invalid={invalid} autoComplete="off" placeholder={placeholder ?? `Find a ${kind}`} value={open ? q : chosen ? chosen.label : ''}
+      <input id={key} className={cx('input !pl-9', small && 'input-sm')} role="combobox" aria-expanded={open} aria-controls={`${key}-list`} aria-invalid={invalid} autoComplete="off" placeholder={placeholder ?? (kind.startsWith('rec.') ? 'Type to find' : `Find a ${kind}`)} value={open ? q : chosen ? chosen.label : ''}
         onFocus={() => { setOpen(true); setHot(0) }} onChange={(e) => { setQ(e.target.value); setOpen(true); setHot(0) }}
         onKeyDown={(e) => { if (e.key === 'ArrowDown') { setHot((h) => Math.min(h + 1, items.length - 1)); e.preventDefault() } else if (e.key === 'ArrowUp') { setHot((h) => Math.max(h - 1, 0)); e.preventDefault() } else if (e.key === 'Enter' && open && items[hot]) { take(items[hot]); e.preventDefault() } else if (e.key === 'Escape' && open) { setOpen(false); e.stopPropagation() } else if (e.key === 'Tab') setOpen(false) }} />
       {value && !open && <button type="button" className="faint absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 hover:text-(--ink)" onClick={() => onChange(null)} aria-label="Clear"><X size={14} /></button>}
@@ -94,7 +94,7 @@ function LinesEditor({ f, value, onChange }: { f: FieldDef; value: any[]; onChan
             {cam.ready && <Btn onClick={cam.toggle}>{cam.on ? 'Stop camera' : 'Use camera'}</Btn>}
           </div>
           {cam.on && <video ref={cam.video} muted playsInline className="mt-2 aspect-video w-full rounded-xl bg-black object-cover" />}
-          <p className="mt-1.5 text-[13px] font-medium" role="status" style={{ color: 'var(--line)' }}>{note}</p>
+          <p className="mt-1.5 text-[13px] font-medium" role="status" style={{ color: 'var(--tone)' }}>{note}</p>
         </div>
       )}
       <div className="overflow-x-auto rounded-xl border rule">
@@ -136,10 +136,22 @@ function ProductRows({ f, value, onChange }: { f: FieldDef; value: any[]; onChan
   )
 }
 
+/** A table the person fills line by line: voucher lines, materials, slabs. */
+function RowsEditor({ f, value, onChange, small }: { f: FieldDef; value: any[]; onChange: (v: any[]) => void; small?: boolean }) {
+  const cols: FieldDef[] = f.columns!, set = (i: number, k: string, v: any) => onChange(value.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
+  return (
+    <div className="grid gap-2.5">
+      {value.map((r, i) => <div key={i} className="flex items-end gap-2 rounded-xl p-2.5" style={{ background: 'var(--sunk)' }}><div className="grid flex-1 gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${small ? 90 : 104}px, 1fr))` }}>{cols.map((c) => <label key={c.name} className={cx('grid min-w-0 content-end gap-1', (c.pick || c.kind === 'text') && 'col-span-2')}><span className="label !text-[12.5px]">{c.label}</span><Control small f={c} id={`${f.name}-${i}-${c.name}`} value={r[c.name]} onChange={(v) => set(i, c.name, v)} aria={`${c.label}, line ${i + 1}`} /></label>)}</div><button type="button" className="icon-btn shrink-0" onClick={() => onChange(value.length > 1 ? value.filter((_, n) => n !== i) : [{}])} aria-label={`Remove line ${i + 1}`}><X size={16} /></button></div>)}
+      <button type="button" className="linkish justify-self-start" onClick={() => onChange([...value, {}])}>Add a line</button>
+    </div>
+  )
+}
+
 export function Field({ f, value, onChange, error }: { f: FieldDef; value: any; onChange: (v: any) => void; error?: string }) {
   const id = useId()
   if (f.kind === 'lines') return <div className="col-span-2"><p className="label mb-1.5">{f.label}</p><LinesEditor f={f} value={value} onChange={onChange} />{error && <p className="mt-1 text-[13px]" style={{ color: 'var(--bad)' }}>{error}</p>}</div>
   if (f.kind === 'products') return <div className="col-span-2"><p className="label mb-1.5">{f.label}</p><ProductRows f={f} value={value} onChange={onChange} />{error && <p className="mt-1 text-[13px]" style={{ color: 'var(--bad)' }}>{error}</p>}</div>
+  if (f.kind === 'rows') return <div className="col-span-2"><p className="label mb-1.5">{f.label}</p><RowsEditor f={f} value={value?.length ? value : [{}]} onChange={onChange} />{error && <p className="mt-1 text-[13px]" style={{ color: 'var(--bad)' }}>{error}</p>}</div>
   return (
     <div className={f.half ? 'col-span-2 sm:col-span-1' : 'col-span-2'}>
       <label htmlFor={id} className="label mb-1.5 block">{f.label}{!f.required && f.kind !== 'bool' && <span className="faint font-normal"> (optional)</span>}</label>
@@ -154,6 +166,7 @@ const start = (fields: FieldDef[], initial?: any) => Object.fromEntries(fields.m
 export function pack(fields: FieldDef[], v: any) {
   const clean = (f: FieldDef, x: any): any => {
     if (f.kind === 'lines') return x.map((r: any) => ({ [f.key ?? 'id']: r.id, ...Object.fromEntries(f.columns!.filter((c) => c.name).map((c) => [c.name, c.kind === 'number' ? (r[c.name] ?? (c.name === 'counted' ? null : 0)) : clean(c, r[c.name])])) }))
+    if (f.kind === 'rows') return (x ?? []).filter((r: any) => Object.values(r).some((y) => y !== null && y !== undefined && y !== '' && y !== false))
     if (f.kind === 'products') return x.filter((r: any) => r.product_id && r.qty)
     if (f.kind === 'datetime') return x ? new Date(x).toISOString() : null
     if (f.kind === 'tags') return x ?? []
@@ -166,7 +179,7 @@ export function pack(fields: FieldDef[], v: any) {
 export function FormSheet({ open, onClose, title, sub, fields, initial, submit, label = 'Save', danger, children }: { open: boolean; onClose: () => void; title: string; sub?: ReactNode; fields: FieldDef[]; initial?: any; submit: (v: any, raw: any) => Promise<any>; label?: string; danger?: boolean; children?: (v: any, set: (p: any) => void) => ReactNode }) {
   const [v, set] = useState<any>(() => start(fields, initial)), [err, setErr] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [top, setTop] = useState(''), toast = useToast(), form = useId()
   useEffect(() => { if (open) { set(start(fields, initial)); setErr({}); setTop('') } }, [open]) // eslint-disable-line
-  const wide = fields.some((f) => f.kind === 'lines' || f.kind === 'products')
+  const wide = fields.some((f) => f.kind === 'lines' || f.kind === 'products' || f.kind === 'rows')
   const send = async (e: React.FormEvent) => {
     e.preventDefault()
     const miss = Object.fromEntries(fields.filter((f) => f.required && (!f.show || f.show(v)) && (v[f.name] === null || v[f.name] === '' || v[f.name]?.length === 0)).map((f) => [f.name, 'This is needed.']))

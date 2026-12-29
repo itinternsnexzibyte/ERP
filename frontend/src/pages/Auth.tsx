@@ -1,45 +1,40 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
+import { DOOR, inside } from '@/lib/doors'
 import { useNeon, useSession } from '@/lib/session'
-import { ease, problem, useToast, Btn } from '@/ui/kit'
+import { Icon } from '@/ui/icons'
+import { problem, useToast, Btn } from '@/ui/kit'
 import { CoPowered, Logo } from '@/ui/logo'
 
-/* The ten sign-in colours from the client's design sheet. The person picks one; it is remembered on this device. */
-const COLOURS: [string, string, string][] = [['Purple', '#6d28d9', '#35107a'], ['Red', '#c81e2d', '#6b0c16'], ['Orange', '#c2410c', '#6b2106'], ['Gold', '#a16207', '#573403'], ['Green', '#15803d', '#07401d'], ['Teal', '#0f766e', '#053f3b'], ['Sky', '#0369a1', '#033757'], ['Blue', '#1d4ed8', '#0e2873'], ['Pink', '#be185d', '#650a30'], ['Slate', '#334155', '#141c28']]
-const STOPS: Record<string, [string, string][]> = {
-  staff: [['Lead', 'Sales'], ['Quotation', 'Sales'], ['Sales order', 'Sales'], ['Stock check', 'Inventory'], ['Purchase order', 'Purchase'], ['Goods receipt', 'Inventory'], ['Dispatch', 'Inventory'], ['Paid', 'Accounts']],
-  portal: [['Request to quote', 'You receive it'], ['Your quotation', 'You send it'], ['Purchase order', 'You confirm it'], ['Shipment', 'You update it'], ['Goods receipt', 'Buyer counts it'], ['Invoice', 'You submit it'], ['Payment', 'You see it']],
-}
+const STAFF = ['Enquiry', 'Quotation', 'Sales order', 'Purchase', 'Goods receipt', 'Dispatch', 'Paid']
+/** Each dashboard has its own address for signing in and signing up. Without one, the general page is used. */
+const way = (door: string | undefined, to: 'login' | 'signup') => (door ? `/enter/${door}/${to}` : `/${to}`)
+const useDoor = () => { const { door } = useParams(); return door && DOOR[door] ? door : undefined }
 
-function Frame({ children, portal }: { children: ReactNode; portal?: boolean }) {
-  const [c, set] = useState(() => { const n = localStorage.getItem('login-colour'); return Math.max(0, COLOURS.findIndex((x) => x[0] === (n ?? (portal ? 'Blue' : 'Purple')))) })
-  const [at, setAt] = useState(0), stops = STOPS[portal ? 'portal' : 'staff'], [, line, deep] = COLOURS[c]
-  useEffect(() => { const t = setInterval(() => setAt((x) => (x + 1) % stops.length), 1500); return () => clearInterval(t) }, [stops.length])
-  const gap = 100 / (stops.length - 1)
+function Frame({ children, door }: { children: ReactNode; door?: string }) {
+  const d = door ? DOOR[door] : null, stops = d ? inside(d.key) : STAFF
   return (
-    <div className="grid min-h-full lg:grid-cols-[1.08fr_1fr]" style={{ ['--line' as any]: line, ['--deep' as any]: deep }}>
-      <div className="relative hidden overflow-hidden text-white lg:block">
-        <AnimatePresence initial={false}><motion.div key={c} className="absolute inset-0" style={{ background: line }} initial={{ clipPath: 'circle(0% at 12% 92%)' }} animate={{ clipPath: 'circle(150% at 12% 92%)' }} exit={{ opacity: 0.99 }} transition={{ duration: 0.9, ease }} /></AnimatePresence>
-        <svg className="absolute inset-0 size-full" preserveAspectRatio="xMidYMid slice" viewBox="0 0 700 900" aria-hidden><path d="M-40 640 H210 L420 430 V-40" fill="none" stroke={deep} strokeOpacity=".55" strokeWidth="96" strokeLinejoin="round" /><path d="M-40 800 H330 L620 510 V-40" fill="none" stroke="#fff" strokeOpacity=".1" strokeWidth="96" strokeLinejoin="round" /><path d="M760 760 H520 L330 950" fill="none" stroke={deep} strokeOpacity=".4" strokeWidth="96" strokeLinejoin="round" /></svg>
+    <div className="grid min-h-full lg:grid-cols-[1.08fr_1fr]" data-line={d?.line ?? 'sales'}>
+      <div className="relative hidden overflow-hidden text-[#2a2438] lg:block" style={{ background: 'var(--line)' }}>
+        <svg className="absolute inset-0 size-full" preserveAspectRatio="xMidYMid slice" viewBox="0 0 700 900" aria-hidden><path d="M-40 640 H210 L420 430 V-40" fill="none" stroke="#fff" strokeOpacity=".34" strokeWidth="96" strokeLinejoin="round" /><path d="M-40 800 H330 L620 510 V-40" fill="none" stroke="#fff" strokeOpacity=".3" strokeWidth="96" strokeLinejoin="round" /><path d="M760 760 H520 L330 950" fill="none" stroke="#fff" strokeOpacity=".26" strokeWidth="96" strokeLinejoin="round" /></svg>
         <div className="relative flex h-full flex-col p-12">
           <Link to="/" className="self-start"><Logo size={34} /></Link>
           <div className="my-auto grid grid-cols-[1fr_auto] items-center gap-8">
-            <p className="display max-w-[11ch] text-[clamp(38px,4.2vw,62px)] leading-[1.02]">{portal ? 'Every order, delivery and payment in one place.' : 'Pick up where the last team left off.'}</p>
+            <div>{d && <span className="mb-5 grid size-14 place-items-center rounded-2xl bg-white/60"><Icon name={d.icon} size={28} /></span>}<p className="display max-w-[12ch] text-[clamp(36px,3.9vw,58px)] leading-[1.04]">{d ? d.name : 'Pick up where the last team left off.'}</p>{d && <p className="mt-4 max-w-[34ch] text-[17px] opacity-85">{d.text}.</p>}</div>
             <ol className="relative w-[216px] py-2">
-              <span className="absolute top-5 bottom-5 left-[9px] w-1 rounded bg-white/25" /><motion.span className="absolute top-5 left-[9px] w-1 rounded bg-white" animate={{ height: `calc((100% - 40px) * ${(at * gap) / 100})` }} transition={{ duration: 0.8, ease }} />
-              {stops.map(([a, b], i) => <li key={a} className="relative flex items-center gap-4 py-[9px]"><motion.span className="grid size-[22px] place-items-center rounded-full border-4 border-white" animate={{ backgroundColor: i <= at ? '#ffffff' : deep, scale: i === at ? 1.25 : 1 }} transition={{ type: 'spring', stiffness: 380, damping: 18 }} /><motion.span animate={{ opacity: i <= at ? 1 : 0.6, x: i === at ? 5 : 0 }}><b className="block leading-tight">{a}</b><span className="text-[13px] opacity-75">{b}</span></motion.span></li>)}
+              <span className="absolute top-5 bottom-5 left-[9px] w-1 rounded bg-white" />
+              {stops.map((a) => <li key={a} className="relative flex items-center gap-4 py-[11px]"><span className="size-[22px] rounded-full border-4 border-white" style={{ background: '#2a2438' }} /><b className="leading-tight">{a}</b></li>)}
             </ol>
           </div>
         </div>
       </div>
       <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12" style={{ background: 'var(--card)' }}>
-        <div className="flex items-center justify-between"><Link to="/" className="lg:invisible" style={{ color: line }}><Logo /></Link><Link to="/" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />Home page</Link></div>
-        <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</motion.div>
-        <div className="flex flex-wrap items-center justify-center gap-2.5" role="radiogroup" aria-label="Page colour">{COLOURS.map(([n, a], i) => <button key={n} role="radio" aria-checked={i === c} aria-label={n} title={n} onClick={() => { set(i); localStorage.setItem('login-colour', n) }} className="grid size-7 place-items-center rounded-full transition-transform hover:scale-115" style={{ background: a }}>{i === c && <motion.span layoutId="swatch" className="size-2.5 rounded-full bg-white" />}</button>)}</div>
+        <div className="flex items-center justify-between"><Link to="/" className="lg:invisible"><Logo /></Link><Link to="/" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></div>
+        <div className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</div>
         <CoPowered className="soft mt-6 justify-center" />
       </div>
     </div>
@@ -58,15 +53,18 @@ function Text({ label, type = 'text', value, onChange, auto, hint, invalid, digi
 }
 const Wrong = ({ children }: { children: ReactNode }) => <motion.div role="alert" initial={{ opacity: 0, x: 0 }} animate={{ opacity: 1, x: [0, -9, 8, -5, 0] }} transition={{ duration: 0.4 }} className="rounded-xl px-4 py-3 font-medium" style={{ background: 'var(--bad-bg)', color: 'var(--bad)' }}>{children}</motion.div>
 
-/** Signs in and opens the right home page. */
+/** Signs in and opens the dashboard whose card was chosen, or the person's own one when their role does not open it. */
 function useEnter() {
-  const client = useQueryClient(), nav = useNavigate()
-  return async (v: { email: string; password: string; portal: boolean }, next = '') => {
-    const who = await api('/auth/login', v)
+  const client = useQueryClient(), nav = useNavigate(), toast = useToast()
+  return async (v: { email: string; password: string; door?: string }, next = '') => {
+    const who = await api('/auth/login', { ...v, portal: v.door === 'supplier' })
     client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); client.setQueryData(['me'], who)
-    nav(next.startsWith(v.portal ? '/supplier' : '/app') && !next.startsWith('//') ? next : who.home, { replace: true })
+    const d = v.door ? DOOR[v.door] : null, may = !d || who.permissions.includes(d.need), root = who.supplier_id ? '/supplier' : who.customer_id ? '/dealer' : '/app'
+    if (!may) toast(`Your role does not open ${d!.name}. This is your own page.`)
+    nav(next.startsWith(root) && !next.startsWith('//') ? next : d && may ? d.home : who.home, { replace: true })
   }
 }
+const elsewhere = (e: any): string | undefined => (e?.data?.other ? (e.data.kind === 'staff' ? '' : e.data.kind) : undefined)
 
 /** The code Neon Auth sends by e-mail. */
 function CodeStep({ email, then, extra, again = '/auth/code', label = 'Confirm' }: { again?: string; email: string; then: (code: string) => Promise<void>; extra?: ReactNode; label?: string }) {
@@ -83,80 +81,86 @@ function CodeStep({ email, then, extra, again = '/auth/code', label = 'Confirm' 
 }
 
 /** Switches between the two ways in. */
-function Tabs({ at, portal }: { at: 'in' | 'up'; portal: boolean }) {
+function Tabs({ at, door }: { at: 'in' | 'up'; door?: string }) {
   return (
     <nav className="mb-8 grid grid-cols-2 gap-1 rounded-2xl p-1" style={{ background: 'var(--sunk)' }} aria-label="Sign in or sign up">
-      {([['in', 'Sign in', portal ? '/supplier/login' : '/login'], ['up', 'Sign up', `/signup${portal ? '?portal=1' : ''}`]] as const).map(([k, t, to]) => <Link key={k} to={to} aria-current={k === at ? 'page' : undefined} className={`rounded-xl py-2.5 text-center font-semibold transition-colors ${k === at ? 'shadow-sm' : 'soft hover:underline'}`} style={k === at ? { background: 'var(--card)' } : undefined}>{t}</Link>)}
+      {([['in', 'Sign in', way(door, 'login')], ['up', 'Sign up', way(door, 'signup')]] as const).map(([k, t, to]) => <Link key={k} to={to} aria-current={k === at ? 'page' : undefined} className={`rounded-xl py-2.5 text-center font-semibold transition-colors ${k === at ? 'shadow-sm' : 'soft hover:underline'}`} style={k === at ? { background: 'var(--card)' } : undefined}>{t}</Link>)}
     </nav>
   )
 }
-
-const Waiting = ({ email, portal }: { email: string; portal: boolean }) => <Frame portal={portal}><h1 className="!text-[34px]">Your account is ready</h1><p className="soft mt-2 mb-7">{email} is confirmed. The company's administrator now has to approve it. After that, sign in with the same e-mail and password.</p><Link className="btn btn-primary btn-lg w-full" to={portal ? '/supplier/login' : '/login'} reloadDocument>Go to sign in</Link></Frame>
+const Head = ({ door, title, children }: { door?: string; title: string; children: ReactNode }) => <>{door && <p className="mb-1 font-semibold lg:hidden" style={{ color: 'var(--tone)' }}>{DOOR[door].name}</p>}<h1 className="!text-[34px]">{title}</h1><p className="soft mt-2 mb-7">{children}</p></>
+const Waiting = ({ email, door }: { email: string; door?: string }) => <Frame door={door}><Head door={door} title="Your account is ready">{email} is confirmed. The company's administrator now has to approve it{door ? ` for ${DOOR[door].name}` : ''}. After that, sign in with the same e-mail and password.</Head><Link className="btn btn-primary btn-lg w-full" to={way(door, 'login')} reloadDocument>Go to sign in</Link></Frame>
+const RULE = 'At least 10 characters with letters and numbers.'
 
 /** Sign up: choose a password, then confirm the address with the e-mailed code. */
 export function SignUp() {
-  const [sp] = useSearchParams(), portal = !!sp.get('portal'), enter = useEnter(), neon = useNeon()
+  const door = useDoor(), enter = useEnter(), neon = useNeon()
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [step, setStep] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false)
   const start = async (e: React.FormEvent) => { e.preventDefault(); setErr(null); setBusy(true); try { const { step } = await api('/auth/join', { email, password }); if (step === 'signin') await finish('', step); else setStep(step) } catch (x) { setErr(x as ApiError) } finally { setBusy(false) } }
   const finish = async (code: string, now = step) => {
     if (now === 'confirm') await api('/auth/confirm', { email, code })
     if (now === 'reset') await api('/auth/reset', { email, token: code, password })
     if (step) setStep('done')
-    const go = (p: boolean) => enter({ email, password, portal: p })
-    await go(portal).catch((x) => { if (x.data?.other) return go(!portal); if (x.data?.need === 'wait') return setStep('wait'); throw x })
+    const go = (d?: string) => enter({ email, password, door: d })
+    await go(door).catch((x) => { const at = elsewhere(x); if (at !== undefined) return go(at || undefined); if (x.data?.need === 'wait') return setStep('wait'); throw x })
   }
-  if (step === 'wait') return <Waiting email={email} portal={portal} />
+  if (step === 'wait') return <Waiting email={email} door={door} />
   return (
-    <Frame portal={portal}>
-      {!step && <Tabs at="up" portal={portal} />}
-      <h1 className="!text-[34px]">{step ? 'Check your e-mail' : 'Create your account'}</h1>
-      <p className="soft mt-2 mb-7">{step ? `We sent a code to ${email}. It works for a few minutes.` : 'We will send a code to your e-mail address to confirm it is yours.'}</p>
+    <Frame door={door}>
+      {!step && <Tabs at="up" door={door} />}
+      <Head door={door} title={step ? 'Check your e-mail' : 'Create your account'}>{step ? `We sent a code to ${email}. It works for a few minutes.` : 'We send a code to your e-mail address to confirm it is yours. If your administrator already added you, just sign in.'}</Head>
       {step ? <CodeStep email={email} then={(c) => finish(c)} again={step === 'reset' ? '/auth/forgot' : undefined} label="Confirm and sign in" /> : (
         <form className="grid gap-4" onSubmit={start}>
           {err && <Wrong key={Date.now()}>{problem(err)}</Wrong>}
           <Text label="E-mail" type="email" value={email} onChange={setEmail} auto="username" />
-          <Text label="Password" type="password" value={password} onChange={setPassword} auto="new-password" hint="At least 10 characters with letters and numbers." />
+          <Text label="Password" type="password" value={password} onChange={setPassword} auto="new-password" hint={RULE} />
           <button className="btn btn-primary btn-lg mt-2 w-full" disabled={busy || !neon} data-state={busy ? 'loading' : ''}>Sign up</button>
         </form>)}
-      <Link className="linkish mt-6 inline-block" to={portal ? '/supplier/login' : '/login'}>I already have an account</Link>
+      <Link className="linkish mt-6 inline-block" to={way(door, 'login')}>I already have an account</Link>
     </Frame>
   )
 }
 
-export function Login({ portal = false }: { portal?: boolean }) {
-  const { me } = useSession(), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [need, setNeed] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), [sp] = useSearchParams(), enter = useEnter(), neon = useNeon()
-  if (me && !busy) return <Navigate to={me.home} replace />
-  const go = () => enter({ email, password, portal }, sp.get('next') ?? '')
+/** Sign in. People the administrator added never sign up: the first time they choose a password and confirm a code. */
+export function Login() {
+  const door = useDoor(), { me, can } = useSession(), client = useQueryClient()
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [need, setNeed] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), [sp] = useSearchParams(), enter = useEnter(), neon = useNeon()
+  if (me && !busy) {
+    const d = door ? DOOR[door] : null
+    if (!d) return <Navigate to={me.home} replace />
+    if (can(d.need)) return <Navigate to={d.home} replace />
+    return <Frame door={door}><Head door={door} title="Not open to your role">You are signed in as {me.name}, {me.role}. That role does not open {d.name}. Ask the administrator for it, or sign in as someone else.</Head><div className="grid gap-3"><Link className="btn btn-primary btn-lg w-full" to={me.home}>Open my own page</Link><Btn size="lg" onClick={async () => { await api('/auth/logout', {}); client.setQueryData(['me'], null) }}>Sign in as someone else</Btn></div></Frame>
+  }
+  const go = () => enter({ email, password, door }, sp.get('next') ?? '')
   const send = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(null); setBusy(true)
-    try { await go() } catch (x) { setErr(x as ApiError); setNeed((x as ApiError).data?.need ?? need); setBusy(false) }
+    try { await go() } catch (x) { setErr(x as ApiError); setNeed((x as ApiError).data?.need ?? ''); setBusy(false) }
   }
-  if (need === 'wait') return <Waiting email={email} portal={portal} />
-  if (need === 'code') return <Frame portal={portal}><h1 className="!text-[34px]">Check your e-mail</h1><p className="soft mt-2 mb-7">We sent a code to {email}. It works for a few minutes.</p><CodeStep email={email} label="Confirm and sign in" then={async (code) => { await api('/auth/confirm', { email, code }); setNeed(''); await go().catch((x) => { setErr(x); setNeed(x.data?.need ?? '') }) }} /></Frame>
+  if (need === 'wait') return <Waiting email={email} door={door} />
+  if (need === 'code' || need === 'reset') return <Frame door={door}><Head door={door} title="Check your e-mail">We sent a code to {email}. It works for a few minutes.</Head><CodeStep email={email} again={need === 'reset' ? '/auth/forgot' : undefined} label="Confirm and sign in" then={async (code) => { await (need === 'reset' ? api('/auth/reset', { email, token: code, password }) : api('/auth/confirm', { email, code })); setNeed(''); await go().catch((x) => { setErr(x); setNeed(x.data?.need ?? '') }) }} /></Frame>
+  const first = need === 'choose', at = elsewhere(err)
   return (
-    <Frame portal={portal}>
-      {neon && <Tabs at="in" portal={portal} />}
-      <h1 className="!text-[34px]">{portal ? 'Supplier sign in' : 'Sign in'}</h1>
-      <p className="soft mt-2 mb-7">{portal ? 'For suppliers invited by the purchase team.' : neon ? 'Use your e-mail and password.' : 'Use the account your administrator gave you.'}</p>
+    <Frame door={door}>
+      {neon && !first && <Tabs at="in" door={door} />}
+      <Head door={door} title={first ? 'Welcome' : 'Sign in'}>{first ? 'Your administrator has already added you. Choose your password now; you use it from here on.' : neon ? 'Use your e-mail and password. If your administrator added you, sign in directly.' : 'Use the account your administrator gave you.'}</Head>
       <form onSubmit={send} className="grid gap-4">
-        {err && <Wrong key={Date.now()}>{problem(err)}{err.data?.other && <Link className="ml-1 underline" to={portal ? '/login' : '/supplier/login'}>Go to the right page</Link>}</Wrong>}
+        {err && !first && <Wrong key={Date.now()}>{problem(err)}{at !== undefined && <Link className="ml-1 underline" to={way(at || undefined, 'login')}>Go to the right page</Link>}</Wrong>}
         <Text label="E-mail" type="email" value={email} onChange={setEmail} auto="username" />
-        <Text label="Password" type="password" value={password} onChange={setPassword} auto="current-password" />
-        <button className="btn btn-primary btn-lg mt-2 w-full" disabled={busy} data-state={busy ? 'loading' : ''}>{busy ? 'Signing in' : 'Sign in'}</button>
+        <Text label={first ? 'New password' : 'Password'} type="password" value={password} onChange={setPassword} auto={first ? 'new-password' : 'current-password'} hint={first ? RULE : undefined} />
+        <button className="btn btn-primary btn-lg mt-2 w-full" disabled={busy} data-state={busy ? 'loading' : ''}>{busy ? 'Signing in' : first ? 'Save and send me a code' : 'Sign in'}</button>
       </form>
-      <div className="mt-6 flex flex-wrap justify-between gap-3"><Link className="linkish" to={`/forgot${portal ? '?portal=1' : ''}`}>Forgot password?</Link><Link className="soft hover:underline" to={portal ? '/login' : '/supplier/login'}>{portal ? 'I work at the company' : 'I am a supplier'}</Link></div>
+      {!first && <div className="mt-6 flex flex-wrap justify-between gap-3"><Link className="linkish" to={`/forgot${door ? `?door=${door}` : ''}`}>Forgot password?</Link><Link className="soft hover:underline" to="/#dashboards">Choose another dashboard</Link></div>}
     </Frame>
   )
 }
 
 export function Forgot() {
-  const [email, set] = useState(''), [password, setPassword] = useState(''), [done, setDone] = useState(false), [err, setErr] = useState(''), [sp] = useSearchParams(), portal = !!sp.get('portal'), back = portal ? '/supplier/login' : '/login', neon = useNeon(), nav = useNavigate(), toast = useToast()
+  const [email, set] = useState(''), [password, setPassword] = useState(''), [done, setDone] = useState(false), [err, setErr] = useState(''), [sp] = useSearchParams(), at = sp.get('door') ?? '', door = DOOR[at] ? at : undefined, back = way(door, 'login'), neon = useNeon(), nav = useNavigate(), toast = useToast()
   return (
-    <Frame portal={portal}>
-      <h1 className="!text-[34px]">{done ? 'Check your e-mail' : 'Reset your password'}</h1>
-      <p className="soft mt-2 mb-7">{done ? `If ${email} has an account, a ${neon ? 'code' : 'link'} is on its way. It works once and for a short time.` : `We will send a ${neon ? 'code' : 'link'} to your e-mail address.`}</p>
+    <Frame door={door}>
+      <Head door={door} title={done ? 'Check your e-mail' : 'Reset your password'}>{done ? `If ${email} has an account, a ${neon ? 'code' : 'link'} is on its way. It works once and for a short time.` : `We will send a ${neon ? 'code' : 'link'} to your e-mail address.`}</Head>
       {!done && <form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); try { await api('/auth/forgot', { email }); setDone(true) } catch (x) { setErr(problem(x)) } }}>{err && <Wrong>{err}</Wrong>}<Text label="E-mail" type="email" value={email} onChange={set} auto="username" /><button className="btn btn-primary btn-lg w-full">Send the {neon ? 'code' : 'link'}</button></form>}
-      {done && neon && <CodeStep email={email} label="Save password" extra={<Text label="New password" type="password" value={password} onChange={setPassword} auto="new-password" hint="At least 10 characters with letters and numbers." />} then={async (code) => { await api('/auth/reset', { token: code, email, password }); toast('Password changed. Please sign in.'); nav(back) }} />}
+      {done && neon && <CodeStep email={email} label="Save password" extra={<Text label="New password" type="password" value={password} onChange={setPassword} auto="new-password" hint={RULE} />} then={async (code) => { await api('/auth/reset', { token: code, email, password }); toast('Password changed. Please sign in.'); nav(back) }} />}
       <Link className="linkish mt-6 inline-block" to={back}>Back to sign in</Link>
     </Frame>
   )

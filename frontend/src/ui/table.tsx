@@ -44,14 +44,14 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
   const put = (o: Row) => setSp((p) => { const n = new URLSearchParams(p); n.delete('page'); for (const [k, v] of Object.entries(o)) v === '' || v === null || v === undefined ? n.delete(k) : n.set(k, String(v)); return n }, { replace: true })
   useEffect(() => { if (first.current) { first.current = false; return } const t = setTimeout(() => put({ search: term }), 280); return () => clearTimeout(t) }, [term]) // eslint-disable-line
   const sort = sp.get('sort') ?? '', page = Number(sp.get('page') ?? 1), cols: Col[] = data?.columns ?? [], items: Row[] = data?.items ?? []
-  const active = [...sp.entries()].filter(([k]) => !['page', 'size', 'sort', 'search', 'x', 'tab'].includes(k))
+  const active = [...sp.entries()].filter(([k]) => !['page', 'size', 'sort', 'search', 'x', 'tab', 'new'].includes(k))
   const name = (k: string, v: string) => { const f = filters.find((x) => x.key === k); if (f?.kind === 'flag') return f.label; if (f) return `${f.label}: ${v.split(',').map((x) => f.options?.find((o) => String(o.value) === x)?.label ?? words(x)).join(', ')}`; return `${{ from: 'From', to: 'To' }[k] ?? words(k.replace(/_id$/, ''))}${v === '1' ? '' : `: ${words(v)}`}` }
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.size ?? 25)))
   return (
     <div className="card relative overflow-hidden">
       <div className="no-print flex flex-wrap items-center gap-2 p-3">
         <div className="relative w-full sm:w-72"><Search size={16} className="faint absolute top-1/2 left-3 -translate-y-1/2" /><input className="input !pl-9" type="search" placeholder={`Search ${(data?.title ?? 'this list').toLowerCase()}`} aria-label="Search this list" value={term} onChange={(e) => setTerm(e.target.value)} /></div>
-        {(filters.length > 0 || dates) && <Btn onClick={() => setMore(!more)} aria-expanded={more}><ListFilter size={16} />Filters{active.length > 0 && <span className="num grid size-5 place-items-center rounded-full text-[12px] text-white" style={{ background: 'var(--line)' }}>{active.length}</span>}</Btn>}
+        {(filters.length > 0 || dates) && <Btn onClick={() => setMore(!more)} aria-expanded={more}><ListFilter size={16} />Filters{active.length > 0 && <span className="num grid size-5 place-items-center rounded-full text-[12px] text-(--on-line)" style={{ background: 'var(--line)' }}>{active.length}</span>}</Btn>}
         <span className="flex-1" />
         {data && <span className="soft num text-[13.5px]">{qty(data.total)} {data.total === 1 ? 'record' : 'records'}</span>}
         <details className="group relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && (e.currentTarget.open = false)}>
@@ -64,7 +64,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="no-print overflow-hidden">
             <div className="flex flex-wrap items-end gap-3 border-t px-3 py-3 rule">
               {filters.map((f) => f.kind === 'flag'
-                ? <button key={f.key} className="btn btn-sm" aria-pressed={!!sp.get(f.key)} onClick={() => put({ [f.key]: sp.get(f.key) ? '' : 1 })} style={sp.get(f.key) ? { background: 'var(--line)', color: '#fff' } : undefined}>{f.label}</button>
+                ? <button key={f.key} className="btn btn-sm" aria-pressed={!!sp.get(f.key)} onClick={() => put({ [f.key]: sp.get(f.key) ? '' : 1 })} style={sp.get(f.key) ? { background: 'var(--line)', color: 'var(--on-line)' } : undefined}>{f.label}</button>
                 : <label key={f.key} className="grid gap-1"><span className="label">{f.label}</span><select className="input input-sm !w-44" value={sp.get(f.key) ?? ''} onChange={(e) => put({ [f.key]: e.target.value })}><option value="">All</option>{sp.get(f.key)?.includes(',') && <option value={sp.get(f.key)!}>Several</option>}{f.options?.map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}</select></label>)}
               {dates && ['from', 'to'].map((k) => <label key={k} className="grid gap-1"><span className="label">{k === 'from' ? 'From' : 'To'}</span><input type="date" className="input input-sm" value={sp.get(k) ?? ''} onChange={(e) => put({ [k]: e.target.value })} /></label>)}
             </div>
@@ -103,7 +103,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
         </footer>
       )}
       {isFetching && data && <motion.span className="absolute inset-x-0 top-0 h-[3px] origin-left" style={{ background: 'var(--line)' }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.7 }} />}
-      <AnimatePresence>{selectable && picked.size > 0 && <motion.div initial={{ y: 80 }} animate={{ y: 0 }} exit={{ y: 80 }} transition={{ type: 'spring', stiffness: 400, damping: 32 }} className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 px-4 py-3 text-white" style={{ background: 'var(--deep)' }}><b className="num">{picked.size} selected</b><button className="underline opacity-80" onClick={() => setPicked(new Map())}>Clear</button><span className="flex-1" />{selectable([...picked.values()], () => setPicked(new Map()))}</motion.div>}</AnimatePresence>
+      <AnimatePresence>{selectable && picked.size > 0 && <motion.div initial={{ y: 80 }} animate={{ y: 0 }} exit={{ y: 80 }} transition={{ type: 'spring', stiffness: 400, damping: 32 }} className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 px-4 py-3 text-(--on-deep)" style={{ background: 'var(--deep)' }}><b className="num">{picked.size} selected</b><button className="underline opacity-80" onClick={() => setPicked(new Map())}>Clear</button><span className="flex-1" />{selectable([...picked.values()], () => setPicked(new Map()))}</motion.div>}</AnimatePresence>
     </div>
   )
 }

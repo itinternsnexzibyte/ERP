@@ -6,7 +6,7 @@ const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR',
 const inr0 = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const plain = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 })
 
-export const money = (v: any, exact = true) => (v === null || v === undefined || v === '' ? '' : (exact ? inr : inr0).format(Number(v)))
+export const money = (v: any, exact = true) => (v === null || v === undefined || v === '' ? '' : (exact ? inr : inr0).format(Math.abs(Number(v)) < 0.005 ? 0 : Number(v)))
 /** 12,34,567 becomes ₹12.35 L: short enough for a card, in Indian units. */
 export const short = (v: any, cur = true) => {
   const n = Number(v ?? 0), a = Math.abs(n), s = cur ? '₹' : ''
@@ -48,8 +48,8 @@ export function text(v: any, kind: Kind): string {
 
 const TONES: Record<string, string> = {}
 const tone = (t: string, s: string) => s.split(' ').forEach((k) => (TONES[k] = t))
-tone('good', 'approved posted paid completed delivered fully_received accepted won converted matched verified ok selected done in_stock closed dispatched received active sent_back_ok interested order_received acknowledged consumed healthy quoted met')
-tone('warn', 'waiting pending_approval partially_received partially_dispatched part_paid low expiring clarification medium inspected review approval in_transit draft sent_for_approval delayed pending queued follow_up quotation_requested viewed slow_moving')
-tone('bad', 'rejected cancelled lost mismatch out expired overdue high late failed unsuccessful different damaged declined not_met not_interested non_moving blocked')
-tone('info', 'confirmed sent new assigned contacted qualified proposal negotiation in_rfq ordered processing submitted picked packed open planned in_progress shipped counting invited reserved')
+tone('good', 'generated filed approved_by_finance running working connected live good present office available reversed_ok released joined accepted answered renewed keep approved posted paid completed delivered fully_received accepted won converted matched verified ok selected done in_stock closed dispatched received active sent_back_ok interested order_received acknowledged consumed healthy quoted met')
+tone('warn', 'warning in_hand deposited on_hold needs_review calculated to_order slow maintenance reduce waiting pending_approval partially_received partially_dispatched part_paid low expiring clarification medium inspected review approval in_transit draft sent_for_approval delayed pending queued follow_up quotation_requested viewed slow_moving')
+tone('bad', 'critical bounced nonconforming revoked reversed withdrawn escalate remove missing rejected cancelled lost mismatch out expired overdue high late failed unsuccessful different damaged declined not_met not_interested non_moving blocked')
+tone('info', 'field home info started suggested in_progress on_the_way interview offered applied confirmed sent new assigned contacted qualified proposal negotiation in_rfq ordered processing submitted picked packed open planned in_progress shipped counting invited reserved')
 export const toneOf = (s: any) => TONES[String(s ?? '').toLowerCase()] ?? ''

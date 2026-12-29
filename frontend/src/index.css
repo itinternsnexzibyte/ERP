@@ -5,29 +5,40 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Each department is one line on the map. --line is the current line's colour; everything tinted follows it. */
+/* Every department has its own pastel. --line is its fill, --deep the paler wash behind menus and headers, --tone the readable shade for text, icons and thin lines. */
 :root {
-  --sales: #6d28d9; --inventory: #00907f; --purchase: #d9480f; --supplier: #1d6fe0; --accounts: #b7791f; --owner: #c2255c; --admin: #475569;
-  --sales-deep: #3b1180; --inventory-deep: #00443d; --purchase-deep: #7a2503; --supplier-deep: #0d3677; --accounts-deep: #5c3a08; --owner-deep: #6b0f31; --admin-deep: #1f2937;
-  --bg: #f6f5f8; --card: #fff; --raise: #fff; --sunk: #eeecf2; --ink: #1b1726; --soft: #5d5870; --faint: #8a859b; --rule: #e3e0ea; --rule-strong: #cbc6d6;
+  --sales: #c3b5f2; --inventory: #9edcc9; --purchase: #f9c2a0; --supplier: #a9cdf5; --accounts: #f0d68a; --owner: #f3b3c8; --admin: #bcc7d6; --hr: #a3dbe4; --bank: #bcd8a4; --make: #e3c6ac; --service: #b3bdf5; --marketing: #e2b5ea; --audit: #d0cabc; --field: #cbe288; --performance: #d3b1c4; --dealer: #f7b8b0;
+  --sales-deep: #ebe5fc; --inventory-deep: #daf3ea; --purchase-deep: #fde8da; --supplier-deep: #e0edfc; --accounts-deep: #faf0d2; --owner-deep: #fce4ec; --admin-deep: #e8edf3; --hr-deep: #dcf3f7; --bank-deep: #e8f3de; --make-deep: #f6ebdf; --service-deep: #e5e8fd; --marketing-deep: #f7e6f9; --audit-deep: #f3f1eb; --field-deep: #f1f8dc; --performance-deep: #f6eaf1; --dealer-deep: #fde4e1;
+  --sales-tone: #5b43a8; --inventory-tone: #17695a; --purchase-tone: #95481b; --supplier-tone: #275f9e; --accounts-tone: #745609; --owner-tone: #97325a; --admin-tone: #465469; --hr-tone: #1c6472; --bank-tone: #48692b; --make-tone: #785030; --service-tone: #3f4d9e; --marketing-tone: #803a8d; --audit-tone: #5d553f; --field-tone: #51660f; --performance-tone: #7d3f60; --dealer-tone: #943f38;
+  --bg: #f8f7fb; --card: #fff; --raise: #fff; --sunk: #eeecf2; --ink: #1b1726; --soft: #5d5870; --faint: #787389; --rule: #e3e0ea; --rule-strong: #cbc6d6;
   --good: #0b7a4b; --good-bg: #dcf5e8; --warn: #8a5300; --warn-bg: #fdeecb; --bad: #b4232a; --bad-bg: #fde4e4; --info: #1f5fbf; --info-bg: #e2edfc; --mute-bg: #eae8f0;
   --shadow: 0 1px 2px rgb(27 23 38 / .05), 0 8px 24px -12px rgb(27 23 38 / .14); --shadow-lg: 0 30px 70px -20px rgb(27 23 38 / .38);
-  --line: var(--sales); --deep: var(--sales-deep); --on-line: #fff;
+  --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: #2a2438; --on-deep: #2a2438;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 [data-theme='dark'] {
-  --sales: #9a6bff; --inventory: #12a08e; --purchase: #eb6528; --supplier: #3f86f2; --accounts: #b98a1c; --owner: #e0538a; --admin: #8391a7;
+  --sales-deep: color-mix(in srgb, #c3b5f2 17%, #17151f); --inventory-deep: color-mix(in srgb, #9edcc9 17%, #17151f); --purchase-deep: color-mix(in srgb, #f9c2a0 17%, #17151f); --supplier-deep: color-mix(in srgb, #a9cdf5 17%, #17151f); --accounts-deep: color-mix(in srgb, #f0d68a 17%, #17151f); --owner-deep: color-mix(in srgb, #f3b3c8 17%, #17151f); --admin-deep: color-mix(in srgb, #bcc7d6 17%, #17151f); --hr-deep: color-mix(in srgb, #a3dbe4 17%, #17151f); --bank-deep: color-mix(in srgb, #bcd8a4 17%, #17151f); --make-deep: color-mix(in srgb, #e3c6ac 17%, #17151f); --service-deep: color-mix(in srgb, #b3bdf5 17%, #17151f); --marketing-deep: color-mix(in srgb, #e2b5ea 17%, #17151f); --audit-deep: color-mix(in srgb, #d0cabc 17%, #17151f); --field-deep: color-mix(in srgb, #cbe288 17%, #17151f); --performance-deep: color-mix(in srgb, #d3b1c4 17%, #17151f); --dealer-deep: color-mix(in srgb, #f7b8b0 17%, #17151f);
+  --sales-tone: #c3b5f2; --inventory-tone: #9edcc9; --purchase-tone: #f9c2a0; --supplier-tone: #a9cdf5; --accounts-tone: #f0d68a; --owner-tone: #f3b3c8; --admin-tone: #bcc7d6; --hr-tone: #a3dbe4; --bank-tone: #bcd8a4; --make-tone: #e3c6ac; --service-tone: #b3bdf5; --marketing-tone: #e2b5ea; --audit-tone: #d0cabc; --field-tone: #cbe288; --performance-tone: #d3b1c4; --dealer-tone: #f7b8b0; --on-deep: #efecf7;
   --bg: #100e16; --card: #17151f; --raise: #201d2b; --sunk: #0c0a11; --ink: #efecf7; --soft: #aaa4bc; --faint: #7d778f; --rule: #2a2637; --rule-strong: #3d384e;
   --good: #58d79b; --good-bg: #0d3324; --warn: #f0be5a; --warn-bg: #3a2a08; --bad: #ff8f90; --bad-bg: #421619; --info: #8dbaff; --info-bg: #12294d; --mute-bg: #272336;
   --shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 10px 30px -14px rgb(0 0 0 / .8); --shadow-lg: 0 30px 80px -20px #000;
 }
-[data-line='sales'] { --line: var(--sales); --deep: var(--sales-deep) }
-[data-line='inventory'] { --line: var(--inventory); --deep: var(--inventory-deep) }
-[data-line='purchase'] { --line: var(--purchase); --deep: var(--purchase-deep) }
-[data-line='supplier'] { --line: var(--supplier); --deep: var(--supplier-deep) }
-[data-line='accounts'] { --line: var(--accounts); --deep: var(--accounts-deep) }
-[data-line='owner'] { --line: var(--owner); --deep: var(--owner-deep) }
-[data-line='admin'] { --line: var(--admin); --deep: var(--admin-deep) }
+[data-line='sales'] { --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone) }
+[data-line='inventory'] { --line: var(--inventory); --deep: var(--inventory-deep); --tone: var(--inventory-tone) }
+[data-line='purchase'] { --line: var(--purchase); --deep: var(--purchase-deep); --tone: var(--purchase-tone) }
+[data-line='supplier'] { --line: var(--supplier); --deep: var(--supplier-deep); --tone: var(--supplier-tone) }
+[data-line='accounts'] { --line: var(--accounts); --deep: var(--accounts-deep); --tone: var(--accounts-tone) }
+[data-line='owner'] { --line: var(--owner); --deep: var(--owner-deep); --tone: var(--owner-tone) }
+[data-line='admin'] { --line: var(--admin); --deep: var(--admin-deep); --tone: var(--admin-tone) }
+[data-line='hr'] { --line: var(--hr); --deep: var(--hr-deep); --tone: var(--hr-tone) }
+[data-line='bank'] { --line: var(--bank); --deep: var(--bank-deep); --tone: var(--bank-tone) }
+[data-line='make'] { --line: var(--make); --deep: var(--make-deep); --tone: var(--make-tone) }
+[data-line='service'] { --line: var(--service); --deep: var(--service-deep); --tone: var(--service-tone) }
+[data-line='marketing'] { --line: var(--marketing); --deep: var(--marketing-deep); --tone: var(--marketing-tone) }
+[data-line='audit'] { --line: var(--audit); --deep: var(--audit-deep); --tone: var(--audit-tone) }
+[data-line='field'] { --line: var(--field); --deep: var(--field-deep); --tone: var(--field-tone) }
+[data-line='performance'] { --line: var(--performance); --deep: var(--performance-deep); --tone: var(--performance-tone) }
+[data-line='dealer'] { --line: var(--dealer); --deep: var(--dealer-deep); --tone: var(--dealer-tone) }
 
 @layer base {
   * { min-width: 0 }
@@ -41,7 +52,7 @@
   h3 { font-size: 14.5px; font-weight: 750; letter-spacing: -.005em }
   button, a, input, select, textarea { font: inherit; color: inherit }
   button:not(:disabled), summary, [role='button'] { cursor: pointer }
-  :focus-visible { outline: 2.5px solid color-mix(in srgb, var(--line) 70%, transparent); outline-offset: 2px }
+  :focus-visible { outline: 2.5px solid var(--tone); outline-offset: 2px }
   ::selection { background: color-mix(in srgb, var(--line) 28%, transparent) }
   .num { font-variant-numeric: tabular-nums }
 }
@@ -52,27 +63,20 @@
   .soft { color: var(--soft) } .faint { color: var(--faint) }
   .rule { border-color: var(--rule) }
   .label { font-size: 12.5px; font-weight: 600; color: var(--soft) }
-  .linkish { color: color-mix(in srgb, var(--line) 86%, var(--ink)); font-weight: 650; text-underline-offset: 3px }
+  .linkish { color: var(--tone); font-weight: 650; text-underline-offset: 3px }
   .linkish:hover { text-decoration: underline }
 
-  /* Buttons: the fill sweeps in from the left like a train entering a platform. */
-  .btn { --b: var(--card); --f: var(--ink); --s: var(--line); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 15px; border-radius: 11px; font-weight: 650; font-size: 14px; white-space: nowrap; color: var(--f); background: var(--b); border: 1px solid var(--rule-strong); overflow: hidden; isolation: isolate; transition: color .28s var(--ease), border-color .28s, transform .18s var(--ease), box-shadow .28s; user-select: none }
-  .btn::before { content: ''; position: absolute; inset: -1px; z-index: -1; background: var(--s); transform: translateX(-125%) skewX(-14deg); transform-origin: left; transition: transform .42s var(--ease) }
-  .btn:hover:not(:disabled)::before, .btn[data-state='loading']::before { transform: translateX(0) skewX(0) scaleX(1.1) }
-  .btn:hover:not(:disabled) { color: #fff; border-color: transparent }
-  .btn:active:not(:disabled) { transform: scale(.965) }
+  /* Buttons change colour in place. */
+  .btn { --b: var(--card); --f: var(--ink); --s: var(--deep); --h: var(--on-deep); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 15px; border-radius: 11px; font-weight: 650; font-size: 14px; white-space: nowrap; color: var(--f); background: var(--b); border: 1px solid var(--rule-strong); transition: background .18s, color .18s, border-color .18s, box-shadow .18s; user-select: none }
+  .btn:hover:not(:disabled) { background: var(--s); color: var(--h); border-color: transparent }
   .btn:disabled { opacity: .55; cursor: not-allowed }
   .btn svg { flex: none; transition: transform .35s var(--ease) }
   .btn:hover:not(:disabled) svg.go { transform: translateX(4px) }
-  .btn:hover:not(:disabled) svg:not(.go):not(.spin) { transform: scale(1.12) rotate(-5deg) }
-  .btn-primary { --b: var(--line); --f: #fff; --s: var(--deep); border-color: transparent; box-shadow: 0 8px 18px -9px var(--line) }
-  .btn-primary:hover:not(:disabled) { box-shadow: 0 12px 24px -10px var(--line) }
-  .btn-danger { --f: var(--bad); --s: #b4232a; border-color: color-mix(in srgb, var(--bad) 38%, transparent) }
+  .btn-primary { --b: var(--line); --f: var(--on-line); --s: color-mix(in srgb, var(--line) 84%, #2a2438); --h: var(--on-line); border-color: transparent }
+  .btn-danger { --f: var(--bad); --s: var(--bad-bg); --h: var(--bad); border-color: color-mix(in srgb, var(--bad) 38%, transparent) }
   .btn-ghost { --b: transparent; border-color: transparent; color: var(--soft) }
-  .btn-ghost:hover:not(:disabled) { color: #fff }
-  .btn-white { --b: #fff; --f: #1b1726; --s: #1b1726; border-color: transparent }
-  .btn-glass { --b: rgb(255 255 255 / .13); --f: #fff; --s: #fff; border-color: rgb(255 255 255 / .32) }
-  .btn-glass:hover:not(:disabled) { color: #1b1726 }
+  .btn-white { --b: #fff; --f: #1b1726; --s: #f1eef8; --h: #1b1726; border-color: transparent }
+  .btn-glass { --f: inherit; --s: rgb(255 255 255 / .75); --h: inherit; --b: rgb(255 255 255 / .4); border-color: rgb(0 0 0 / .14) }
   .btn-sm { min-height: 32px; padding: 0 11px; font-size: 13px; border-radius: 9px }
   .btn-lg { min-height: 50px; padding: 0 24px; font-size: 16px; border-radius: 14px }
   .btn-icon { width: 38px; padding: 0 } .btn-sm.btn-icon { width: 32px }
@@ -81,7 +85,7 @@
 
   .input { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--rule-strong); transition: border-color .2s, box-shadow .2s }
   .input:hover { border-color: var(--faint) }
-  .input:focus { outline: 0; border-color: var(--line); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--line) 20%, transparent) }
+  .input:focus { outline: 0; border-color: var(--tone); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--line) 45%, transparent) }
   .input[aria-invalid='true'] { border-color: var(--bad) }
   .input::placeholder { color: var(--faint) }
   textarea.input { min-height: 84px; resize: vertical }
@@ -100,7 +104,7 @@
   .grid-table .r { text-align: right; font-variant-numeric: tabular-nums }
   .grid-table tbody tr { transition: background .15s }
   .grid-table tbody tr.click { cursor: pointer }
-  .grid-table tbody tr.click:hover { background: color-mix(in srgb, var(--line) 7%, transparent) }
+  .grid-table tbody tr.click:hover { background: color-mix(in srgb, var(--line) 20%, transparent) }
   .grid-table tbody tr.click td:first-child { position: relative }
   .grid-table tbody tr.click td:first-child::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--line); transform: scaleY(0); transition: transform .25s var(--ease) }
   .grid-table tbody tr.click:hover td:first-child::before { transform: scaleY(1) }
@@ -113,9 +117,9 @@
     .stack td.blank { display: none }
   }
   .skeleton { border-radius: 10px; background: linear-gradient(100deg, var(--mute-bg) 40%, color-mix(in srgb, var(--mute-bg) 50%, var(--card)) 50%, var(--mute-bg) 60%) 200% 0 / 220% 100%; animation: slide 1.4s linear infinite }
-  .nav-item { position: relative; display: flex; align-items: center; gap: 11px; min-height: 37px; padding: 0 12px; border-radius: 10px; font-weight: 560; font-size: 14px; color: rgb(255 255 255 / .74); transition: color .2s, background .2s }
-  .nav-item:hover { color: #fff; background: rgb(255 255 255 / .09) }
-  .nav-item[aria-current='page'] { color: #fff; font-weight: 700 }
+  .nav-item { position: relative; display: flex; align-items: center; gap: 11px; min-height: 37px; padding: 0 12px; border-radius: 10px; font-weight: 560; font-size: 14px; color: color-mix(in srgb, var(--on-deep) 82%, transparent); transition: background .15s }
+  .nav-item:hover { color: var(--on-deep); background: color-mix(in srgb, var(--line) 38%, transparent) }
+  .nav-item[aria-current='page'] { color: var(--on-line); background: var(--line); font-weight: 700 }
   .tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none }
   .tabs button { flex: none; position: relative; padding: 9px 13px; font-weight: 620; color: var(--soft); white-space: nowrap; transition: color .2s }
   .tabs button:hover { color: var(--ink) } .tabs button[aria-selected='true'] { color: var(--ink) }

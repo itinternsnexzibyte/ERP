@@ -110,7 +110,7 @@ def scan(code: str, ctx: Ctx = need("product.view")):
 
 
 @api.get("/products/{id}/photo")
-def photo(id: int, ctx: Ctx = need("product.view", "portal.use")):
+def photo(id: int, ctx: Ctx = need("product.view", "portal.use", "dealer.use")):
     X = m.SupplierProduct
     if ctx.supplier_id and not ctx.db.scalar(select(X.id).where(X.company_id == ctx.cid, X.supplier_id == ctx.supplier_id, X.product_id == id)):
         fail("Not found", 404)
@@ -676,6 +676,8 @@ def gate(ctx, k):
     limit = D(str(ctx.setting("eway_limit") or 0))
     if inv and limit and inv.total >= limit and not inv.eway_no:
         why.append(f"Invoices of {limit:,.0f} or more need an e-way bill number.")
+    if inv and ctx.setting("einvoice") and not inv.irn:
+        why.append("Record the e-invoice number (IRN) first.")
     return inv, why
 
 

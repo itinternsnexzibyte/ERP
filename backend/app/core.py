@@ -204,13 +204,19 @@ def session_of(db, token):
     return s if s and s.expires_at > now() else None
 
 
+DEALER_MAY = ("/api/dealer", "/api/auth", "/api/notifications", "/api/live")
+
+
 def current(request: Request, db: Db = Depends(get_db, scope="function"), erp_session: str | None = Cookie(None)) -> Ctx:
     s = session_of(db, erp_session)
     if not s:
         fail("Please sign in.", 401)
     if s.expires_at - now() < timedelta(hours=settings.session_hours / 2):
         s.expires_at = now() + timedelta(hours=settings.session_hours)
-    return build_ctx(db, s.user_id, s.company_id, s, request.client.host if request.client else None)
+    ctx = build_ctx(db, s.user_id, s.company_id, s, request.client.host if request.client else None)
+    if ctx.profile.customer_id and not request.url.path.startswith(DEALER_MAY) and not re.fullmatch(r"/api/products/\d+/photo", request.url.path):
+        fail("Not found", 404)  # a dealer's login opens the dealer portal and nothing else
+    return ctx
 
 
 def need(*perms):
@@ -238,6 +244,21 @@ SETTINGS = {
     "lead_sla_hours": (4, "First contact with a high-priority lead, in hours", "", "number"),
     "visit_radius_m": (300, "Distance from the customer that counts as on site, in metres", "Further away is allowed but marked.", "number"),
     "expiry_alert_days": (45, "Warn this many days before a batch expires", "", "number"),
+    "interest_pct": (0, "Yearly interest on late payments, %", "0 means no interest is worked out.", "number"),
+    "interest_grace_days": (0, "Days after the due date before interest starts", "", "number"),
+    "einvoice": (False, "E-invoice number (IRN) needed before goods leave", "Switch this on if your turnover needs e-invoicing.", "bool"),
+    "mis_hour": (21, "Hour of the day when the owner's daily report is made", "0 to 23, Indian time.", "number"),
+    "attendance_hour": (10, "Attendance must be approved before this hour", "Client rule: before 10:00. After it, managers are alerted.", "number"),
+    "office_lat": (0, "Office latitude", "Set both to check that people are at the office when they mark attendance.", "number"),
+    "office_lng": (0, "Office longitude", "", "number"),
+    "office_radius_m": (200, "Distance that counts as at the office, in metres", "", "number"),
+    "pf_pct": (12, "PF from the employee, % of basic", "Ask your consultant before changing these rates.", "number"),
+    "pf_employer_pct": (12, "PF from the company, % of basic", "", "number"),
+    "pf_ceiling": (15000, "Basic pay on which PF is worked out, at most", "", "number"),
+    "esi_pct": (0.75, "ESI from the employee, % of gross", "", "number"),
+    "esi_employer_pct": (3.25, "ESI from the company, % of gross", "", "number"),
+    "esi_limit": (21000, "ESI applies up to this gross pay", "", "number"),
+    "low_margin_pct": (5, "Alert when a day's margin is below this, %", "", "number"),
     "slow_days": (60, "Slow-moving after this many days without a dispatch", "", "number"),
 }
 
@@ -271,13 +292,19 @@ def emit(db, company_id, topic, id=None, supplier_id=None, user_id=None):
     db.execute(select(func.pg_notify("erp", json.dumps({"c": company_id, "t": topic, "id": id, "s": supplier_id, "u": user_id}))))
 
 
+ON_STATUS: list[Callable] = []
+
+
 def set_status(ctx, doc, to, note=None):
     db = ctx.db
     kind, was = TYPE_OF[type(doc)], doc.status
     doc.status = to
     db.flush()
     db.add(m.StatusHistory(company_id=doc.company_id, doc_type=kind, doc_id=doc.id, from_status=was, to_status=to, note=note, user_id=db.info.get("user_id")))
-    emit(db, doc.company_id, kind, doc.id, getattr(doc, "supplier_id", None))
+    emit(db, doc.company_id, kind, doc.id, None if isinstance(doc, m.Record) else getattr(doc, "supplier_id", None))
+    if was != to:
+        for fn in ON_STATUS:
+            fn(ctx, kind, doc, to)
 
 
 def expect(doc, *allowed):
@@ -299,6 +326,11 @@ def notify(ctx_or_db, title, body="", link=None, tone="info", users=(), perm=Non
         ids |= set(db.scalars(select(P.user_id).where(P.company_id == cid, P.supplier_id == supplier_id, P.active)))
     if dedupe:
         ids -= set(db.scalars(select(m.Notification.user_id).where(m.Notification.company_id == cid, m.Notification.dedupe == dedupe)))
+    if ids and tone == "info":  # people can mute ordinary messages, never warnings
+        X = m.Record
+        for u, d in db.execute(select(X.user_id, X.data).where(X.company_id == cid, X.kind == "notify_choice", X.status == "active", X.user_id.in_(ids), or_(X.due_on.is_(None), X.due_on >= date.today()))):
+            if (d.get("topic") or "").lower() in f"{title} {body}".lower():
+                ids.discard(u)
     for u in ids:
         db.add(m.Notification(company_id=cid, user_id=u, title=title[:200], body=(body or "")[:500], tone=tone, link=link, dedupe=dedupe))
         emit(db, cid, "notification", user_id=u)

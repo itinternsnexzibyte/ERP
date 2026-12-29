@@ -132,6 +132,8 @@ class EmployeeProfile(Base, Owned):
     department_id = fk("departments.id", True)
     manager_id = fk("users.id", True)
     supplier_id = fk("suppliers.id", True)
+    customer_id = fk("customers.id", True)  # dealer portal logins
+    wants = text(20)  # the dashboard a person asked for when signing up
     warehouse_ids = mapped_column(JSONB, nullable=False, default=list)  # empty means every warehouse
     code = text(20)
     title = text(100)
@@ -597,7 +599,10 @@ class SalesOrderItem(Base, LineMoney):
 class SalesInvoice(Base, Owned):
     __tablename__ = "sales_invoices"
     no = text(40, null=False)
-    order_id = fk("sales_orders.id")
+    kind = text(12, null=False, default="goods")  # goods, service, debit_note
+    memo = text(300)
+    tax_rate = mapped_column(Numeric(5, 2), nullable=False, default=0)  # for bills without product lines
+    order_id = fk("sales_orders.id", True)
     pack_id = fk("packing_records.id", True)
     customer_id = fk("customers.id")
     owner_id = fk("users.id")
@@ -1332,8 +1337,45 @@ class JournalEntry(Base, Owned):
 class JournalLine(Base):
     __tablename__ = "journal_lines"
     entry_id = fk("journal_entries.id")
-    account = text(40, null=False, index=True)
+    account = text(80, null=False, index=True)
     party = text(200)
     debit = money()
     credit = money()
     __table_args__ = (CheckConstraint("debit >= 0 and credit >= 0 and (debit = 0 or credit = 0)", name="one_side"),)
+
+
+# ---------------------------------------------------------------- registers
+class Record(Base, Owned):
+    """One row of any register described in modules.py: a leave request, a voucher, a work order, a campaign.
+    What is searched, linked or added up has its own column; the rest of the form is in data."""
+    __tablename__ = "records"
+    kind = text(40, null=False)
+    no = text(40, null=False)
+    title = text(300)
+    status = status()
+    customer_id = fk("customers.id", True)
+    supplier_id = fk("suppliers.id", True)
+    product_id = fk("products.id", True)
+    user_id = fk("users.id", True)
+    warehouse_id = fk("warehouses.id", True)
+    parent_id = fk("records.id", True)
+    invoice_id = fk("sales_invoices.id", True)
+    on_date = day()
+    due_on = day()
+    qty = num(null=True, default=None)
+    amount = money(null=True, default=None)
+    data = mapped_column(JSONB, nullable=False, default=dict)
+    dedupe = text(200)  # refuses the same bank line, punch or marketplace order twice
+    posted_at = when()
+    __mapper_args__ = {"polymorphic_on": "kind", "polymorphic_identity": "record"}
+    __table_args__ = (UniqueConstraint("company_id", "kind", "no"), UniqueConstraint("company_id", "kind", "dedupe"), Index("ix_records_find", "company_id", "kind", "status"))
+
+
+class DayReport(Base):
+    """The owner's daily figures as they stood at the end of a day. Written by the server, never by a person."""
+    __tablename__ = "day_reports"
+    company_id = fk("companies.id")
+    on_day = day(False)
+    made_at = when(False)
+    data = mapped_column(JSONB, nullable=False)
+    __table_args__ = (UniqueConstraint("company_id", "on_day"),)

@@ -9,7 +9,9 @@ from sqlalchemy import func, select
 
 from . import models as m
 from .core import C, D, J, ZERO, Ctx, ListQ, emit, expect, fail, listing, need, next_no, notify, r2, set_status
-from .ledger import AP, AR, BANK, DISC, INV, OWED, journal
+from .ledger import AP, AR, DISC, INV, OWED, journal
+from .books import ADVANCE, money_account
+from .engine import make
 from .purchase_api import post_supplier_invoice
 
 api = APIRouter(tags=["Accounts"])
@@ -36,6 +38,8 @@ class ReceiptIn(BaseModel):
     reference: str | None = None
     amount: Decimal = Field(gt=0)
     discount: Decimal = Field(Decimal(0), ge=0)
+    account: str | None = None  # the cash or bank account it went into
+    keep_rest: bool = False  # hold what is not owed as an advance
     allocations: list[Alloc] = []
 
 
@@ -68,14 +72,15 @@ def create_receipt(d: ReceiptIn, ctx: Ctx = need("receipt.post")):
             if t := min(left, due[i.id]):
                 plan[i.id] = t
                 left -= t
-        if left:
-            fail(f"This is {left:,.2f} more than {k.name} owes. Advances are not supported yet.")
+        if left and not d.keep_rest:
+            fail(f"This is {left:,.2f} more than {k.name} owes. Tick 'Keep the rest as an advance' if that is right.")
     if d.discount:
         days, pct = int(ctx.setting("cash_discount_days")), D(str(ctx.setting("cash_discount_pct")))
         base = sum((amount for i in open_ if (amount := plan.get(i.id, ZERO)) and (d.received_on - i.invoice_on).days <= days), ZERO)
         if d.discount > r2(base * pct / 100):
             fail(f"The cash discount can be at most {r2(base * pct / 100):,.2f}: {pct}% on invoices paid within {days} days.")
-    r = m.Receipt(company_id=ctx.cid, no=next_no(ctx, "RC"), status="posted", **d.model_dump(exclude={"allocations"}))
+    r = m.Receipt(company_id=ctx.cid, no=next_no(ctx, "RC"), status="posted", **d.model_dump(exclude={"allocations", "account", "keep_rest"}))
+    rest = total - sum(plan.values(), ZERO)
     r.allocations = [m.ReceiptAllocation(invoice_id=i, amount=a) for i, a in plan.items()]
     ctx.db.add(r)
     ctx.db.flush()
@@ -85,7 +90,9 @@ def create_receipt(d: ReceiptIn, ctx: Ctx = need("receipt.post")):
             i.paid += plan[i.id]
             owners.add(i.owner_id)
             set_status(ctx, i, "paid" if i.total == i.paid + i.credited else "part_paid", r.no)
-    journal(ctx, ("receipt", r.id, r.no), f"receipt:{r.id}", [(BANK, d.amount, 0, None), (DISC, d.discount, 0, None), (AR, 0, total, k.name)], f"Received from {k.name}", d.received_on)
+    journal(ctx, ("receipt", r.id, r.no), f"receipt:{r.id}", [(money_account(ctx, d.account, d.method), d.amount, 0, None), (DISC, d.discount, 0, None), (AR, 0, total - rest, k.name), (ADVANCE, 0, rest, k.name)], f"Received from {k.name}", d.received_on)
+    if rest:
+        make(ctx, "advance", customer_id=k.id, on_date=d.received_on, amount=rest, left=rest, receipt_no=r.no)
     X = m.CollectionFollowup
     for x in ctx.db.scalars(select(X).where(X.customer_id == k.id, X.status == "open", X.company_id == ctx.cid)):
         if x.invoice_id is None or ctx.db.get(SI, x.invoice_id).status == "paid":
@@ -103,7 +110,7 @@ def post_invoice(id: int, ctx: Ctx = need("payment.post")):
 
 
 @api.post("/supplier-invoices/{id}/pay")
-def pay(id: int, amount: Decimal = Body(gt=0), paid_on: date = Body(), method: Literal["bank", "cheque", "upi", "cash"] = Body("bank"), reference: str = Body(min_length=2, max_length=80), ctx: Ctx = need("payment.post")):
+def pay(id: int, amount: Decimal = Body(gt=0), paid_on: date = Body(), method: Literal["bank", "cheque", "upi", "cash"] = Body("bank"), reference: str = Body(min_length=2, max_length=80), account: str | None = Body(None), ctx: Ctx = need("payment.post")):
     """Record a payment already made through the bank."""
     v = ctx.get(V, id, lock=True)
     expect(v, "posted", "part_paid")
@@ -120,7 +127,7 @@ def pay(id: int, amount: Decimal = Body(gt=0), paid_on: date = Body(), method: L
     v.paid += p.amount
     set_status(ctx, v, "paid" if v.total == v.paid + v.debited else "part_paid", p.no)
     s = ctx.db.get(S, v.supplier_id)
-    journal(ctx, ("payment", p.id, p.no), f"payment:{p.id}", [(AP, p.amount, 0, s.name), (BANK, 0, p.amount, None)], f"Paid {s.name}", paid_on)
+    journal(ctx, ("payment", p.id, p.no), f"payment:{p.id}", [(AP, p.amount, 0, s.name), (money_account(ctx, account, method), 0, p.amount, None)], f"Paid {s.name}", paid_on)
     notify(ctx, f"Payment for invoice {v.invoice_no}", f"{p.amount:,.2f}, reference {reference}", "/supplier/payments", "good", supplier_id=v.supplier_id)
     notify(ctx, f"{s.name} was paid", f"{p.amount:,.2f} for {v.invoice_no}", f"/app/doc/supplier_invoice/{v.id}", "good", users=[ctx.db.get(m.PurchaseOrder, v.po_id).buyer_id])
     return {"message": f"Payment {p.no} recorded."}

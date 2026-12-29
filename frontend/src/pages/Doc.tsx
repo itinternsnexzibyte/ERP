@@ -10,6 +10,7 @@ import { FormSheet } from '@/ui/form'
 import { Avatar, Btn, cx, Failed, Flag, Loading, Panel, problem, Rise, Tag, useToast } from '@/ui/kit'
 import { Cell, Rows } from '@/ui/table'
 import { Icon } from '@/ui/icons'
+import { RegisterForm } from './Register'
 
 /** Progress of a document, drawn as a line with stops. */
 export function Steps({ steps, status }: { steps: string[]; status: string }) {
@@ -20,7 +21,7 @@ export function Steps({ steps, status }: { steps: string[]; status: string }) {
         return (
           <li key={s} className="relative flex min-w-[96px] flex-1 flex-col items-center gap-2 text-center" aria-current={now ? 'step' : undefined}>
             {i > 0 && <span className="absolute top-[12px] right-1/2 h-1 w-full" style={{ background: 'var(--rule)' }}><motion.span className="block h-full origin-left" style={{ background: 'var(--line)' }} initial={{ scaleX: 0 }} animate={{ scaleX: done ? 1 : 0 }} transition={{ duration: 0.35, delay: i * 0.12 }} /></span>}
-            <motion.span className="relative z-[1] grid size-7 place-items-center rounded-full border-4 text-white" initial={{ scale: 0.4 }} animate={{ scale: now ? 1.12 : 1 }} transition={{ type: 'spring', stiffness: 380, damping: 18, delay: i * 0.12 }} style={{ background: done ? 'var(--line)' : 'var(--card)', borderColor: done ? 'var(--line)' : 'var(--rule-strong)', animation: now ? 'pulse-ring 2.2s infinite' : undefined }}>{done && <Check size={13} strokeWidth={4} />}</motion.span>
+            <motion.span className="relative z-[1] grid size-7 place-items-center rounded-full border-4 text-(--on-line)" initial={{ scale: 0.4 }} animate={{ scale: now ? 1.12 : 1 }} transition={{ type: 'spring', stiffness: 380, damping: 18, delay: i * 0.12 }} style={{ background: done ? 'var(--line)' : 'var(--card)', borderColor: done ? 'var(--line)' : 'var(--rule-strong)', animation: now ? 'pulse-ring 2.2s infinite' : undefined }}>{done && <Check size={13} strokeWidth={4} />}</motion.span>
             <span className={cx('px-1 text-[13px] leading-tight', now ? 'font-bold' : 'soft')}>{words(s)}</span>
           </li>
         ) })}
@@ -53,7 +54,7 @@ function Chat({ d, kind, id, portal }: { d: any; kind: string; id: number; porta
   return (
     <Panel title={portal ? 'Messages with the buyer' : 'Messages with the supplier'} side={many && <select className="input input-sm !w-44" aria-label="Supplier" value={to} onChange={(e) => setTo(Number(e.target.value))}>{d.suppliers.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}>
       <div className="grid gap-2 px-[18px] pt-2 pb-[18px]">
-        <div className="flex max-h-72 flex-col gap-2 overflow-auto">{list.map((x: any) => { const mine = !!portal === x.from_supplier; return <motion.div key={x.id} layout initial={{ opacity: 0, scale: 0.9, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} className={cx('max-w-[85%] rounded-2xl px-4 py-2.5', mine ? 'self-end text-white' : 'self-start')} style={{ background: mine ? 'var(--deep)' : 'var(--mute-bg)' }}><p>{x.body}</p><p className="mt-0.5 text-[12px] opacity-70">{x.by ?? x.supplier}, {ago(x.created_at)}</p></motion.div> })}{!list.length && <p className="soft py-2">No messages yet.</p>}</div>
+        <div className="flex max-h-72 flex-col gap-2 overflow-auto">{list.map((x: any) => { const mine = !!portal === x.from_supplier; return <motion.div key={x.id} layout initial={{ opacity: 0, scale: 0.9, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} className={cx('max-w-[85%] rounded-2xl px-4 py-2.5', mine ? 'self-end text-(--on-deep)' : 'self-start')} style={{ background: mine ? 'var(--deep)' : 'var(--mute-bg)' }}><p>{x.body}</p><p className="mt-0.5 text-[12px] opacity-70">{x.by ?? x.supplier}, {ago(x.created_at)}</p></motion.div> })}{!list.length && <p className="soft py-2">No messages yet.</p>}</div>
         {can && <div className="flex gap-2"><input className="input" placeholder="Write a message" aria-label="Message" value={t} onChange={(e) => set(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} /><Btn tone="primary" onClick={send} aria-label="Send"><Send size={16} /></Btn></div>}
       </div>
     </Panel>
@@ -61,11 +62,13 @@ function Chat({ d, kind, id, portal }: { d: any; kind: string; id: number; porta
 }
 
 export function Actions({ actions, reload }: { actions: any[]; reload: () => void }) {
-  const [at, set] = useState<any>(null), nav = useNavigate(), c = useQueryClient(), toast = useToast()
-  const run = async (a: any, v: any = {}) => { const r = await api(a.path, { ...(a.body ?? {}), ...v }); await c.invalidateQueries(); reload(); if (r?.open) nav(r.open); return { message: r?.message ?? `${a.label}: done.` } }
+  const [at, set] = useState<any>(null), [edit, setEdit] = useState(''), [secret, setSecret] = useState(''), nav = useNavigate(), c = useQueryClient(), toast = useToast()
+  const run = async (a: any, v: any = {}) => { const r = await api(a.path, { ...(a.body ?? {}), ...v }); await c.invalidateQueries(); reload(); if (r?.secret) setSecret(r.secret); if (r?.open_url) window.open(r.open_url, '_blank', 'noopener'); if (r?.open) nav(r.open); return { message: r?.message ?? `${a.label}: done.` } }
   return (
     <>
-      {[...actions].sort((a, b) => (a.tone === 'primary' ? 1 : 0) - (b.tone === 'primary' ? 1 : 0)).map((a) => <Btn key={a.key} tone={a.tone} icon={a.icon} onClick={() => (a.path.startsWith('goto:') ? nav(a.path.slice(5)) : set(a))}>{a.label}</Btn>)}
+      {[...actions].sort((a, b) => (a.tone === 'primary' ? 1 : 0) - (b.tone === 'primary' ? 1 : 0)).map((a) => <Btn key={a.key} tone={a.tone} icon={a.icon} onClick={() => (a.path.startsWith('goto:') ? nav(a.path.slice(5)) : a.path.startsWith('edit:') ? setEdit(a.path.slice(5)) : set(a))}>{a.label}</Btn>)}
+      {edit && <RegisterForm kind={edit.split('/')[0]} id={Number(edit.split('/')[1])} close={() => setEdit('')} />}
+      <FormSheet open={!!secret} onClose={() => setSecret('')} title="Copy this key now" sub="It is shown once. Anyone who has it can send leads to this company, so keep it private." fields={[]} submit={async () => {}} label="I have copied it">{() => <p className="rounded-2xl p-5 font-mono text-[15px] break-all select-all" style={{ background: 'var(--sunk)' }}>{secret}</p>}</FormSheet>
       <FormSheet key={at?.key ?? 'none'} open={!!at} onClose={() => set(null)} title={at?.label ?? ''} sub={at?.confirm ?? (at && !at.fields?.length ? 'This is recorded with your name and the time.' : undefined)} fields={at?.fields ?? []} label={at?.label} danger={at?.tone === 'danger'} submit={async (v) => { try { return await run(at, v) } catch (e) { if (e instanceof ApiError && e.data?.can_override) toast('Reload the page to release the credit block with a reason.', 'info'); throw e } }} />
     </>
   )
