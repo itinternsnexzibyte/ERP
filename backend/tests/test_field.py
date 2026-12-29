@@ -53,7 +53,7 @@ def test_visit_done_without_internet(w):
     v, k = plan(w, who), str(uuid.uuid4())
     send(who, "checkin", v, minutes=50, key=k)
     assert send(who, "checkin", v, minutes=50, key=k)["again"]  # sent twice, done once
-    send(who, "checkout", v, minutes=20, outcome="interested", notes="Wants two samples")
+    send(who, "checkout", v, minutes=20, outcome="interested", notes="Wants two samples", feedback="Likes the finish", next_followup_on=T)
     x = next(i for i in who.get("/visits", size=100)["items"] if i["id"] == v)
     assert x["status"] == "completed" and 29 <= float(x["minutes"]) <= 31
     assert len(w.owner.get("/m/offline_work")["items"]) == 2

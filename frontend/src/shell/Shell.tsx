@@ -13,9 +13,11 @@ import { CoPowered, Mark } from '@/ui/logo'
 import { useDesk } from '@/lib/own'
 import { forget, waiting } from '@/lib/offline'
 import { OfflineBar } from './Offline'
-import { DEALER, PORTAL, SHARED, spaceOf, type Item } from './nav'
+import { DEALER, PORTAL, SHARED, SHORT, spaceOf, type Item } from './nav'
 
 export type Portal = 'supplier' | 'dealer'
+
+const TAB: Record<string, string> = { '/app/sales/orders/new/edit': 'Order', '/app/sales/share': 'Share', '/app/sales/targets': 'Targets' }
 
 function useTheme() {
   const [t, set] = useState(document.documentElement.dataset.theme!)
@@ -104,7 +106,7 @@ export function Shell({ portal }: { portal?: Portal }) {
   const { can } = useSession(), me = useMe(), at = useLocation(), nav = useNavigate()
   const [theme, flip] = useTheme(), [menu, setMenu] = useState(false), [find, setFind] = useState(false), kept = useRef('')
   const ok = (n?: string[]) => !n || !n.length || can(...n)
-  const { desk, spaces: mine, own } = useDesk(), shared = SHARED.filter((x) => own(x.to)), spaces = portal ? [portal === 'dealer' ? DEALER : PORTAL] : mine
+  const { desk, spaces: mine, own } = useDesk(), shared = SHORT[desk] ? [] : SHARED.filter((x) => own(x.to)), spaces = portal ? [portal === 'dealer' ? DEALER : PORTAL] : mine
   const found = spaceOf(at.pathname)
   if (found && spaces.some((s) => s.key === found)) kept.current = found
   const homeKey = spaceOf(me.home) ?? spaces[0]?.key
@@ -117,6 +119,7 @@ export function Shell({ portal }: { portal?: Portal }) {
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind((x) => !x) } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
   const everything = [...spaces.flatMap((s) => s.groups.flatMap((g) => g[1])), ...(portal ? [] : shared)].filter((x) => ok(x.need)).filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
 
+  const bar = !portal && desk === 'field' ? SHORT.field.items : null  // the field works on a phone: its six screens stay under the thumb
   if (to !== here) return <Navigate to={to ?? me.home} replace />
   const link = (x: Item) => (
     <NavLink key={x.to} to={x.to} end={x.end} className="nav-item">
@@ -161,7 +164,8 @@ export function Shell({ portal }: { portal?: Portal }) {
           <Profile portal={portal} />
         </header>
         <main className="relative flex-1 overflow-hidden">
-          <div key={at.pathname} className="absolute inset-0 overflow-y-auto overflow-x-hidden"><div className="flex min-h-full flex-col"><div className="min-w-0 flex-1"><Suspense fallback={<Loading rows={8} />}><Outlet /></Suspense></div><footer className="no-print soft flex justify-center px-5 pt-4 pb-6"><CoPowered /></footer></div></div>
+          <div key={at.pathname} className={`absolute inset-x-0 top-0 ${bar ? 'bottom-[62px] lg:bottom-0' : 'bottom-0'} overflow-y-auto overflow-x-hidden`}><div className="flex min-h-full flex-col"><div className="min-w-0 flex-1"><Suspense fallback={<Loading rows={8} />}><Outlet /></Suspense></div><footer className="no-print soft flex justify-center px-5 pt-4 pb-6"><CoPowered /></footer></div></div>
+          {bar && <nav aria-label="Main pages" className="no-print absolute inset-x-0 bottom-0 z-30 grid h-[62px] border-t rule lg:hidden" style={{ gridTemplateColumns: `repeat(${bar.length}, minmax(0, 1fr))`, background: 'var(--raise)' }}>{bar.map((x) => <NavLink key={x.to} to={x.to} end={x.end} className="grid content-center justify-items-center gap-1 text-[11px] font-semibold" style={({ isActive }) => ({ color: isActive ? 'var(--tone)' : 'var(--soft)' })}><Icon name={x.icon} size={20} /><span className="max-w-full truncate px-0.5">{TAB[x.to] ?? x.label}</span></NavLink>)}</nav>}
         </main>
       </div>
       <Palette open={find} close={() => setFind(false)} items={everything} />

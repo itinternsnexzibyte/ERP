@@ -9,13 +9,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, File, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, false, func, or_, select
 from sqlalchemy.orm import aliased
 
 from . import models as m, stock
 from .core import (C, D, F, J, ZERO, Ctx, ListQ, act, col, decision, document, emit, expect, fact, fail, link_to, listing, need, next_no, notify, now, on_day,
                    price_lines, r2, set_status, submit, withdraw_approvals)
 from .ledger import OWED, credit_state
+from .nostock import raise_tickets
 
 api = APIRouter(tags=["Sales & CRM"])
 Owner = aliased(m.User)
@@ -85,7 +86,7 @@ def leads(q: ListQ = Depends(), ctx: Ctx = need("lead.view")):
         J(L, (S, S.id == L.source_id), (Owner, Owner.id == L.owner_id)),
         [L.company_id == ctx.cid, *ctx.mine(L.owner_id, L.created_by)], [L.no, L.name, L.company_name, L.phone, L.email, L.interest],
         {"status": L.status, "source_id": L.source_id, "owner_id": L.owner_id, "priority": L.priority, "converted": lambda v: L.converted_at.is_not(None), "converted_from": lambda v: func.date(L.converted_at) >= on_day(v), "converted_to": lambda v: func.date(L.converted_at) <= on_day(v),
-         "unassigned": lambda v: L.owner_id.is_(None)}, L.created_at)
+         "unassigned": lambda v: L.owner_id.is_(None), "segment_id": lambda v: L.product_id.in_(select(m.Product.id).where(m.Product.category_id == int(v)))}, L.created_at)
 
 
 def new_lead(ctx, d: LeadIn):
@@ -194,6 +195,8 @@ def assign_leads(ids: list[int] = Body(), owner_id: int = Body(), reason: str | 
             continue
         ctx.db.add(m.LeadAssignment(company_id=ctx.cid, lead_id=id, from_user_id=lead.owner_id, to_user_id=owner_id, reason=reason))
         lead.owner_id = owner_id
+        for o in ctx.db.scalars(select(m.Opportunity).where(m.Opportunity.company_id == ctx.cid, m.Opportunity.lead_id == id, m.Opportunity.closed_at.is_(None))):
+            o.owner_id = owner_id  # the open deal goes with its lead
         if lead.status == "new":
             set_status(ctx, lead, "assigned")
         emit(ctx.db, ctx.cid, "lead", id)
@@ -217,6 +220,7 @@ def lead_status(id: int, status: str = Body(), note: str | None = Body(None), ct
         lead.first_contact_at = now()
     lead.lost_reason = note if status == "lost" else None
     set_status(ctx, lead, status, note)
+    deals_follow(ctx, lead, note)
     return {"ok": True}
 
 
@@ -247,13 +251,15 @@ def convert_lead(id: int, d: ConvertIn, ctx: Ctx = need("lead.edit")):
         customer.contacts = [m.CustomerContact(name=lead.name, phone=lead.phone, email=lead.email)]
         db.add(customer)
         db.flush()
-    stage = db.scalar(select(m.PipelineStage).where(m.PipelineStage.company_id == ctx.cid, m.PipelineStage.kind == "open").order_by(m.PipelineStage.position))
+    first = db.scalar(select(m.PipelineStage).where(m.PipelineStage.company_id == ctx.cid, m.PipelineStage.kind == "open").order_by(m.PipelineStage.position))
+    stage = stage_of(ctx, lead.status if LEAD_STEPS.index(lead.status) > 3 else "qualified") or first
     opp = m.Opportunity(company_id=ctx.cid, no=next_no(ctx, "OP"), title=d.title or lead.interest or f"{customer.name} enquiry", customer_id=customer.id, lead_id=lead.id,
                         stage_id=stage.id, probability=stage.probability, value=lead.expected_value if d.value is None else d.value, expected_close_on=d.expected_close_on,
                         owner_id=lead.owner_id or ctx.uid, product_id=lead.product_id)
     db.add(opp)
     db.flush()
     lead.customer_id, lead.converted_at = customer.id, now()
+    lead.owner_id = lead.owner_id or ctx.uid  # the customer, the deal and the lead have the same salesperson
     if LEAD_STEPS.index(lead.status) < 3:
         set_status(ctx, lead, "qualified", "Converted to a customer")
     emit(db, ctx.cid, "opportunity", opp.id)
@@ -395,6 +401,58 @@ def customer_360(id: int, ctx: Ctx = need("customer.view", "accounts.view")):
 
 
 # ---------------------------------------------------------------- pipeline
+def stage_of(ctx, status):
+    """The column of the board that a lead status stands for. A company may rename its columns; then there may be none."""
+    G = m.PipelineStage
+    kind = status if status in ("won", "lost") else "open"
+    return ctx.db.scalar(select(G).where(G.company_id == ctx.cid, G.kind == kind, *([func.lower(G.name) == ("new" if status == "assigned" else status)] if kind == "open" else [])).order_by(G.position).limit(1))
+
+
+def to_stage(ctx, o, s, reason=None):
+    """The only place where a deal changes its column."""
+    old = ctx.db.get(m.PipelineStage, o.stage_id)
+    if old.id == s.id:
+        return
+    shut = s.kind != "open"
+    o.stage_id, o.probability, o.close_reason, o.closed_at = s.id, s.probability, reason if shut else None, now() if shut else None
+    ctx.db.add(m.StatusHistory(company_id=ctx.cid, doc_type="opportunity", doc_id=o.id, from_status=old.name, to_status=s.name, note=reason, user_id=ctx.uid))
+    emit(ctx.db, ctx.cid, "opportunity", o.id)
+
+
+def lead_follows(ctx, o, s, reason=None):
+    """The lead behind a deal stands where the deal stands."""
+    lead = ctx.db.get(m.Lead, o.lead_id) if o.lead_id else None
+    want = s.kind if s.kind != "open" else s.name.lower()
+    if not lead or want not in (*LEAD_STEPS, "lost") or lead.status == want or (want == "new" and lead.status == "assigned"):
+        return
+    lead.lost_reason = reason if want == "lost" else None
+    if want not in ("new", "lost") and not lead.first_contact_at:
+        lead.first_contact_at = now()
+    set_status(ctx, lead, want, reason or "Moved on the pipeline board")
+
+
+def deals_follow(ctx, lead, reason=None):
+    """The deal of a lead stands where the lead stands. Deals that a confirmed order has won stay won."""
+    s, P, G = stage_of(ctx, lead.status), m.Opportunity, m.PipelineStage
+    if s:
+        for o in ctx.db.scalars(select(P).join(G, G.id == P.stage_id).where(P.company_id == ctx.cid, P.lead_id == lead.id, G.kind != "won")):
+            to_stage(ctx, o, s, reason)
+
+
+def align(ctx):
+    """Puts deals and leads that drifted apart back together: the one that is further on is right."""
+    P, G, X = m.Opportunity, m.PipelineStage, m.Lead
+    for o, s, lead in ctx.db.execute(select(P, G, X).join(G, G.id == P.stage_id).join(X, X.id == P.lead_id).where(P.company_id == ctx.cid, P.closed_at.is_(None))).all():
+        if lead.status in ("won", "lost"):
+            deals_follow(ctx, lead, lead.lost_reason)
+        elif s.name.lower() in LEAD_STEPS:
+            a, b = LEAD_STEPS.index(s.name.lower()), LEAD_STEPS.index(lead.status)
+            if a > b:
+                lead_follows(ctx, o, s)
+            elif b > max(a, 1):
+                deals_follow(ctx, lead)
+
+
 class OppIn(BaseModel):
     title: str = Field(min_length=2, max_length=200)
     customer_id: int
@@ -416,7 +474,7 @@ def board(owner_id: int | None = None, search: str = "", ctx: Ctx = need("opport
         where.append(O.owner_id == owner_id)
     if search:
         where.append(or_(O.title.ilike(f"%{search}%"), K.name.ilike(f"%{search}%"), O.no.ilike(f"%{search}%")))
-    cards = ctx.db.execute(select(O.id, O.no, O.title, O.value, O.probability, O.expected_close_on, O.stage_id, O.next_action, K.name.label("customer"), O.customer_id, Owner.name.label("owner"))
+    cards = ctx.db.execute(select(O.id, O.no, O.title, O.value, O.probability, O.expected_close_on, O.stage_id, O.next_action, O.owner_id, O.product_id, O.competitor, O.close_reason, O.lead_id, K.name.label("customer"), O.customer_id, Owner.name.label("owner"))
                            .join(K, K.id == O.customer_id).outerjoin(Owner, Owner.id == O.owner_id).where(*where).order_by(O.updated_at.desc()).limit(500)).all()
     stages = ctx.db.scalars(select(T).where(T.company_id == ctx.cid).order_by(T.position)).all()
     return {"stages": [dict(id=s.id, name=s.name, kind=s.kind, probability=s.probability) for s in stages], "cards": [dict(c._mapping) for c in cards]}
@@ -468,10 +526,11 @@ def move_opp(id: int, stage_id: int = Body(), reason: str | None = Body(None), c
     s = ctx.get(m.PipelineStage, stage_id)
     if s.kind != "open" and not (reason or "").strip():
         fail("Give the reason this deal was won or lost.", 422, need="reason")
-    old = ctx.db.get(m.PipelineStage, o.stage_id)
-    o.stage_id, o.probability, o.close_reason, o.closed_at = s.id, s.probability, reason if s.kind != "open" else None, now() if s.kind != "open" else None
-    ctx.db.add(m.StatusHistory(company_id=ctx.cid, doc_type="opportunity", doc_id=id, from_status=old.name, to_status=s.name, note=reason, user_id=ctx.uid))
-    emit(ctx.db, ctx.cid, "opportunity", id)
+    N = m.SalesOrder
+    if s.kind == "won" and not ctx.db.scalar(select(N.id).where(N.company_id == ctx.cid, N.customer_id == o.customer_id, N.confirmed_at >= o.created_at, N.status != "cancelled").limit(1)):
+        fail("A deal is won when its sales order is confirmed. It moves here by itself.", 409)
+    to_stage(ctx, o, s, reason)
+    lead_follows(ctx, o, s, reason)
     return {"ok": True}
 
 
@@ -594,7 +653,7 @@ def visits(q: ListQ = Depends(), ctx: Ctx = need("visit.view")):
     V, K, L = m.FieldVisit, m.Customer, m.Lead
     return listing(ctx, q, "Field visits", [
         C("id", "", V.id, show=False), C("no", "Visit", V.no, "doc:visit"), C("party", "Customer or lead", func.coalesce(K.name, L.name)), C("city", "City", func.coalesce(K.city, L.city)),
-        C("person", "Salesperson", Owner.name, "person"), C("user_id", "", V.user_id, show=False), C("planned_at", "Planned", V.planned_at, "datetime"), C("in_at", "Checked in", V.in_at, "datetime"),
+        C("person", "Salesperson", Owner.name, "person"), C("user_id", "", V.user_id, show=False), C("planned_at", "Planned", V.planned_at, "datetime"), C("in_at", "Checked in", V.in_at, "datetime"), C("out_at", "Checked out", V.out_at, "datetime"),
         C("minutes", "Minutes", func.round(func.extract("epoch", V.out_at - V.in_at) / 60), "qty"), C("outcome", "Outcome", V.outcome, "status"), C("status", "Status", V.status, "status"),
         C("purpose", "Purpose", V.purpose, show=False), C("customer_id", "", V.customer_id, show=False), C("lat", "", K.lat, show=False), C("lng", "", K.lng, show=False),
         C("in_lat", "", V.in_lat, show=False), C("in_lng", "", V.in_lng, show=False), C("route_order", "", V.route_order, show=False), C("distance_m", "", V.distance_m, show=False)],
@@ -661,6 +720,10 @@ def check_out(id: int, d: CheckOut, ctx: Ctx = need("visit.edit")):
     expect(v, "in_progress")
     if d.outcome == "not_met" and not (d.fail_reason or "").strip():
         fail("Say why the visit did not happen.")
+    if d.outcome != "not_met" and not (d.feedback or "").strip():
+        fail("Write what the customer said.")
+    if not d.next_followup_on:
+        fail("Choose the next follow-up date.")
     v.out_at, (v.out_lat, v.out_lng) = now(), fix_of(ctx, d)
     v.outcome, v.notes, v.feedback, v.fail_reason, v.next_followup_on = d.outcome, d.notes, d.feedback, d.fail_reason, d.next_followup_on
     set_status(ctx, v, "unsuccessful" if d.outcome == "not_met" else "completed", d.notes[:500])
@@ -716,7 +779,7 @@ def price_check(customer_id: int | None = Body(None), warehouse_id: int | None =
                 others = ctx.db.scalars(select(m.Product).where(m.Product.category_id == p.category_id, m.Product.id != p.id, m.Product.active).limit(20)).all()
                 free = stock.available(ctx.db, ctx.cid, [o.id for o in others], warehouse_id)
                 alt = [dict(id=o.id, sku=o.sku, name=o.name, free=free[o.id]) for o in others if free[o.id] >= l.qty][:3]
-            out.append(dict(product_id=p.id, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], alternatives=alt))
+            out.append(dict(product_id=p.id, name=p.name, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], alternatives=alt))
     return {"lines": out, "credit": credit_state(ctx, customer) if customer else None}
 
 
@@ -761,23 +824,47 @@ def quotations(q: ListQ = Depends(), ctx: Ctx = need("quotation.view")):
         C("quote_on", "Date", Q.quote_on, "date"), C("valid_until", "Valid until", Q.valid_until, "date"), C("owner", "Salesperson", Owner.name, "person"),
         C("max_discount_pct", "Discount", Q.max_discount_pct, "pct"), C("total", "Total", Q.total, "money", total=True), C("status", "Status", Q.status, "status")],
         J(Q, (K, K.id == Q.customer_id), (Owner, Owner.id == Q.owner_id)), [Q.company_id == ctx.cid, *ctx.mine(Q.owner_id, Q.created_by)], [Q.no, K.name],
-        {"status": Q.status, "owner_id": Q.owner_id, "customer_id": Q.customer_id}, Q.quote_on)
+        {"status": Q.status, "owner_id": Q.owner_id, "customer_id": Q.customer_id, "ending": lambda v: and_(Q.status.in_(("approved", "sent")), Q.valid_until.between(date.today(), date.today() + timedelta(days=7)))}, Q.quote_on)
 
 
 @api.post("/quotations")
 def create_quote(d: QuoteIn, ctx: Ctx = need("quotation.edit")):
+    """The customer's only open deal, and the lead behind it, move to Proposal with the first quotation."""
     k = ctx.get(m.Customer, d.customer_id)
     ctx.check_owner(k.owner_id, k.created_by)
-    if d.opportunity_id:
-        ctx.get(m.Opportunity, d.opportunity_id)
+    if d.opportunity_id and ctx.get(m.Opportunity, d.opportunity_id).customer_id != k.id:
+        fail("That deal belongs to another customer.")
     x = m.Quotation(company_id=ctx.cid, no=next_no(ctx, "QT"), owner_id=ctx.uid, quote_on=date.today(), status="draft",
                     **{**clean(d, exclude={"items"}), "valid_until": d.valid_until or date.today() + timedelta(days=15)})
     if x.valid_until < date.today():
         fail("The validity date is in the past.")
     fill(x, *sale_items(ctx, m.QuotationItem, d.items, k))
+    if not x.opportunity_id and (deal := only_deal(ctx, k.id)):
+        x.opportunity_id = deal.id
     ctx.db.add(x)
     set_status(ctx, x, "draft")
-    return {"id": x.id, "no": x.no}
+    proposal(ctx, x)
+    return {"id": x.id, "no": x.no, "tickets": raise_tickets(ctx, x)}
+
+
+def only_deal(ctx, customer_id):
+    """The open deal of a customer, when there is exactly one. With more, a person has to choose."""
+    P = m.Opportunity
+    rows = ctx.db.scalars(select(P).where(P.company_id == ctx.cid, P.customer_id == customer_id, P.closed_at.is_(None)).limit(2)).all()
+    return rows[0] if len(rows) == 1 else None
+
+
+def proposal(ctx, x):
+    """A quotation moves its deal, and the lead behind it, to Proposal and gives the deal its value."""
+    o = ctx.db.get(m.Opportunity, x.opportunity_id) if x.opportunity_id else None
+    if not o or o.closed_at:
+        return
+    o.value = x.total
+    s, at = stage_of(ctx, "proposal"), ctx.db.get(m.PipelineStage, o.stage_id)
+    if s and at.position < s.position:
+        to_stage(ctx, o, s, f"Quotation {x.no}")
+        lead_follows(ctx, o, s, f"Quotation {x.no}")
+    emit(ctx.db, ctx.cid, "opportunity", o.id)
 
 
 def own_quote(ctx, id):
@@ -797,7 +884,8 @@ def edit_quote(id: int, d: QuoteIn, ctx: Ctx = need("quotation.edit")):
             setattr(x, f, v)
     fill(x, *sale_items(ctx, m.QuotationItem, d.items, k))
     emit(ctx.db, ctx.cid, "quotation", id)
-    return {"id": id}
+    proposal(ctx, x)
+    return {"id": id, "tickets": raise_tickets(ctx, x)}
 
 
 @api.post("/quotations/{id}/submit")
@@ -859,6 +947,8 @@ def revise_quote(id: int, ctx: Ctx = need("quotation.edit")):
     ctx.db.add(n)
     set_status(ctx, n, "draft", f"Revision of {x.no} rev {x.revision}")
     set_status(ctx, x, "superseded")
+    proposal(ctx, n)
+    raise_tickets(ctx, n)
     return {"id": n.id, "open": f"/app/sales/quotations/{n.id}/edit"}
 
 
@@ -874,6 +964,18 @@ class OrderIn(BaseModel):
     items: list[LineIn]
 
 
+def order_sql(ctx):
+    """What the figures of the Sales dashboard mean, as filters of the order list. The query has to join customers."""
+    O, K, I, X, N = m.SalesOrder, m.Customer, m.SalesOrderItem, m.SalesInvoice, aliased(m.SalesOrder)
+    live, days = O.status.in_(stock.OPEN_ORDER), int(ctx.setting("credit_block_days") or 0)
+    line = lambda *w: select(I.id).where(I.order_id == O.id, *w).correlate(O).exists()
+    owed = lambda *w: select(func.coalesce(func.sum(OWED), 0)).where(X.company_id == O.company_id, X.customer_id == O.customer_id, OWED > 0, *w).correlate(O).scalar_subquery()
+    going = select(func.coalesce(func.sum(N.total), 0)).where(N.company_id == O.company_id, N.customer_id == O.customer_id, N.status.in_(("confirmed", "processing"))).correlate(O).scalar_subquery()
+    late = owed(X.invoice_on < date.today() - timedelta(days=days)) > 0 if days else false()
+    return {"sure": O.status == "confirmed", "held": and_(live, line(I.reserved > 0), ~line(I.qty > I.dispatched + I.reserved)), "part": O.status == "partially_dispatched", "pending": and_(live, line(I.reserved > 0)),
+            "credit": and_(O.status == "draft", or_(late, and_(K.credit_limit > 0, owed() + going + O.total > K.credit_limit)))}
+
+
 @api.get("/orders")
 def orders(q: ListQ = Depends(), ctx: Ctx = need("order.view")):
     O, K, W, I = m.SalesOrder, m.Customer, m.Warehouse, m.SalesOrderItem
@@ -886,7 +988,7 @@ def orders(q: ListQ = Depends(), ctx: Ctx = need("order.view")):
         J(O, (K, K.id == O.customer_id), (W, W.id == O.warehouse_id), (Owner, Owner.id == O.owner_id)),
         [O.company_id == ctx.cid, *(ctx.mine(O.owner_id, O.created_by) if ctx.role.scope != "all" else []), *ctx.in_wh(O.warehouse_id)], [O.no, K.name, O.customer_ref],
         {"status": O.status, "owner_id": O.owner_id, "customer_id": O.customer_id, "warehouse_id": O.warehouse_id, "backorder": lambda v: and_(live, waiting > 0), "confirmed_from": lambda v: and_(O.status != "cancelled", func.date(O.confirmed_at) >= on_day(v)), "confirmed_to": lambda v: func.date(O.confirmed_at) <= on_day(v),
-         "open": lambda v: live}, O.order_on)
+         "open": lambda v: live, **{k: (lambda v, c=c: c) for k, c in order_sql(ctx).items()}}, O.order_on)
 
 
 @api.post("/orders")
@@ -949,7 +1051,7 @@ def confirm(id: int, override_reason: str | None = Body(None, embed=True), ctx: 
         why = (f"{k.name} has {cr['overdue']:,.2f} older than {cr['block_days']} days. Collect that amount to release the order." if cr["blocked"]
                else f"This order takes {k.name} past the credit limit of {k.credit_limit:,.2f}.")
         if not (override_reason or "").strip():
-            notify(ctx, f"Credit block: {x.no}", why, f"/app/doc/order/{x.id}", "bad", perm="credit.override", dedupe=f"credit:{x.id}")
+            notify(ctx, f"Credit block: {x.no}", why, f"/app/doc/order/{x.id}", "bad", users=[x.owner_id], perm="credit.override", dedupe=f"credit:{x.id}")
             ctx.db.commit()  # keep the alert although the order is refused
             fail(why, 409, blocked=True, can_override=ctx.can("credit.override"))
         ctx.require("credit.override")
@@ -975,16 +1077,21 @@ def order_decided(ctx, x, ok, reason):
 def win(ctx, x):
     """A confirmed order closes the deal and the lead it came from."""
     q = ctx.db.get(m.Quotation, x.quotation_id) if x.quotation_id else None
-    o = ctx.db.get(m.Opportunity, q.opportunity_id) if q and q.opportunity_id else None
-    if not o or o.closed_at:
-        return
-    s = ctx.db.scalar(select(m.PipelineStage).where(m.PipelineStage.company_id == ctx.cid, m.PipelineStage.kind == "won"))
-    if s:
-        o.stage_id, o.probability, o.closed_at, o.close_reason = s.id, 100, now(), f"Order {x.no}"
-        emit(ctx.db, ctx.cid, "opportunity", o.id)
-    lead = ctx.db.get(m.Lead, o.lead_id) if o.lead_id else None
-    if lead and lead.status not in ("won", "lost"):
-        set_status(ctx, lead, "won", f"Order {x.no}")
+    o = ctx.db.get(m.Opportunity, q.opportunity_id) if q and q.opportunity_id else only_deal(ctx, x.customer_id)
+    s = stage_of(ctx, "won")
+    if o and s and not o.closed_at:
+        o.value = x.total
+        to_stage(ctx, o, s, f"Order {x.no}")
+        lead_follows(ctx, o, s, f"Order {x.no}")
+
+
+def unwin(ctx, x):
+    """The order that won a deal was cancelled, so the deal is open again."""
+    P, G = m.Opportunity, m.PipelineStage
+    s = stage_of(ctx, "negotiation") or ctx.db.scalar(select(G).where(G.company_id == ctx.cid, G.kind == "open").order_by(G.position.desc()).limit(1))
+    for o in ctx.db.scalars(select(P).where(P.company_id == ctx.cid, P.customer_id == x.customer_id, P.close_reason == f"Order {x.no}")) if s else ():
+        to_stage(ctx, o, s, f"Order {x.no} was cancelled")
+        lead_follows(ctx, o, s, f"Order {x.no} was cancelled")
 
 
 def raise_shortage(ctx, x):
@@ -1017,7 +1124,7 @@ def raise_shortage(ctx, x):
     ctx.db.add(pr)
     ctx.db.flush()
     submit(ctx, pr, pr.amount, f"Shortage for {x.no}")
-    notify(ctx, f"Stock shortage on {x.no}", f"Requisition {pr.no} was raised for {len(items)} product(s).", f"/app/doc/requisition/{pr.id}", "warn", perm="rfq.edit")
+    notify(ctx, f"New shortage requisition {pr.no}", f"{x.no} is short of stock. It was raised for {len(items)} product(s).", f"/app/doc/requisition/{pr.id}", "warn", perm="rfq.edit")
     notify(ctx, f"{x.no} is short of stock", f"Purchase has been asked to buy it ({pr.no}).", f"/app/doc/order/{x.id}", "warn", users=[x.owner_id])
     return pr
 
@@ -1091,6 +1198,7 @@ def cancel_order(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx
     withdraw_approvals(ctx, x, "Order cancelled")
     x.cancel_reason = reason
     set_status(ctx, x, "cancelled", reason)
+    unwin(ctx, x)
     stock.allocate_backorders(ctx, x.warehouse_id, {i.product_id for i in x.items})
     for pr in ctx.db.scalars(select(m.PurchaseRequisition).where(m.PurchaseRequisition.sales_order_id == id, m.PurchaseRequisition.status.not_in(("rejected", "cancelled", "ordered")))):
         notify(ctx, f"Review {pr.no}: {x.no} was cancelled", reason, f"/app/doc/requisition/{pr.id}", "warn", perm="rfq.edit")

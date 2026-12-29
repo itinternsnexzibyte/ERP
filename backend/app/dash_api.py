@@ -1,5 +1,5 @@
 """Dashboards. Every number is a query over posted records, and every card links to the records behind it."""
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from fastapi import APIRouter
 from sqlalchemy import and_, case, func, or_, select
@@ -7,8 +7,6 @@ from sqlalchemy import and_, case, func, or_, select
 from . import models as m, stock
 from .core import Ctx, ZERO, may_decide, need, now
 from .ledger import OWED
-from .purchase_api import performance
-from .sales_api import targets
 
 api = APIRouter(prefix="/dashboards", tags=["Dashboards"])
 L, K, Q, O, I, A, V = m.Lead, m.Customer, m.Quotation, m.SalesOrder, m.SalesInvoice, m.Activity, m.FieldVisit
@@ -108,48 +106,6 @@ def sales_kpis(ctx, a, b, pa, pb, own):
             kpi("due", "Follow-ups due", due, "/app/sales/followups?today=1", "bell-ring", tone="bad" if late else None, hint=f"{late} overdue" if late else None), kpi("owed", "To collect", owed, "/app/sales/collections", "wallet", "money", tone="bad" if over else None, hint=f"₹{inr(over)} overdue" if over else None)]
 
 
-def funnel(ctx, own):
-    order = ["new", "contacted", "qualified", "proposal", "negotiation", "won"]
-    got = dict(ctx.db.execute(select(L.status, func.count()).where(L.company_id == ctx.cid, *own(L.owner_id, L.created_by)).group_by(L.status)).all())
-    got["new"] = got.get("new", 0) + got.get("assigned", 0)
-    # each step counts every lead that reached it or went further
-    return [dict(label=s, value=sum(got.get(x, 0) for x in order[i:]), link=f"/app/sales/leads?status={s if s != 'new' else 'new,assigned'}") for i, s in enumerate(order)]
-
-
-@api.get("/sales")
-def sales(period: str = "month", ctx: Ctx = need("sales.dashboard")):
-    db, C, (a, b, pa, pb) = ctx.db, ctx.cid, span(period)
-    own = ctx.mine
-    II, U, H = m.SalesInvoiceItem, m.User, m.StatusHistory
-    sold = [I.company_id == C, I.invoice_on.between(a, b), *own(I.owner_id)]
-    src = rows(db, select(func.coalesce(m.LeadSource.name, "Not set").label("label"), func.count().label("value")).select_from(L).outerjoin(m.LeadSource, m.LeadSource.id == L.source_id).where(L.company_id == C, *own(L.owner_id, L.created_by)).group_by("label").order_by(func.count().desc()).limit(8))
-    people = rows(db, select(U.id, U.name.label("label"), func.sum(I.subtotal).label("value"), func.count(I.id).label("count")).join(U, U.id == I.owner_id).where(*sold).group_by(U.id, U.name).order_by(func.sum(I.subtotal).desc()).limit(8))
-    prods = rows(db, select(P.name.label("label"), func.sum(II.amount).label("value")).join(I, I.id == II.invoice_id).join(P, P.id == II.product_id).where(*sold).group_by(P.name).order_by(func.sum(II.amount).desc()).limit(7))
-    custs = rows(db, select(K.id, K.name.label("label"), func.sum(I.subtotal).label("value")).join(K, K.id == I.customer_id).where(*sold).group_by(K.id, K.name).order_by(func.sum(I.subtotal).desc()).limit(7))
-    wait = rows(db, select(Q.id, Q.no, K.name.label("customer"), Q.total, Q.valid_until, Q.status).join(K, K.id == Q.customer_id).where(Q.company_id == C, Q.status.in_(("pending_approval", "approved", "sent")), *own(Q.owner_id)).order_by(Q.valid_until).limit(6))
-    last = rows(db, select(O.id, O.no, K.name.label("customer"), O.total, O.status, O.order_on).join(K, K.id == O.customer_id).where(O.company_id == C, *own(O.owner_id)).order_by(O.id.desc()).limit(6))
-    feed = rows(db, select(H.at, H.doc_type, H.doc_id, H.to_status, H.note, U.name.label("by")).join(U, U.id == H.user_id).where(H.company_id == C, H.doc_type.in_(("lead", "quotation", "order", "visit", "opportunity")), *(own(H.user_id))).order_by(H.id.desc()).limit(14))
-    late = rows(db, select(A.id, A.subject, A.kind, A.due_at, U.name.label("owner")).join(U, U.id == A.owner_id).where(A.company_id == C, A.status == "open", A.due_at < now(), *own(A.owner_id)).order_by(A.due_at).limit(6))
-    return {"from": a, "to": b, "kpis": sales_kpis(ctx, a, b, pa, pb, own), "trend": monthly(db, I.invoice_on, I.subtotal, [I.company_id == C, *own(I.owner_id)]), "funnel": funnel(ctx, own), "sources": src, "people": people, "products": prods, "customers": custs, "waiting": wait, "recent": last, "feed": feed, "late": late, "targets": targets("current", ctx)["items"][:6]}
-
-
-@api.get("/sales/me")
-def sales_me(period: str = "month", ctx: Ctx = need("lead.view")):
-    db, C, (a, b, pa, pb) = ctx.db, ctx.cid, span(period)
-
-    def own(*cols):
-        return [or_(*[c == ctx.uid for c in cols])]
-    today = date.today()
-    visits = rows(db, select(V.id, V.no, V.planned_at, V.status, V.purpose, V.in_at, func.coalesce(K.name, L.name).label("party"), func.coalesce(K.city, L.city).label("city"), K.lat, K.lng).outerjoin(K, K.id == V.customer_id).outerjoin(L, L.id == V.lead_id)
-                  .where(V.company_id == C, V.user_id == ctx.uid, or_(func.date(V.planned_at) == today, V.status == "in_progress")).order_by(V.route_order, V.planned_at))
-    todo = rows(db, select(A.id, A.kind, A.subject, A.due_at, A.priority, A.lead_id, A.customer_id, func.coalesce(K.name, L.name).label("party")).outerjoin(K, K.id == A.customer_id).outerjoin(L, L.id == A.lead_id).where(A.company_id == C, A.owner_id == ctx.uid, A.status == "open", A.due_at < datetime.combine(today + timedelta(days=1), datetime.min.time()).astimezone()).order_by(A.due_at).limit(12))
-    fresh = rows(db, select(L.id, L.no, L.name, L.company_name, L.priority, L.status, L.expected_value, L.created_at).where(L.company_id == C, L.owner_id == ctx.uid, L.status.in_(("new", "assigned", "contacted"))).order_by(case((L.priority == "high", 0), (L.priority == "medium", 1), else_=2), L.id.desc()).limit(6))
-    orders = rows(db, select(O.id, O.no, K.name.label("customer"), O.total, O.status).join(K, K.id == O.customer_id).where(O.company_id == C, O.owner_id == ctx.uid).order_by(O.id.desc()).limit(6))
-    mine = [t for t in targets("current", ctx)["items"] if t["user_id"] == ctx.uid]
-    return {"from": a, "to": b, "name": ctx.user.name, "kpis": sales_kpis(ctx, a, b, pa, pb, own), "trend": monthly(db, I.invoice_on, I.subtotal, [I.company_id == C, I.owner_id == ctx.uid], 6), "funnel": funnel(ctx, own), "visits": visits, "todo": todo, "leads": fresh, "orders": orders, "targets": mine,
-            "consent": ctx.profile.location_consent_at is not None, "can": {"visit": ctx.can("visit.edit")}}
-
-
 # ---------------------------------------------------------------- inventory
 FREE = B.on_hand - B.reserved - B.blocked
 
@@ -165,65 +121,14 @@ def stock_kpis(ctx):
     ship = db.scalar(select(func.count()).select_from(X).where(X.company_id == C, X.status == "packed", *ctx.in_wh(X.warehouse_id)))
     move = db.scalar(select(func.count()).select_from(Y).where(Y.company_id == C, Y.status.in_(("approved", "in_transit", "partially_received")), *ctx.in_wh(Y.from_warehouse_id, Y.to_warehouse_id)))
     s = "/app/inventory/stock"
+    asked = db.scalar(select(func.count()).select_from(m.Record).where(m.Record.company_id == C, m.Record.kind == "stock_ticket", m.Record.status == "open"))
     return [*([kpi("value", "Stock value", val, s + "?sort=-value", "indian-rupee", "money", hint="Weighted average cost")] if ctx.can("stock.cost") else []), kpi("free", "Available units", free, s, "package-check", "qty"), kpi("hand", "Units on hand", hand, s, "boxes", "qty"), kpi("reserved", "Reserved for orders", res, "/app/inventory/reservations?status=active", "lock", "qty"),
             kpi("transit", "In transit", tran, s + "?transit=1", "truck", "qty"), kpi("low", "Low stock", low, s + "?state=low", "trending-down", tone="warn" if low else None), kpi("out", "Out of stock", out, s + "?state=out", "package-x", tone="bad" if out else None), kpi("damaged", "Damaged units", bad, s + "?damaged=1", "triangle-alert", "qty"),
-            kpi("grn", "Receipts to finish", grn, "/app/inventory/receipts?status=draft,inspected,approved", "clipboard-list"), kpi("dispatch", "Ready to dispatch", ship, "/app/inventory/packing?status=packed", "send"), kpi("transfers", "Open transfers", move, "/app/inventory/transfers?open=1", "arrow-left-right"), kpi("skus", "Active products", skus, "/app/inventory/products?active=1", "tags")]
-
-
-@api.get("/inventory")
-def inventory(ctx: Ctx = need("inventory.dashboard")):
-    db, C, today = ctx.db, ctx.cid, date.today()
-    wh, cost = ctx.in_wh(B.warehouse_id), ctx.can("stock.cost")
-    by_wh = rows(db, select(W.id, W.name.label("label"), total(FREE).label("free"), total(B.reserved).label("reserved"), total(B.blocked).label("blocked"), total(B.damaged).label("damaged"), *([total(B.value).label("value")] if cost else [])).join(W, W.id == B.warehouse_id).where(B.company_id == C, *wh).group_by(W.id, W.name).order_by(W.name))
-    CAT = m.ProductCategory
-    by_cat = rows(db, select(func.coalesce(CAT.name, "Other").label("label"), total(B.value if cost else B.on_hand).label("value")).select_from(B).join(P, P.id == B.product_id).outerjoin(CAT, CAT.id == P.category_id).where(B.company_id == C, *wh).group_by("label").order_by(total(B.value if cost else B.on_hand).desc()).limit(6))
-    d = func.date(T.at)
-    flow = db.execute(select(d, total(T.qty, T.qty > 0), total(-T.qty, T.qty < 0)).where(T.company_id == C, T.bucket == "good", T.kind.not_in(("putaway", "opening")), d > today - timedelta(days=30), *ctx.in_wh(T.warehouse_id)).group_by(d)).all()
-    got = {x: (i, o) for x, i, o in flow}
-    days = [today - timedelta(days=29 - i) for i in range(30)]
-    last_out = select(func.max(T.at)).where(T.product_id == B.product_id, T.warehouse_id == B.warehouse_id, T.kind == "dispatch").correlate(B).scalar_subquery()
-    slow_cut = now() - timedelta(days=int(ctx.setting("slow_days")))
-    first_in = select(func.min(T.at)).where(T.product_id == B.product_id, T.warehouse_id == B.warehouse_id, T.bucket == "good").correlate(B).scalar_subquery()
-    slow = rows(db, select(P.id, P.sku, P.name, W.name.label("warehouse"), B.on_hand, last_out.label("last"), *([B.value] if cost else [])).join(P, P.id == B.product_id).join(W, W.id == B.warehouse_id).where(B.company_id == C, B.on_hand > 0, func.coalesce(last_out, first_in) < slow_cut, *wh).order_by(B.value.desc()).limit(6))
-    top = rows(db, select(P.id, P.name.label("label"), func.sum(-T.qty).label("value")).join(P, P.id == T.product_id).where(T.company_id == C, T.kind == "dispatch", T.at > now() - timedelta(days=30), *ctx.in_wh(T.warehouse_id)).group_by(P.id, P.name).order_by(func.sum(-T.qty).desc()).limit(6))
-    Y, X = m.StockBatch, m.StockLot
-    soon = rows(db, select(Y.batch_no, P.name, W.name.label("warehouse"), Y.expires_on, X.qty).join(Y, Y.id == X.batch_id).join(P, P.id == X.product_id).join(W, W.id == X.warehouse_id).where(X.company_id == C, X.qty > 0, Y.expires_on <= today + timedelta(days=int(ctx.setting("expiry_alert_days"))), *ctx.in_wh(X.warehouse_id)).order_by(Y.expires_on).limit(6))
-    due = func.coalesce(PO.promised_on, PO.expected_on)
-    coming = rows(db, select(PO.id, PO.no, S.name.label("supplier"), due.label("due"), PO.status).join(S, S.id == PO.supplier_id).where(PO.company_id == C, PO.status.in_(("sent", "clarification", "confirmed", "partially_received")), *ctx.in_wh(PO.warehouse_id)).order_by(due).limit(6))
-    buy = [x for x in stock.suggestions(ctx) if x["suggested"] > 0]
-    return {"kpis": stock_kpis(ctx), "warehouses": by_wh, "categories": by_cat, "category_kind": "money" if cost else "qty", "flow": [dict(label=x.isoformat(), inward=got.get(x, (0, 0))[0], outward=got.get(x, (0, 0))[1]) for x in days], "slow": slow, "fast": top, "expiring": soon, "coming": coming,
-            "reorder": [{k: x[k] for k in ("product_id", "sku", "name", "warehouse", "free", "incoming", "reorder_level", "max_stock", "suggested")} for x in buy[:6]], "reorder_count": len(buy)}
-
-
-@api.get("/warehouse")
-def warehouse(ctx: Ctx = need("pick.do", "grn.edit")):
-    """Work queue for warehouse staff, in the order the work happens."""
-    db, C = ctx.db, ctx.cid
-    K1, PK, TR, SC, WT, R = m.PickingTask, m.PackingRecord, m.StockTransfer, m.StockAudit, m.WarehouseTask, m.StockReservation
-    due = func.coalesce(PO.promised_on, PO.expected_on)
-    arrive = rows(db, select(PO.id, PO.no, S.name.label("party"), due.label("due"), PO.status).join(S, S.id == PO.supplier_id).where(PO.company_id == C, PO.status.in_(("sent", "confirmed", "partially_received")), *ctx.in_wh(PO.warehouse_id)).order_by(due).limit(20)) if ctx.can("grn.edit") else []
-    grns = rows(db, select(G.id, G.no, S.name.label("party"), G.received_on.label("due"), G.status).join(S, S.id == G.supplier_id).where(G.company_id == C, G.status.in_(("draft", "inspected", "approved")), *ctx.in_wh(G.warehouse_id)).order_by(G.id)) if ctx.can("grn.edit") else []
-    X = m.StockLot
-    place = rows(db, select(P.id, P.sku.label("no"), P.name.label("party"), X.qty, X.warehouse_id).join(P, P.id == X.product_id).where(X.company_id == C, X.location_id.is_(None), X.qty > 0, X.warehouse_id.in_(select(m.WarehouseLocation.warehouse_id)), *ctx.in_wh(X.warehouse_id)).order_by(X.id.desc()).limit(20)) if ctx.can("grn.edit") else []
-    ready = rows(db, select(O.id, O.no, K.name.label("party"), O.deliver_by.label("due"), O.status).join(K, K.id == O.customer_id).where(O.company_id == C, O.status.in_(stock.OPEN_ORDER), O.id.in_(select(R.order_id).where(R.status == "active", R.qty > R.picked)), *ctx.in_wh(O.warehouse_id)).order_by(O.deliver_by.nulls_last(), O.id).limit(20))
-    only = [] if ctx.can("task.manage") else [or_(K1.assigned_to.is_(None), K1.assigned_to == ctx.uid)]
-    picks = rows(db, select(K1.id, K1.no, K.name.label("party"), O.deliver_by.label("due"), K1.status, m.User.name.label("who")).join(O, O.id == K1.order_id).join(K, K.id == O.customer_id).outerjoin(m.User, m.User.id == K1.assigned_to).where(K1.company_id == C, K1.status.in_(("open", "picked")), *ctx.in_wh(K1.warehouse_id), *only).order_by(K1.id))
-    packs = rows(db, select(PK.id, PK.no, K.name.label("party"), O.deliver_by.label("due"), PK.status, I.no.label("invoice")).join(O, O.id == PK.order_id).join(K, K.id == O.customer_id).outerjoin(I, I.pack_id == PK.id).where(PK.company_id == C, PK.status == "packed", *ctx.in_wh(PK.warehouse_id)).order_by(PK.id))
-    W2 = W.__table__.alias("w2")
-    moves = rows(db, select(TR.id, TR.no, (W.name + " to " + W2.c.name).label("party"), TR.status).join(W, W.id == TR.from_warehouse_id).join(W2, W2.c.id == TR.to_warehouse_id).where(TR.company_id == C, TR.status.in_(("approved", "in_transit", "partially_received")), *ctx.in_wh(TR.from_warehouse_id, TR.to_warehouse_id)).order_by(TR.id)) if ctx.can("transfer.edit") else []
-    counts = rows(db, select(SC.id, SC.no, W.name.label("party"), SC.status).join(W, W.id == SC.warehouse_id).where(SC.company_id == C, SC.status == "counting", *ctx.in_wh(SC.warehouse_id), *([] if ctx.can("task.manage") else [SC.assigned_to == ctx.uid]))) if ctx.can("count.edit") else []
-    tasks = rows(db, select(WT.id, WT.title, WT.kind, WT.due_at, WT.priority, m.User.name.label("who")).outerjoin(m.User, m.User.id == WT.assigned_to).where(WT.company_id == C, WT.status == "open", *ctx.in_wh(WT.warehouse_id), *([] if ctx.can("task.manage") else [WT.assigned_to == ctx.uid])).order_by(WT.due_at.nulls_last()).limit(20))
-    H = m.StatusHistory
-    kinds = ("grn", "pick", "pack", "dispatch", "transfer", "count")
-    done = rows(db, select(H.at, H.doc_type, H.doc_id, H.to_status, H.note, m.User.name.label("by")).join(m.User, m.User.id == H.user_id).where(H.company_id == C, H.doc_type.in_(kinds), func.date(H.at) == date.today(), *([] if ctx.can("task.manage") else [H.user_id == ctx.uid])).order_by(H.id.desc()).limit(15))
-    crew = rows(db, select(m.User.name.label("label"), func.count().label("value")).select_from(H).join(m.User, m.User.id == H.user_id).where(H.company_id == C, H.doc_type.in_(kinds), H.at > now() - timedelta(days=7)).group_by(m.User.name).order_by(func.count().desc()).limit(8)) if ctx.can("task.manage") else []
-    mine = rows(db, select(W.id, W.name).where(W.company_id == C, W.active, *ctx.in_wh(W.id)).order_by(W.name))
-    return {"warehouses": mine, "lanes": [dict(key="arrive", label="Arriving", type="po", items=arrive), dict(key="grn", label="Receive", type="grn", items=grns), dict(key="place", label="Put away", type="product", items=place), dict(key="ready", label="To pick", type="order", items=ready), dict(key="pick", label="Picking", type="pick", items=picks), dict(key="pack", label="Dispatch", type="pack", items=packs)],
-            "transfers": moves, "counts": counts, "tasks": tasks, "done": done, "crew": crew, "can": {"manage": ctx.can("task.manage"), "receive": ctx.can("grn.edit")}}
+            kpi("grn", "Receipts to finish", grn, "/app/inventory/receipts?status=draft,inspected,approved", "clipboard-list"), kpi("dispatch", "Ready to dispatch", ship, "/app/inventory/packing?status=packed", "send"), kpi("transfers", "Open transfers", move, "/app/inventory/transfers?open=1", "arrow-left-right"), kpi("asked", "No-stock tickets", asked, "/app/m/stock_ticket?status=open", "life-buoy", tone="bad" if asked else None), kpi("skus", "Active products", skus, "/app/inventory/products?active=1", "tags")]
 
 
 # ---------------------------------------------------------------- purchase
-def purchase_data(ctx, period, only_me):
+def purchase_data(ctx, period, only_me=False):
     db, C, (a, b, pa, pb) = ctx.db, ctx.cid, span(period)
     own = [PO.buyer_id == ctx.uid] if only_me else []
     due, today, r = func.coalesce(PO.promised_on, PO.expected_on), date.today(), rng(a, b)
@@ -253,25 +158,6 @@ def purchase_data(ctx, period, only_me):
     lates = rows(db, select(PO.id, PO.no, S.name.label("supplier"), due.label("due"), PO.status).join(S, S.id == PO.supplier_id).where(PO.company_id == C, live, due < today, *own).order_by(due).limit(6))
     prs = rows(db, select(PR.id, PR.no, PR.source, PR.justification, PR.amount, PR.priority, PR.status).where(PR.company_id == C, PR.status.in_(("pending_approval", "approved")), *mine_pr).order_by(case((PR.priority == "high", 0), else_=1), PR.id).limit(6))
     return {"from": a, "to": b, "kpis": ks, "trend": trend, "status": status, "orders": orders, "late": lates, "requisitions": prs, "rfqs": rfqs}
-
-
-@api.get("/purchase")
-def purchase(period: str = "month", ctx: Ctx = need("purchase.dashboard")):
-    db, C, (a, b, _, _) = ctx.db, ctx.cid, span(period)
-    d = purchase_data(ctx, period, False)
-    good = [PO.company_id == C, PO.status.not_in(("draft", "pending_approval", "cancelled")), PO.order_on.between(a, b)]
-    sup = rows(db, select(S.id, S.name.label("label"), func.sum(PO.total).label("value"), func.count().label("count")).join(S, S.id == PO.supplier_id).where(*good).group_by(S.id, S.name).order_by(func.sum(PO.total).desc()).limit(7))
-    prods = rows(db, select(P.id, P.name.label("label"), func.sum(POI.amount).label("value"), func.sum(POI.qty).label("count")).join(PO, PO.id == POI.po_id).join(P, P.id == POI.product_id).where(*good).group_by(P.id, P.name).order_by(func.sum(POI.amount).desc()).limit(7))
-    perf = performance(ctx)
-    who = dict(db.execute(select(S.id, S.name).where(S.id.in_(list(perf) or [0]))).all())
-    team = rows(db, select(m.User.name.label("label"), func.count().label("count"), func.sum(PO.total).label("value")).join(m.User, m.User.id == PO.buyer_id).where(*good).group_by(m.User.name).order_by(func.sum(PO.total).desc()).limit(6))
-    todo = rows(db, select(m.ApprovalRequest.id, m.ApprovalRequest.doc_type, m.ApprovalRequest.doc_id, m.ApprovalRequest.doc_no, m.ApprovalRequest.title, m.ApprovalRequest.amount).where(may_decide(ctx), m.ApprovalRequest.status == "pending").order_by(m.ApprovalRequest.id).limit(6))
-    return {**d, "suppliers": sup, "products": prods, "performance": sorted([dict(id=i, label=who[i], **p) for i, p in perf.items() if i in who], key=lambda x: -x["score"])[:8], "team": team, "approvals": todo}
-
-
-@api.get("/purchase/me")
-def purchase_me(period: str = "month", ctx: Ctx = need("po.edit")):
-    return {**purchase_data(ctx, period, True), "name": ctx.user.name}
 
 
 # ---------------------------------------------------------------- accounts and owner
@@ -316,7 +202,7 @@ def owner(period: str = "month", ctx: Ctx = need("owner.dashboard")):
     db, C, (a, b, pa, pb) = ctx.db, ctx.cid, span(period)
     r = rng(a, b)
     s = {k["key"]: k for k in sales_kpis(ctx, a, b, pa, pb, ctx.mine)}
-    inv, pur, acc = {k["key"]: k for k in stock_kpis(ctx)}, purchase_data(ctx, period, False), accounts(ctx)
+    inv, pur, acc = {k["key"]: k for k in stock_kpis(ctx)}, purchase_data(ctx, period), accounts(ctx)
     pk, ak = {k["key"]: k for k in pur["kpis"]}, {k["key"]: k for k in acc["kpis"]}
     DI, DR = m.DispatchItem, m.DispatchRecord
     cost = db.scalar(select(total(DI.cost)).join(DR, DR.id == DI.dispatch_id).where(DR.company_id == C, func.date(DR.dispatched_at).between(a, b)))

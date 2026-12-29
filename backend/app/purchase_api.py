@@ -175,8 +175,8 @@ class ReqIn(BaseModel):
 @api.get("/requisitions")
 def requisitions(q: ListQ = Depends(), ctx: Ctx = need("pr.view")):
     X = m.SalesOrder
-    return listing(ctx, q, "Purchase requisitions", [C("id", "", PR.id, show=False), C("no", "Requisition", PR.no, "doc:requisition"), C("source", "From", PR.source, "status"), C("order", "For order", X.no), C("warehouse", "Warehouse", W.name), C("by", "Asked by", Buyer.name, "person"), C("required_on", "Needed by", PR.required_on, "date"),
-                   C("priority", "Priority", PR.priority, "status"), C("amount", "Estimate", PR.amount, "money", total=True), C("status", "Status", PR.status, "status")], J(PR, (W, W.id == PR.warehouse_id), (X, X.id == PR.sales_order_id), (Buyer, Buyer.id == PR.requested_by)),
+    return listing(ctx, q, "Purchase requisitions", [C("id", "", PR.id, show=False), C("no", "Requisition", PR.no, "doc:requisition"), C("source", "From", PR.source, "status"), C("order", "For order", X.no), C("customer", "Customer", m.Customer.name), C("warehouse", "Warehouse", W.name), C("by", "Asked by", Buyer.name, "person"), C("required_on", "Needed by", PR.required_on, "date"),
+                   C("priority", "Priority", PR.priority, "status"), C("amount", "Estimate", PR.amount, "money", total=True), C("status", "Status", PR.status, "status")], J(PR, (W, W.id == PR.warehouse_id), (X, X.id == PR.sales_order_id), (m.Customer, m.Customer.id == X.customer_id), (Buyer, Buyer.id == PR.requested_by)),
                    [PR.company_id == ctx.cid], [PR.no, PR.justification, X.no], {"status": PR.status, "source": PR.source, "department_id": PR.department_id, "assigned_to": PR.assigned_to, "mine": lambda v: or_(PR.requested_by == ctx.uid, PR.assigned_to == ctx.uid), "open": lambda v: PR.status.in_(("pending_approval", "approved", "in_rfq"))}, PR.created_at)
 
 
@@ -666,6 +666,9 @@ def submit_po(id: int, ctx: Ctx = need("po.edit")):
     o = own_po(ctx, id)
     expect(o, "draft")
     good_supplier(ctx, o.supplier_id)
+    from .purchase_desk import rate_jumps
+    if jumps := rate_jumps(ctx, o):
+        notify(ctx, f"Rate deviation on {o.no}", "; ".join(jumps), f"/app/doc/po/{o.id}", "warn", users=[o.buyer_id], perm="purchase.dashboard")
     auto = submit(ctx, o, o.total, f"Purchase order to {ctx.db.get(S, o.supplier_id).name}")
     return {"message": "Approved and sent to the supplier." if auto else "Sent for approval."}
 
@@ -754,9 +757,11 @@ def price_guide(product_id: int, supplier_id: int | None = None, warehouse_id: i
     db = ctx.db
     p = ctx.get(P, product_id)
     X = m.SupplierProduct
+    from .purchase_desk import bought, guidance
+    from .sales_api import price_for
     past = db.execute(select(O.order_on, O.no, S.name.label("supplier"), I.qty, (I.amount / I.qty).label("rate")).join(O, O.id == I.po_id).join(S, S.id == O.supplier_id).where(O.company_id == ctx.cid, I.product_id == product_id, O.status.not_in(("draft", "pending_approval", "cancelled"))).order_by(O.id.desc()).limit(8)).all()
     return {"product_id": p.id, "sku": p.sku, "name": p.name, "tax_rate": p.tax_rate, "standard_cost": p.standard_cost, "free": stock.available(db, ctx.cid, [p.id], warehouse_id)[p.id], "incoming": stock.incoming(db, ctx.cid, [p.id], warehouse_id)[p.id], "unmet": stock.backlog(db, ctx.cid, [p.id], warehouse_id)[p.id],
-            "agreed": db.scalar(select(X.rate).where(X.supplier_id == supplier_id, X.product_id == p.id)) if supplier_id else None, "history": [dict(x._mapping) for x in past]}
+            "agreed": db.scalar(select(X.rate).where(X.supplier_id == supplier_id, X.product_id == p.id)) if supplier_id else None, "history": [dict(x._mapping) for x in past], "guide": guidance(bought(ctx, [p.id])[p.id]), "sells": price_for(ctx, p, None, 1) or None}
 
 
 @api.get("/deliveries")
@@ -836,6 +841,8 @@ def submit_invoice(ctx, supplier_id, d):
     ok = match(ctx, v)
     s = ctx.db.get(S, supplier_id)
     notify(ctx, f"Invoice {v.invoice_no} from {s.name}", "It matches the order and the goods received." if ok else "It does not match. Please review.", f"/app/doc/supplier_invoice/{v.id}", "good" if ok else "warn", users=[po.buyer_id], perm="payment.post")
+    if not ok:
+        notify(ctx, f"Mismatch on invoice {v.invoice_no}", f"{s.name}, order {po.no}. Compare the order, the receipt and the invoice.", f"/app/doc/supplier_invoice/{v.id}", "warn", perm="purchase.dashboard")
     return v
 
 

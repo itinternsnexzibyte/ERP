@@ -383,7 +383,9 @@ def test_visits_check_in_and_out(w):
     s.post("/me/location-consent", agree=True)
     r = s.post(f"/visits/{v}/checkin", lat=17.385, lng=78.4867)
     assert r["on_site"]
-    s.post(f"/visits/{v}/checkout", lat=17.385, lng=78.4867, outcome="follow_up", notes="Wants a price", next_followup_on=SOON)
+    s.post(f"/visits/{v}/checkout", want=400, outcome="follow_up", notes="Wants a price", next_followup_on=SOON)  # what the customer said is missing
+    s.post(f"/visits/{v}/checkout", want=400, outcome="follow_up", notes="Wants a price", feedback="Send it today")  # no follow-up date
+    s.post(f"/visits/{v}/checkout", lat=17.385, lng=78.4867, outcome="follow_up", notes="Wants a price", feedback="Send it today", next_followup_on=SOON)
     assert s.doc("visit", v)["status"] == "completed"
     assert any(a["customer_id"] == c for a in s.get("/activities", status="open", size=200)["items"])
 

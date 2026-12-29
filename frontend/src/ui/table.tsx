@@ -21,6 +21,9 @@ export function Cell({ v, kind }: { v: any; kind: string }) {
 }
 const blank = (v: any) => v === null || v === undefined || v === ''
 
+/** True for a click on the row itself. A window opened from the row sits outside it on the page, yet React passes its clicks on to the row. */
+const onRowItself = (e: { target: EventTarget; currentTarget: HTMLElement }) => e.currentTarget.contains(e.target as Node) && !(e.target as HTMLElement).closest('button,a,input,select,textarea,label')
+
 /** Plain table for lines and panels that are already loaded. */
 export function Rows({ columns, rows, onRow, empty = 'Nothing here yet.', action, max }: { columns: Col[]; rows: Row[]; onRow?: (r: Row) => void; empty?: string; action?: (r: Row) => ReactNode; max?: number }) {
   if (!rows.length) return <p className="soft px-[18px] py-5">{empty}</p>
@@ -28,7 +31,7 @@ export function Rows({ columns, rows, onRow, empty = 'Nothing here yet.', action
     <div className="overflow-auto" style={{ maxHeight: max }}>
       <table className="grid-table stack">
         <thead><tr>{columns.map((c) => <th key={c.key} className={cx(right(c.kind) && 'r')}>{c.label}</th>)}{action && <th />}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={r.id ?? i} className={cx(onRow && 'click')} onClick={onRow && (() => onRow(r))}>{columns.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && c.key !== 'sku' && String(r[c.key] ?? '').length > 14 && 'min-w-[130px] !whitespace-normal')}><Cell v={r[c.key]} kind={c.kind} /></td>)}{action && <td className="r">{action(r)}</td>}</tr>)}</tbody>
+        <tbody>{rows.map((r, i) => <tr key={r.id ?? i} className={cx(onRow && 'click')} onClick={onRow && ((e) => { if (onRowItself(e)) onRow(r) })}>{columns.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && c.key !== 'sku' && String(r[c.key] ?? '').length > 14 && 'min-w-[130px] !whitespace-normal')}><Cell v={r[c.key]} kind={c.kind} /></td>)}{action && <td className="r">{action(r)}</td>}</tr>)}</tbody>
       </table>
     </div>
   )
@@ -85,7 +88,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
             <tbody>{items.map((r) => {
               const to = open?.(r)
               return (
-                <tr key={r.id} className={to ? "click" : undefined} onClick={to ? (e) => { if (!(e.target as HTMLElement).closest('button,a,input,label')) (e.ctrlKey || e.metaKey) ? window.open(to) : nav(to) } : undefined} tabIndex={to ? 0 : undefined} onKeyDown={to ? (e) => e.key === 'Enter' && e.target === e.currentTarget && nav(to) : undefined}>
+                <tr key={r.id} className={to ? "click" : undefined} onClick={to ? (e) => { if (onRowItself(e)) (e.ctrlKey || e.metaKey) ? window.open(to) : nav(to) } : undefined} tabIndex={to ? 0 : undefined} onKeyDown={to ? (e) => e.key === 'Enter' && e.target === e.currentTarget && nav(to) : undefined}>
                   {selectable && <td data-l="Select"><input type="checkbox" className="size-4 accent-(--line)" aria-label="Select this row" checked={picked.has(r.id)} onChange={() => { const n = new Map(picked); n.has(r.id) ? n.delete(r.id) : n.set(r.id, r); setPicked(n) }} /></td>}
                   {cols.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && 'max-w-[300px] sm:truncate')} title={c.kind === 'text' && String(r[c.key] ?? '').length > 38 ? r[c.key] : undefined}><Cell v={r[c.key]} kind={c.kind} /></td>)}
                   {rowActions && <td className="r sticky right-0 whitespace-nowrap" style={{ background: 'var(--card)' }}>{rowActions(r)}</td>}

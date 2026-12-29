@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 export interface Job { id?: number; who: string; key: string; what: 'checkin' | 'checkout' | 'followup' | 'lead'; target: number | null; data: any; at: string; label: string; error?: string }
 
 const KEEP = 7 * 864e5
-const READ = /^\/(auth\/me|lookups|registers|visits|activities|leads|customers|products|dashboards\/sales\/me|notifications|docs\/visit|approvals)(?=$|[/?])/
+const READ = /^\/(auth\/me|lookups|registers|visits|activities|leads|customers|products|dashboards\/sales\/me|sales\/(?:parties|stock)|hr\/today|notifications|docs\/visit|approvals)(?=$|[/?])/
 const JOBS: [RegExp, Job['what']][] = [[/^\/visits\/(\d+)\/checkin$/, 'checkin'], [/^\/visits\/(\d+)\/checkout$/, 'checkout'], [/^\/activities\/(\d+)\/complete$/, 'followup'], [/^\/leads$/, 'lead']]
 const NAME = { checkin: 'Check in', checkout: 'Check out', followup: 'Follow-up done', lead: 'New lead' }
 

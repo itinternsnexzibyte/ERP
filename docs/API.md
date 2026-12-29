@@ -112,6 +112,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/customers/{id}/ledger` | M11: bills, payments and credits in date order with the running balance. Also as a PDF. |
 | GET | `/api/customers` | Customers |
 | POST | `/api/customers` | Create Customer |
 | PUT | `/api/customers/{id}/place` | Where the customer is on the map. |
@@ -122,12 +123,10 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/dashboards/sales` | Sales |
-| GET | `/api/dashboards/sales/me` | Sales Me |
-| GET | `/api/dashboards/inventory` | Inventory |
-| GET | `/api/dashboards/warehouse` | Work queue for warehouse staff, in the order the work happens. |
 | GET | `/api/dashboards/purchase` | Purchase |
-| GET | `/api/dashboards/purchase/me` | Purchase Me |
+| GET | `/api/dashboards/inventory` | Inventory |
+| GET | `/api/dashboards/sales` | Sales |
+| GET | `/api/dashboards/sales/me` | Mine |
 | GET | `/api/dashboards/accounts` | Accounts |
 | GET | `/api/dashboards/owner` | The whole business on one page: demand, stock, purchasing and money. |
 
@@ -135,19 +134,20 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/dealer/dashboard` | Dashboard |
+| GET | `/api/dealer/dashboard` | D5 of the specification: nine blocks, each only about the signed-in dealer. |
+| GET | `/api/dealer/ledger` | Ledger |
+| GET | `/api/dealer/purchases` | Purchases |
+| GET | `/api/dealer/purchases/{id}` | Product Invoices |
+| GET | `/api/dealer/documents` | Documents |
+| GET | `/api/dealer/price-list` | Price List |
 | GET | `/api/dealer/schemes` | Schemes |
 | GET | `/api/dealer/products` | The catalogue at this dealer's own price. Stock is shown as available or not, never as a count. |
 | POST | `/api/dealer/orders` | Place |
 | GET | `/api/dealer/orders` | Orders |
-| GET | `/api/dealer/invoices` | Invoices |
-| GET | `/api/dealer/statement` | Bills, payments and credits in date order with the running balance. |
 | GET | `/api/dealer/payments` | Payments |
 | POST | `/api/dealer/payments` | Pay |
-| GET | `/api/dealer/tickets` | Tickets |
-| POST | `/api/dealer/tickets` | Ask |
 | GET | `/api/dealer/doc/{kind}/{id}` | Doc |
-| GET | `/api/dealer/pdf/invoice/{id}` | Invoice Pdf |
+| GET | `/api/dealer/pdf/{kind}/{id}` | Paper |
 
 ## delegations
 
@@ -353,6 +353,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/api/packs/{id}/hold` | Hold |
+| POST | `/api/packs/{id}/release` | Release |
 | GET | `/api/packs` | Packs |
 | POST | `/api/packs/{id}/invoice` | Invoice Pack |
 | POST | `/api/packs/{id}/dispatch` | Goods leave. This is where physical stock goes down, exactly once. |
@@ -433,6 +435,13 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/products/{id}/photo` | Photo |
 | POST | `/api/products/{id}/photo` | Save Photo |
 
+## purchase
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/purchase/prices` | Prices |
+| GET | `/api/purchase/prices/{id}` | Rate History |
+
 ## purchase-orders
 
 | Method | Path | Purpose |
@@ -459,7 +468,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/quotations` | Quotations |
-| POST | `/api/quotations` | Create Quote |
+| POST | `/api/quotations` | The customer's only open deal, and the lead behind it, move to Proposal with the first quotation. |
 | PUT | `/api/quotations/{id}` | Edit Quote |
 | POST | `/api/quotations/{id}/submit` | Submit Quote |
 | POST | `/api/quotations/{id}/send` | Send Quote |
@@ -530,6 +539,21 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/rfqs/{id}/select` | Select Quote |
 | POST | `/api/rfqs/{id}/order` | Po From Rfq |
 
+## sales
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/sales/backorders` | Backorders |
+| GET | `/api/sales/team` | Team Page |
+| GET | `/api/sales/dealer-orders` | Dealer Desk |
+| GET | `/api/sales/prices` | Prices |
+| GET | `/api/sales/prices/{id}` | Price History |
+| POST | `/api/sales/conflicts/{id}` | M29: the person whose offline work clashed says what was kept. |
+| GET | `/api/sales/parties` | M07: what each customer or dealer owes, by age. A salesperson sees their own customers only. |
+| GET | `/api/sales/stock` | M10 and M04: what can be promised now, and the price to quote. To read only. |
+| GET | `/api/sales/stock/{id}` | Sku |
+| GET | `/api/sales/share` | M06 and M17: papers of this salesperson that can be handed to the customer. |
+
 ## sales-returns
 
 | Method | Path | Purpose |
@@ -576,6 +600,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/suppliers/{id}/ledger` | M09: every bill, payment and debit of a supplier in date order, with the balance we owe after each. |
 | GET | `/api/suppliers` | Suppliers |
 | POST | `/api/suppliers` | Create Supplier |
 | PUT | `/api/suppliers/{id}` | Edit Supplier |
@@ -634,6 +659,16 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/visits/{id}/checkin` | Check In |
 | POST | `/api/visits/{id}/checkout` | Check Out |
 | POST | `/api/visits/{id}/cancel` | Cancel Visit |
+
+## warehouse
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/warehouse/gate` | Gate List |
+| GET | `/api/warehouse/pick` | Pick List |
+| GET | `/api/warehouse/receive` | Receive List |
+| GET | `/api/warehouse/health` | Health Report |
+| GET | `/api/warehouse/backorders` | Backorder List |
 
 ## warehouses
 

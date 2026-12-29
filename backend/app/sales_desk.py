@@ -1,0 +1,300 @@
+"""The two sales dashboards of the specification. D3 is the Sales Manager's, D4 belongs to the people in the field.
+Every block names the module it reads: M04 prices, M05 leads, M06 quotations and orders, M07 credit, M08 purchase, M10 stock,
+M11 ledger, M15 attendance, M16 targets, M17 field work, M18 dealers, M29 offline work."""
+from datetime import date, datetime, timedelta
+
+from fastapi import APIRouter, Body
+from sqlalchemy import and_, func, or_, select
+
+from . import models as m, stock
+from .core import Ctx, D, ZERO, expect, fail, need, now, set_status
+from .dash_api import n, one, rng, rows, span, total
+from .engine import R, find
+from .ledger import OWED
+from .sales_api import order_sql, price_for, targets
+
+api = APIRouter(tags=["Sales dashboards"])
+L, K, Q, O, OI, I, II, A, V = m.Lead, m.Customer, m.Quotation, m.SalesOrder, m.SalesOrderItem, m.SalesInvoice, m.SalesInvoiceItem, m.Activity, m.FieldVisit
+P, B, W, U, G = m.Product, m.StockBalance, m.Warehouse, m.User, m.ProductCategory
+S = "/app/sales"
+manager, seller = need("sales.dashboard"), need("lead.view")
+
+
+# ---------------------------------------------------------------- D3 Sales Manager
+def lead_funnel(ctx, source_id, segment_id):  # M05
+    stage = {"new": ("new", "assigned", "contacted"), "qualified": ("qualified",), "quotation": ("proposal", "negotiation"), "order": ("won",), "lost": ("lost",)}
+    more = [*([L.source_id == source_id] if source_id else []), *([L.product_id.in_(select(P.id).where(P.category_id == segment_id))] if segment_id else [])]
+    x = one(ctx.db, *[n(L.status.in_(v)) for v in stage.values()], n(and_(L.owner_id.is_(None), L.status.not_in(("won", "lost")))), where=[L.company_id == ctx.cid, *ctx.mine(L.owner_id, L.created_by), *more], frm=L)
+    pick = (f"&source_id={source_id}" if source_id else "") + (f"&segment_id={segment_id}" if segment_id else "")
+    out = [dict(key=k, label=t, value=v, link=f"{S}/leads?status={','.join(stage[k])}{pick}") for (k, t), v in zip((("new", "New"), ("qualified", "Qualified"), ("quotation", "Quotation"), ("order", "Order"), ("lost", "Lost")), x)]
+    out.insert(1, dict(key="unassigned", label="Unassigned", value=x[5], link=f"{S}/leads?unassigned=1&status=new,assigned,contacted,qualified,proposal,negotiation{pick}"))
+    return out
+
+
+def follow_up(ctx):  # M05
+    late = [A.company_id == ctx.cid, A.status == "open", A.due_at < now(), *ctx.mine(A.owner_id)]
+    hours = float(ctx.setting("lead_sla_hours"))
+    cold = [L.company_id == ctx.cid, L.priority == "high", L.first_contact_at.is_(None), L.status.in_(("new", "assigned")), L.created_at < now() - timedelta(hours=hours), *ctx.mine(L.owner_id, L.created_by)]
+    acts = rows(ctx.db, select(A.id, A.subject, A.due_at, A.lead_id, A.customer_id, U.name.label("person"), func.coalesce(K.name, L.name).label("party")).join(U, U.id == A.owner_id).outerjoin(K, K.id == A.customer_id).outerjoin(L, L.id == A.lead_id).where(*late).order_by(A.due_at).limit(5))
+    leads = rows(ctx.db, select(L.id, L.name, L.created_at, U.name.label("person")).outerjoin(U, U.id == L.owner_id).where(*cold).order_by(L.created_at).limit(5))
+    count = lambda M, w: ctx.db.scalar(select(func.count()).select_from(M).where(*w))
+    return dict(late=count(A, late), cold=count(L, cold), hours=hours, leads=[x | dict(link=f"{S}/leads/{x['id']}") for x in leads],
+                activities=[x | dict(link=f"{S}/leads/{x['lead_id']}" if x["lead_id"] else f"{S}/customers/{x['customer_id']}" if x["customer_id"] else None) for x in acts])
+
+
+def quotation_pipeline(ctx, a, b):  # M06
+    t, r, l = date.today(), rng(a, b), f"{S}/quotations?"
+    made = Q.quote_on.between(a, b)
+    live, soon, yes, no, gone = one(ctx.db, n(Q.status.in_(("draft", "pending_approval", "approved", "sent"))), n(and_(Q.status.in_(("approved", "sent")), Q.valid_until.between(t, t + timedelta(days=7)))),
+                                    n(and_(made, Q.status.in_(("accepted", "converted")))), n(and_(made, Q.status == "rejected")), n(and_(made, Q.status == "expired")), where=[Q.company_id == ctx.cid, *ctx.mine(Q.owner_id, Q.created_by)], frm=Q)
+    ended = yes + no + gone
+    return dict(rate=round(100 * yes / ended) if ended else None, items=[dict(key="open", label="Open", value=live, link=l + "status=draft,pending_approval,approved,sent"), dict(key="soon", label="Expiring in 7 days", value=soon, link=l + "ending=1"),
+                dict(key="yes", label="Accepted", value=yes, link=l + "status=accepted,converted" + r), dict(key="no", label="Rejected", value=no, link=l + "status=rejected" + r), dict(key="lost", label="Lost, ran out of time", value=gone, link=l + "status=expired" + r)])
+
+
+def open_orders(ctx):  # M06
+    c = order_sql(ctx)
+    keys = (("sure", "Confirmed"), ("held", "Reserved in full"), ("part", "Partly fulfilled"), ("credit", "Blocked by credit"), ("pending", "Pending dispatch"))
+    x = one(ctx.db, *[n(c[k]) for k, _ in keys], where=[O.company_id == ctx.cid, *ctx.mine(O.owner_id, O.created_by)], frm=O.__table__.join(K.__table__, K.id == O.customer_id))
+    return [dict(key=k, label=t, value=v, link=f"{S}/orders?{k}=1") for (k, t), v in zip(keys, x)]
+
+
+def waiting_lines(ctx, limit=500):
+    """M10 and M08: each order line without stock, the request it led to, and the purchase order behind that."""
+    H, HI, X = m.PurchaseRequisition, m.PurchaseRequisitionItem, m.PurchaseOrder
+    left = OI.qty - OI.dispatched - OI.reserved
+    out = rows(ctx.db, select(OI.id, O.id.label("order_id"), O.no, O.confirmed_at, O.deliver_by, K.name.label("customer"), U.name.label("person"), P.name.label("product"), P.id.label("product_id"), O.warehouse_id, OI.qty, OI.reserved, left.label("missing"))
+               .join(O, O.id == OI.order_id).join(K, K.id == O.customer_id).join(P, P.id == OI.product_id).join(U, U.id == O.owner_id)
+               .where(O.company_id == ctx.cid, O.status.in_(stock.OPEN_ORDER), left > 0, *ctx.mine(O.owner_id, O.created_by)).order_by(O.confirmed_at, OI.id).limit(limit))
+    if not out:
+        return []
+    asked = {}
+    for x in rows(ctx.db, select(HI.sales_order_item_id.label("line"), H.id, H.no, H.status).join(H, H.id == HI.requisition_id).where(HI.sales_order_item_id.in_([x["id"] for x in out]), H.status.not_in(("rejected", "cancelled"))).order_by(H.id)):
+        asked[x["line"]] = x
+    bought = {}
+    for x in rows(ctx.db, select(X.requisition_id, X.no, X.status, func.coalesce(X.promised_on, X.expected_on).label("due")).where(X.requisition_id.in_([x["id"] for x in asked.values()] or [0]), X.status != "cancelled").order_by(X.id)):
+        bought[x["requisition_id"]] = x
+    come = stock.incoming(ctx.db, ctx.cid, [x["product_id"] for x in out])
+    for x in out:
+        r = asked.get(x["id"])
+        o = bought.get(r["id"]) if r else None
+        x.update(request=r and r["no"], request_status=r and r["status"], purchase=o and o["no"], purchase_status=o and o["status"], due=o and o["due"], incoming=come[x["product_id"]], link=f"/app/doc/order/{x['order_id']}")
+    return out
+
+
+def stock_now(ctx):  # M10 and M08
+    free, held = one(ctx.db, total(B.on_hand - B.reserved - B.blocked), total(B.reserved), where=[B.company_id == ctx.cid, *ctx.in_wh(B.warehouse_id)])
+    X, XI = m.PurchaseOrder, m.PurchaseOrderItem
+    come = ctx.db.scalar(select(total(func.greatest(XI.qty - XI.received, 0))).join(X, X.id == XI.po_id).where(X.company_id == ctx.cid, X.status.in_(stock.OPEN_PO[2:])))
+    wait = waiting_lines(ctx)
+    return dict(available=free, reserved=held, incoming=come, count=len(wait), rows=wait[:5])
+
+
+def credit_gate(ctx):  # M07
+    db, C, t = ctx.db, ctx.cid, date.today()
+    days, window, pct = int(ctx.setting("credit_block_days") or 0), int(ctx.setting("cash_discount_days") or 0), D(str(ctx.setting("cash_discount_pct") or 0))
+    owed = select(I.customer_id, total(OWED).label("owed"), total(OWED, I.invoice_on < t - timedelta(days=days)).label("late"), total(OWED, I.invoice_on < t - timedelta(days=int(days * 0.8))).label("soon")).where(I.company_id == C, OWED > 0).group_by(I.customer_id).subquery()
+    going = select(O.customer_id, total(O.total).label("going")).where(O.company_id == C, O.status.in_(("confirmed", "processing"))).group_by(O.customer_id).subquery()
+    used = func.coalesce(owed.c.owed, 0) + func.coalesce(going.c.going, 0)
+    out = []
+    for x in rows(db, select(K.id, K.name, K.credit_limit, func.coalesce(owed.c.owed, 0).label("owed"), func.coalesce(owed.c.late, 0).label("late"), func.coalesce(owed.c.soon, 0).label("soon"), used.label("used")).outerjoin(owed, owed.c.customer_id == K.id).outerjoin(going, going.c.customer_id == K.id)
+                  .where(K.company_id == C, K.active, used > 0, *ctx.mine(K.owner_id, K.created_by))):
+        cap, late = x["credit_limit"] or ZERO, x["late"] if days else ZERO
+        over = max(x["used"] - cap, ZERO) if cap else ZERO
+        near = (days and x["soon"] > 0) or (cap and x["used"] >= cap * D("0.8"))
+        if late > 0 or over > 0 or near:
+            out.append(dict(id=x["id"], name=x["name"], owed=x["owed"], state="blocked" if late > 0 or over > 0 else "near", release=max(late, over), link=f"{S}/customers/{x['id']}?tab=invoices"))
+    out.sort(key=lambda x: (x["state"] != "blocked", -x["release"], -x["owed"]))
+    ends = I.invoice_on + window
+    offers = rows(db, select(I.id, I.no, K.name.label("customer"), ends.label("until"), OWED.label("owed")).join(K, K.id == I.customer_id).where(I.company_id == C, I.kind == "goods", OWED > 0, I.paid == 0, ends.between(t, t + timedelta(days=5)), *ctx.mine(I.owner_id)).order_by(ends).limit(5)) if window and pct else []
+    return dict(blocked=sum(x["state"] == "blocked" for x in out), near=sum(x["state"] == "near" for x in out), release=sum((x["release"] for x in out), ZERO), customers=out[:6], days=days, pct=pct,
+                offers=[x | dict(saves=round(x["owed"] * pct / 100, 2), link=f"/app/doc/invoice/{x['id']}") for x in offers])
+
+
+def team(ctx, a, b):  # M16
+    db, C = ctx.db, ctx.cid
+    sold = [I.company_id == C, I.invoice_on.between(a, b), *ctx.mine(I.owner_id)]
+    got = {x["id"]: x for x in rows(db, select(U.id, U.name, total(I.subtotal).label("sales"), n().label("invoices")).join(I, I.owner_id == U.id).where(*sold).group_by(U.id, U.name))}
+    X, Y = m.Receipt, m.ReceiptAllocation
+    paid = {x["id"]: x for x in rows(db, select(U.id, U.name, total(Y.amount).label("collected")).join(I, I.owner_id == U.id).join(Y, Y.invoice_id == I.id).join(X, X.id == Y.receipt_id).where(I.company_id == C, X.status == "posted", X.received_on.between(a, b), *ctx.mine(I.owner_id)).group_by(U.id, U.name))}
+    goals = targets("current", ctx)["items"]
+    aim = {t["user_id"]: t for t in goals if t["user_id"] and t["metric"] == "revenue" and not t["product"]}
+    names = {**{k: v["name"] for k, v in got.items()}, **{k: v["name"] for k, v in paid.items()}, **{k: v["who"] for k, v in aim.items()}}
+    all_in = sum((x["collected"] for x in paid.values()), ZERO)
+    people = [dict(id=u, name=name, sales=got.get(u, {}).get("sales", ZERO), invoices=got.get(u, {}).get("invoices", 0), collected=(c := paid.get(u, {}).get("collected", ZERO)), share=round(100 * c / all_in, 1) if all_in else None,
+                   target=aim[u]["target"] if u in aim else None, pct=aim[u]["pct"] if u in aim else None, link=f"{S}/invoices?owner_id={u}{rng(a, b)}") for u, name in names.items()]
+    def line(id, label, key):
+        out = rows(db, select(id.label("id"), label.label("label"), total(II.amount).label("value")).select_from(II).join(I, I.id == II.invoice_id).join(P, P.id == II.product_id).outerjoin(G, G.id == P.category_id).where(*sold).group_by(id, label).order_by(total(II.amount).desc()).limit(10))
+        return [x | dict(link=f"{S}/invoices?{key}={x['id']}{rng(a, b)}" if x["id"] else None) for x in out]
+    return dict(people=sorted(people, key=lambda x: -x["sales"]), products=line(P.id, P.name, "product_id"), segments=line(G.id, func.coalesce(G.name, "Not set"), "segment_id"), targets=goals)
+
+
+def is_dealer(ctx):
+    E = m.EmployeeProfile
+    return or_(func.lower(K.category) == "dealer", K.id.in_(select(E.customer_id).where(E.company_id == ctx.cid, E.customer_id.is_not(None))))
+
+
+def dealer_orders(ctx, limit=300):
+    """M18: from the moment the order comes in until all of it has left. The client still has to confirm this definition."""
+    H = m.StatusHistory
+    sent = select(func.min(H.at)).where(H.company_id == O.company_id, H.doc_type == "order", H.doc_id == O.id, H.to_status == "dispatched").correlate(O).scalar_subquery()
+    out = rows(ctx.db, select(O.id, O.no, O.created_at, O.total, O.status, K.name.label("customer"), U.name.label("person"), sent.label("filled_at")).join(K, K.id == O.customer_id).join(U, U.id == O.owner_id)
+               .where(O.company_id == ctx.cid, O.status != "cancelled", is_dealer(ctx), *ctx.mine(O.owner_id, O.created_by)).order_by(O.id.desc()).limit(limit))
+    for x in out:
+        x["hours"] = round(((x["filled_at"] or now()) - x["created_at"]).total_seconds() / 3600, 1)
+        x["link"] = f"/app/doc/order/{x['id']}"
+    return out
+
+
+def dealers_now(ctx, a, b):  # M18
+    all_ = dealer_orders(ctx)
+    done = [x["hours"] for x in all_ if x["filled_at"] and a <= x["filled_at"].date() <= b]
+    return dict(received=sum(a <= x["created_at"].date() <= b for x in all_), waiting=sum(not x["filled_at"] for x in all_), hours=round(sum(done) / len(done), 1) if done else None, rows=[x for x in all_ if not x["filled_at"]][:4])
+
+
+def price_guide(ctx, search="", limit=6):
+    """M04 prices with the demand figures of M01. Advice only: nothing here changes a price."""
+    db, C, t = ctx.db, ctx.cid, date.today()
+    new, old = func.coalesce(func.sum(II.qty).filter(I.invoice_on > t - timedelta(days=30)), 0), func.coalesce(func.sum(II.qty).filter(I.invoice_on <= t - timedelta(days=30)), 0)
+    asked = select(II.product_id, new.label("new"), old.label("old")).join(I, I.id == II.invoice_id).where(I.company_id == C, I.invoice_on > t - timedelta(days=60)).group_by(II.product_id).subquery()
+    words = [or_(P.name.ilike(f"%{w}%"), P.sku.ilike(f"%{w}%")) for w in search.split()[:5]]
+    found = db.execute(select(P, func.coalesce(asked.c.new, 0), func.coalesce(asked.c.old, 0)).outerjoin(asked, asked.c.product_id == P.id).where(P.active, *words).order_by(func.coalesce(asked.c.new, 0).desc(), P.name).limit(limit)).all()
+    ids = [p.id for p, _, _ in found]
+    last = {x["product_id"]: x for x in rows(db, select(II.product_id, (II.amount / II.qty).label("rate"), I.invoice_on).join(I, I.id == II.invoice_id).where(I.company_id == C, II.product_id.in_(ids), II.qty > 0).distinct(II.product_id).order_by(II.product_id, I.invoice_on.desc(), II.id.desc()))}
+    cost = {x["product_id"]: x["cost"] for x in rows(db, select(B.product_id, (func.sum(B.value) / func.nullif(func.sum(B.on_hand), 0)).label("cost")).where(B.company_id == C, B.product_id.in_(ids)).group_by(B.product_id))}
+    out = []
+    for p, a, b in found:
+        price, rate = price_for(ctx, p, None, 1) or None, last.get(p.id, {}).get("rate")
+        base, per = rate or price, cost.get(p.id) or p.standard_cost
+        out.append(dict(id=p.id, sku=p.sku, name=p.name, price=price, last=rate and round(rate, 2), last_on=last.get(p.id, {}).get("invoice_on"), margin=round(100 * (base - per) / base, 1) if base and per else None, sold=a, before=b, trend="up" if a > b else "down" if a < b else "same"))
+    return out
+
+
+@api.get("/dashboards/sales")
+def sales(period: str = "month", source_id: int | None = None, segment_id: int | None = None, ctx: Ctx = manager):
+    a, b, _, _ = span(period)
+    t = team(ctx, a, b)
+    return {"from": a, "to": b, "funnel": lead_funnel(ctx, source_id, segment_id), "follow": follow_up(ctx), "quotes": quotation_pipeline(ctx, a, b), "orders": open_orders(ctx), "stock": stock_now(ctx), "credit": credit_gate(ctx),
+            "team": t | {"people": t["people"][:6], "targets": None}, "dealers": dealers_now(ctx, a, b), "prices": price_guide(ctx)}
+
+
+@api.get("/sales/backorders")
+def backorders(ctx: Ctx = manager):
+    return {"items": waiting_lines(ctx)}
+
+
+@api.get("/sales/team")
+def team_page(period: str = "month", ctx: Ctx = manager):
+    a, b, _, _ = span(period)
+    return team(ctx, a, b) | {"from": a, "to": b}
+
+
+@api.get("/sales/dealer-orders")
+def dealer_desk(period: str = "month", ctx: Ctx = manager):
+    a, b, _, _ = span(period)
+    return dealers_now(ctx, a, b) | {"items": dealer_orders(ctx)}
+
+
+@api.get("/sales/prices")
+def prices(search: str = "", ctx: Ctx = manager):
+    return {"items": price_guide(ctx, search, 12)}
+
+
+@api.get("/sales/prices/{id}")
+def price_history(id: int, ctx: Ctx = manager):
+    p = ctx.db.get(P, id) or fail("Not found", 404)
+    return dict(id=p.id, name=p.name, sku=p.sku, items=rows(ctx.db, select(II.id, I.no, I.id.label("invoice_id"), I.invoice_on, K.name.label("customer"), II.qty, (II.amount / func.nullif(II.qty, 0)).label("rate")).join(I, I.id == II.invoice_id).join(K, K.id == I.customer_id)
+                                                          .where(I.company_id == ctx.cid, II.product_id == id, *ctx.mine(I.owner_id)).order_by(I.invoice_on.desc(), II.id.desc()).limit(20)))
+
+
+# ---------------------------------------------------------------- D4 Employee and Field Sales
+@api.get("/dashboards/sales/me")
+def mine(period: str = "month", ctx: Ctx = seller):
+    db, C, me, t, (a, b, _, _) = ctx.db, ctx.cid, ctx.uid, date.today(), span(period)
+    party = func.coalesce(K.name, L.name).label("party")
+    seen = select(V.id, V.no, V.planned_at, V.status, V.purpose, V.in_at, V.out_at, V.user_id, V.customer_id, V.outcome, V.notes, V.next_followup_on, V.in_lat.is_not(None).label("placed"), party).outerjoin(K, K.id == V.customer_id).outerjoin(L, L.id == V.lead_id).where(V.company_id == C, V.user_id == me)
+    # M05 and M17: today. M15: the attendance mark is read from /hr/today.
+    visits = rows(db, seen.where(V.status != "cancelled", or_(func.date(V.planned_at) == t, V.status == "in_progress")).order_by(V.route_order, V.planned_at))
+    todo = rows(db, select(A.id, A.kind, A.subject, A.due_at, A.priority, A.lead_id, A.customer_id, party).outerjoin(K, K.id == A.customer_id).outerjoin(L, L.id == A.lead_id)
+                .where(A.company_id == C, A.owner_id == me, A.status == "open", A.due_at < datetime.combine(t + timedelta(days=1), datetime.min.time()).astimezone()).order_by(A.due_at).limit(12))
+    F = m.Attachment
+    log = rows(db, seen.add_columns(select(func.count()).where(F.company_id == C, F.entity == "visit", F.entity_id == V.id).correlate(V).scalar_subquery().label("files")).where(V.in_at.is_not(None)).order_by(V.in_at.desc()).limit(5))  # M17
+    quotes = rows(db, select(Q.id, Q.no, Q.total, Q.status, Q.created_at, K.name.label("customer")).join(K, K.id == Q.customer_id).where(Q.company_id == C, Q.owner_id == me, Q.status != "superseded").order_by(Q.id.desc()).limit(4))
+    orders = rows(db, select(O.id, O.no, O.total, O.status, O.created_at, K.name.label("customer")).join(K, K.id == O.customer_id).where(O.company_id == C, O.owner_id == me).order_by(O.id.desc()).limit(4))
+    papers = sorted([*(x | {"type": "quotation"} for x in quotes), *(x | {"type": "order"} for x in orders)], key=lambda x: x["created_at"], reverse=True)[:6]  # M06
+    sold = rows(db, select(P.id, P.name.label("label"), total(II.amount).label("value")).join(I, I.id == II.invoice_id).join(P, P.id == II.product_id).where(I.company_id == C, I.owner_id == me, I.invoice_on.between(a, b)).group_by(P.id, P.name).order_by(total(II.amount).desc()).limit(7))
+    N = m.IncentiveRun
+    earned = rows(db, select(N.id, N.no, N.amount, N.status).where(N.company_id == C, N.user_id == me).order_by(N.id.desc()).limit(4))
+    goals = [x for x in targets("current", ctx)["items"] if x["user_id"] == me or x["kind"] == "team"]  # M16, the same ones My targets shows
+    clash = [dict(id=x.id, title=x.title, why=x.data.get("about"), at=x.created_at) for x in find(ctx, "conflict", R.user_id == me, R.status == "open", limit=10)]  # M29
+    return {"from": a, "to": b, "name": ctx.user.name, "visits": visits, "todo": todo, "log": log, "papers": papers, "products": [x | {"link": f"{S}/invoices?product_id={x['id']}&owner_id={me}{rng(a, b)}"} for x in sold], "targets": goals, "incentives": earned, "conflicts": clash, "can": {"visit": ctx.can("visit.edit")}}
+
+
+@api.post("/sales/conflicts/{id}")
+def settle(id: int, note: str = Body(embed=True, min_length=2, max_length=2000), ctx: Ctx = seller):
+    """M29: the person whose offline work clashed says what was kept."""
+    x = next(iter(find(ctx, "conflict", R.id == id, R.user_id == ctx.uid, limit=1)), None) or fail("Not found", 404)
+    expect(x, "open")
+    x.data = {**x.data, "note": note}
+    set_status(ctx, x, "resolved", note[:500])
+    return {"message": "Sorted out."}
+
+
+@api.get("/sales/parties")
+def parties(search: str = "", ctx: Ctx = need("customer.view")):
+    """M07: what each customer or dealer owes, by age. A salesperson sees their own customers only."""
+    t = date.today()
+    age = t - I.invoice_on
+    owed = select(I.customer_id, total(OWED).label("owed"), *[total(OWED, c).label(k) for k, c in (("a", age <= 15), ("b", age.between(16, 30)), ("c", age.between(31, 60)), ("d", age > 60))]).where(I.company_id == ctx.cid, OWED > 0).group_by(I.customer_id).subquery()
+    words = [or_(K.name.ilike(f"%{w}%"), K.phone.ilike(f"%{w}%"), K.city.ilike(f"%{w}%")) for w in search.split()[:5]]
+    return {"items": [x | {"dealer": bool(x["dealer"])} for x in rows(ctx.db, select(K.id, K.name, K.city, K.phone, is_dealer(ctx).label("dealer"), *[func.coalesce(owed.c[k], 0).label(k) for k in ("owed", "a", "b", "c", "d")]).outerjoin(owed, owed.c.customer_id == K.id)
+                                                                      .where(K.company_id == ctx.cid, K.active, *words, *ctx.mine(K.owner_id, K.created_by)).order_by(func.coalesce(owed.c.owed, 0).desc(), K.name).limit(8))]}
+
+
+def party(ctx, id):
+    k = ctx.get(K, id)
+    ctx.check_owner(k.owner_id, k.created_by)
+    return k
+
+
+@api.get("/customers/{id}/ledger")
+def ledger(id: int, export: str = "", ctx: Ctx = need("customer.view")):
+    """M11: bills, payments and credits in date order with the running balance. Also as a PDF."""
+    from types import SimpleNamespace
+
+    from .dealer_api import ledger_of
+    k = party(ctx, id)
+    d = ledger_of(ctx, k.id)
+    if export:
+        from .export import table_file
+        cols = [SimpleNamespace(key=a, label=b, kind=c) for a, b, c in (("date", "Date", "date"), ("what", "Entry", "text"), ("no", "Number", "text"), ("billed", "Billed", "money"), ("paid", "Paid", "money"), ("balance", "Balance", "money"))]
+        return table_file(f"Ledger of {k.name}", cols, d["items"][::-1], "pdf", ctx.company.name)
+    return d
+
+
+@api.get("/sales/stock")
+def stock_and_price(search: str = "", ctx: Ctx = need("stock.view")):
+    """M10 and M04: what can be promised now, and the price to quote. To read only."""
+    free = select(B.product_id, func.sum(B.on_hand - B.reserved - B.blocked).label("free")).where(B.company_id == ctx.cid).group_by(B.product_id).subquery()
+    words = [or_(P.name.ilike(f"%{w}%"), P.sku.ilike(f"%{w}%"), P.brand.ilike(f"%{w}%")) for w in search.split()[:5]]
+    found = ctx.db.execute(select(P, func.coalesce(free.c.free, 0)).outerjoin(free, free.c.product_id == P.id).where(P.active, *words).order_by(func.coalesce(free.c.free, 0).desc(), P.name).limit(8)).all()
+    return {"items": [dict(id=p.id, sku=p.sku, name=p.name, free=f, price=price_for(ctx, p, None, 1) or None) for p, f in found]}
+
+
+@api.get("/sales/stock/{id}")
+def sku(id: int, ctx: Ctx = need("stock.view")):
+    p = ctx.db.get(P, id) or fail("Not found", 404)
+    X, Y, t = m.PriceList, m.PriceListItem, date.today()
+    lists = rows(ctx.db, select(Y.id, X.name, X.customer_category.label("group"), Y.min_qty, Y.price).join(X, X.id == Y.price_list_id).where(X.company_id == ctx.cid, X.active, Y.product_id == id, or_(X.starts_on.is_(None), X.starts_on <= t), or_(X.ends_on.is_(None), X.ends_on >= t)).order_by(X.name, Y.min_qty))
+    return dict(id=p.id, sku=p.sku, name=p.name, tax=p.tax_rate, price=price_for(ctx, p, None, 1) or None, prices=lists, incoming=stock.incoming(ctx.db, ctx.cid, [id], include_draft=False)[id],
+                places=rows(ctx.db, select(W.id, W.name, (B.on_hand - B.reserved - B.blocked).label("free"), B.reserved).join(B, B.warehouse_id == W.id).where(B.company_id == ctx.cid, B.product_id == id, W.active).order_by(W.name)))
+
+
+@api.get("/sales/share")
+def share(kind: str = "quotation", search: str = "", ctx: Ctx = seller):
+    """M06 and M17: papers of this salesperson that can be handed to the customer."""
+    M, on = {"quotation": (Q, Q.quote_on), "order": (O, O.order_on), "invoice": (I, I.invoice_on)}.get(kind) or fail("Not found", 404)
+    who = ctx.mine(M.owner_id) if M is I else ctx.mine(M.owner_id, M.created_by)
+    words = [or_(M.no.ilike(f"%{w}%"), K.name.ilike(f"%{w}%")) for w in search.split()[:5]]
+    ok = [M.status.in_(("approved", "sent", "accepted", "converted"))] if M is Q else [M.status.not_in(("draft", "pending_approval", "cancelled"))]
+    return {"items": rows(ctx.db, select(M.id, M.no, on.label("on"), M.total, M.status, K.name.label("customer"), K.phone).join(K, K.id == M.customer_id).where(M.company_id == ctx.cid, *ok, *words, *who).order_by(M.id.desc()).limit(40))}

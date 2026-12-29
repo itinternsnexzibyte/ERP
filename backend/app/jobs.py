@@ -10,7 +10,10 @@ from sqlalchemy.dialects.postgresql import insert
 from . import mis, models as m, stock
 from .core import BEFORE_COMMIT, build_ctx, notify, now, set_status
 from .db import SessionLocal, settings
+from .dealer_api import statements_ready
 from .purchase_api import performance
+from .stock_desk import below_zero
+from .sales_api import align
 
 log = logging.getLogger("erp.jobs")
 
@@ -28,6 +31,9 @@ def manager_of(db, cid, uid):
 
 def sweep(ctx):
     db, cid, today, t = ctx.db, ctx.cid, date.today(), now()
+    align(ctx)
+    statements_ready(ctx)
+    below_zero(ctx)
     A, L, X, V, Q, R, PO, AR = m.Activity, m.Lead, m.CollectionFollowup, m.FieldVisit, m.Quotation, m.StockReservation, m.PurchaseOrder, m.ApprovalRequest
     for a in db.scalars(select(A).where(A.company_id == cid, A.status == "open", A.due_at <= t)):
         notify(ctx, f"Due now: {a.subject}", a.notes or "", "/app/sales/followups", "warn", users=[a.owner_id], dedupe=f"due:{a.id}:{a.due_at:%m%d%H%M}")
@@ -61,7 +67,7 @@ def sweep(ctx):
     due = func.coalesce(PO.promised_on, PO.expected_on)
     for o, d in db.execute(select(PO, due).where(PO.company_id == cid, PO.status.in_(("sent", "clarification", "confirmed", "partially_received")), due <= today + timedelta(days=1))):
         if d < today:
-            notify(ctx, f"{o.no} is late", f"It was due on {d:%d %b}.", f"/app/doc/po/{o.id}", "bad", users=[o.buyer_id], dedupe=f"late:{o.id}:{today:%G-%V}")
+            notify(ctx, f"{o.no} is late", f"It was due on {d:%d %b}.", f"/app/doc/po/{o.id}", "bad", users=[o.buyer_id], perm="purchase.dashboard", dedupe=f"late:{o.id}:{today:%G-%V}")
             notify(ctx, f"Order {o.no} is past its delivery date", "Please update the arrival date.", f"/supplier/doc/po/{o.id}", "bad", supplier_id=o.supplier_id, dedupe=f"late-s:{o.id}:{today:%G-%V}")
         else:
             notify(ctx, f"Delivery due for {o.no}", f"{d:%d %b}", f"/supplier/doc/po/{o.id}", "warn", supplier_id=o.supplier_id, dedupe=f"soon:{o.id}:{d}")

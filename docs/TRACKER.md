@@ -11,7 +11,8 @@
 - [x] **Purchase:** requisitions, RFQs, comparison, approval, orders, amendments, shipments, invoice matching, returns, supplier rating
 - [x] **Supplier portal:** quotations, order confirmation, questions, shipments, invoices, payments, returns, documents, profile changes with approval
 - [x] **Accounts:** sales invoices, receipts, receivables, payables, payments, trial balance, checks between stock and accounts
-- [x] **104 registers** with forms, steps, approvals, numbering, files, import and export: accounts, banking, HR, manufacturing, service, marketing, audit and system
+- [x] **105 registers** with forms, steps, approvals, numbering, files, import and export: accounts, banking, HR, manufacturing, service, marketing, audit and system
+- [x] **Dashboards 3 to 7 to the client's list:** Sales Manager, Field Sales, Dealer, Purchase and Inventory show only the agreed blocks, screens and alerts. [Block by block](MODULES.md)
 - [x] **Fifteen dashboards**, the owner's daily report of thirty figures, attendance with location, dealer portal, audit pack
 - [x] 93 reports as PDF, Excel, CSV and print; notifications; files on documents; search
 - [x] Light and dark, phone to desktop, reduced motion respected

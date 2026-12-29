@@ -38,6 +38,59 @@ AI is frontend only, as agreed: the screens exist and nothing is connected behin
 | M30 | Backend, API, workflow rules | Built | |
 | M31 | Reports, documents, export | Built | |
 
+## Dashboards 3 to 7, block by block
+
+Each block reads only the modules named beside it.
+
+| Dashboard | Block | Modules |
+|---|---|---|
+| Sales Manager | Lead funnel | M05 |
+| | Follow-up and SLA | M05 |
+| | Quotation pipeline | M06 |
+| | Open orders | M06 |
+| | Stock and backorders | M10, M08 |
+| | Credit and discount gate | M07 |
+| | Team targets | M16 |
+| | Dealer orders and fulfilment time | M18 |
+| | Price and demand guidance | M04, M01 |
+| Employee and Field Sales | My day | M05, M15, M17 |
+| | Customers and dealers | M11, M07 |
+| | Stock and price | M10, M04 |
+| | Estimate, quotation and order | M06, M17 |
+| | Visit log | M17 |
+| | My performance | M16 |
+| | Offline and sync | M17, M29 |
+| Dealer Portal | My account | M18, M11 |
+| | Orders | M18, M21 |
+| | Direct payment | M18, M12 |
+| | Stock position | M10 |
+| | Credit notes | M06 |
+| | Targets vs purchases | M18 |
+| | Product-wise purchases | M18 |
+| | Price list and catalogue | M04 |
+| | Downloads | M31 |
+| Purchase | Requisition queue | M08 |
+| | Purchase orders | M08 |
+| | Price guidance | M08, M04 |
+| | GRN and quality | M08, M10 |
+| | Invoice matching | M08 |
+| | Supplier payables | M09, M07 |
+| | Reorder | M10 |
+| Inventory and Warehouse | Stock by location | M10 |
+| | Receipts and put-away | M10, M08 |
+| | Picking and dispatch | M06, M13 |
+| | Transfers and adjustments | M10 |
+| | Physical count | M10 |
+| | Stock health | M10 |
+| | Backorders | M06 |
+
+**Limits to know**
+
+- Price guidance is worked out from past purchases. It is not AI, and nothing changes a price by itself.
+- Voice ordering is a screen only. Online payment needs an account with a payment provider.
+- The time taken to fill a dealer's order counts from the order's arrival until all of it is dispatched. The client still has to confirm this definition.
+- Dispatch is refused until the invoice, IRN and e-way bill are in order. The IRN and e-way bill numbers are typed in.
+
 ## Workflows
 
 `backend/tests/test_demo.py` is named **DEMO**. It runs these from the first step to the last:

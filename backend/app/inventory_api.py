@@ -627,6 +627,7 @@ def pack(id: int, packages: int = Body(ge=1, le=10000), weight_kg: Decimal | Non
     set_status(ctx, t, "packed", k.no)
     o = ctx.db.get(m.SalesOrder, t.order_id)
     notify(ctx, f"{o.no} is packed", "Prepare the tax invoice, then dispatch.", f"/app/doc/pack/{k.id}", perm="invoice.post", warehouse_id=t.warehouse_id)
+    blocked(ctx, k)
     return {"id": k.id, "open": f"/app/doc/pack/{k.id}"}
 
 
@@ -656,6 +657,7 @@ def invoice_pack(id: int, eway_no: str | None = Body(None, embed=True, pattern=r
     inv = make_invoice(ctx, order, k, packed_quantities(ctx, k), eway_no or None)
     set_status(ctx, inv, "posted")
     notify(ctx, f"Invoice {inv.no} posted", f"{inv.total:,.2f} for {order.no}", f"/app/doc/invoice/{inv.id}", users=[order.owner_id])
+    blocked(ctx, k)
     return {"id": inv.id, "message": f"Invoice {inv.no} posted."}
 
 
@@ -679,6 +681,12 @@ def gate(ctx, k):
     if inv and ctx.setting("einvoice") and not inv.irn:
         why.append("Record the e-invoice number (IRN) first.")
     return inv, why
+
+
+def blocked(ctx, k):
+    """Tell the people at the gate what a packed order still lacks."""
+    if why := gate(ctx, k)[1]:
+        notify(ctx, f"Dispatch blocked: {k.no}", " ".join(why), f"/app/doc/pack/{k.id}", "warn", perm="dispatch.do", warehouse_id=k.warehouse_id)
 
 
 class DispatchIn(BaseModel):
@@ -1055,7 +1063,7 @@ def save_count(id: int, lines: list[CountLine] = Body(), finish: bool = Body(Fal
         off = sum(1 for i in a.items if i.counted != i.system_qty)
         set_status(ctx, a, "review" if off else "closed", f"{off} difference(s)" if off else "Everything matches")
         if off:
-            notify(ctx, f"{a.no}: {off} difference(s) to review", "", f"/app/doc/count/{a.id}", "warn", perm="grn.approve", warehouse_id=a.warehouse_id)
+            notify(ctx, f"Count variance on {a.no}", f"{off} difference(s) to review.", f"/app/doc/count/{a.id}", "warn", perm="grn.approve", warehouse_id=a.warehouse_id)
     emit(ctx.db, ctx.cid, "count", id)
     return {"message": "Count finished." if finish else "Saved."}
 

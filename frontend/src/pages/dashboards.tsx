@@ -1,22 +1,22 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, ScanBarcode } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { ArrowDownRight, ArrowUpRight, Check, ChevronRight } from 'lucide-react'
+import { useMemo, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, qs } from '@/lib/api'
-import { ago, money, qty, short, shortDay, time, words } from '@/lib/format'
+import { ago, money, qty, short, words } from '@/lib/format'
 import { tidy, useDesk } from '@/lib/own'
-import { useLookups, useMe, useSession } from '@/lib/session'
-import { Bars, ChartCard, Columns, Funnel, Legend, Ring, Stacked, Trend } from '@/ui/charts'
+import { useMe } from '@/lib/session'
+import { Bars, ChartCard, Columns, Legend, Trend } from '@/ui/charts'
 import { Icon } from '@/ui/icons'
-import { Avatar, Btn, Count, cx, Empty, Failed, Loading, Page, Panel, problem, Rise, Segmented, Tag, useToast } from '@/ui/kit'
-import { FormBtn, GoBtn, Post, taskFields } from './lists'
+import { Avatar, Btn, Count, cx, Failed, Loading, Page, Panel, Rise, Segmented, Tag } from '@/ui/kit'
+import { FormBtn, GoBtn } from './lists'
 
 const rs = (v: any) => short(v), n = (v: any) => qty(v)
 const PERIODS: [string, string][] = [['today', 'Today'], ['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']]
-export function useDash(key: string) {
-  const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', me = useMe()
-  const q = useQuery({ queryKey: ['dash', key, period, me.company.id], queryFn: () => api(`/dashboards/${key}${qs({ period })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
+export function useDash(key: string, more: string[] = []) {
+  const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', me = useMe(), pick = more.filter((k) => sp.get(k)).map((k) => `&${k}=${sp.get(k)}`).join('')
+  const q = useQuery({ queryKey: ['dash', key, period, me.company.id, pick], queryFn: () => api(`/dashboards/${key}${qs({ period })}${pick}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
   const { own } = useDesk(), d = useMemo(() => q.data && tidy(q.data, own), [q.data, own])
   return { ...q, d, picker: <Segmented value={period} items={PERIODS} onChange={(p) => set((s) => { s.set('period', p); return s }, { replace: true })} /> }
 }
@@ -50,9 +50,9 @@ const Delta = ({ k, light }: { k: any; light?: boolean }) => k.delta !== null &&
   ? <span className="num inline-flex items-center gap-1 text-[13px] font-semibold" style={{ color: light ? 'inherit' : k.delta >= 0 ? 'var(--good)' : 'var(--bad)' }}>{k.delta >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}{Math.abs(k.delta).toFixed(0)}% <span className="font-normal opacity-75">{light ? 'on the period before' : 'vs before'}</span></span>
   : k.hint ? <span className={cx('text-[13px]', light ? 'opacity-75' : 'faint')}>{k.hint}</span> : null
 
-const All = ({ to }: { to: string }) => <Link to={to} className="linkish inline-flex items-center text-[13.5px]">See all<ChevronRight size={15} /></Link>
+export const All = ({ to }: { to: string }) => <Link to={to} className="linkish inline-flex items-center text-[13.5px]">See all<ChevronRight size={15} /></Link>
 /** Compact list of records for a dashboard card. */
-function Items({ rows: all, to: more, icon, empty = 'Nothing waiting.' }: { rows: { id: any; a: ReactNode; b?: ReactNode; c?: ReactNode; s?: string; link: string }[]; to?: string; icon?: string; empty?: string }) {
+export function Items({ rows: all, to: more, icon, empty = 'Nothing waiting.' }: { rows: { id: any; a: ReactNode; b?: ReactNode; c?: ReactNode; s?: string; link: string }[]; to?: string; icon?: string; empty?: string }) {
   const go = useNavigate(), { own } = useDesk(), to = (more && own(more)) || undefined, rows = all.map((r) => ({ ...r, link: r.link && own(r.link) }))
   if (!rows.length) return <p className="soft flex items-center gap-2 px-[18px] pt-2 pb-5"><Icon name={icon ?? 'check'} size={17} />{empty}</p>
   return <ul className="px-2 pb-2">{rows.map((r, i) => <motion.li key={r.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }}><button disabled={!r.link} onClick={() => r.link && go(r.link)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)"><span className="flex-1"><b className="block truncate font-semibold">{r.a}</b><span className="soft block truncate text-[13px]">{r.b}</span></span><span className="flex flex-col items-end gap-1"><span className="num font-semibold">{r.c}</span>{r.s && <Tag v={r.s} />}</span></button></motion.li>)}{to && <li className="px-2.5 pt-1"><All to={to} /></li>}</ul>
@@ -66,10 +66,13 @@ export function Targets({ rows }: { rows: any[] }) {
   if (!rows.length) return <p className="soft px-[18px] pt-1 pb-5">No target is set for this period.</p>
   return <ul className="grid gap-4 px-[18px] pt-1 pb-[18px]">{rows.map((t) => { const f = t.metric === 'revenue' ? rs : n; return <li key={t.id}><div className="flex items-baseline justify-between gap-3"><span className="flex items-center gap-2 font-semibold">{t.kind === 'person' && <Avatar name={t.who} size={24} />}{t.who}<span className="soft font-normal">{words(t.metric)}</span></span><b className="num">{Math.round(t.pct)}%</b></div><div className="relative mt-2 h-3 rounded-full" style={{ background: 'var(--mute-bg)' }}><motion.span className="block h-full rounded-full" style={{ background: 'var(--line)' }} initial={{ width: 0 }} animate={{ width: `${Math.min(t.pct, 100)}%` }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} /><span className="absolute -top-1 h-5 w-0.5" style={{ left: `${Math.min(t.pace, 100)}%`, background: 'var(--ink)' }} title="Where today should be" /></div><p className="faint num mt-1 text-[13px]">{f(t.achieved)} of {f(t.target)}, {t.pct >= t.pace ? 'on pace' : `${Math.max(1, Math.round(t.pace - t.pct))}% behind pace`}</p></li> })}</ul>
 }
-const G = ({ children, cols = 'lg:grid-cols-2 xl:grid-cols-3' }: { children: ReactNode; cols?: string }) => <div className={cx('mt-4 grid items-stretch gap-4', cols)}>{children}</div>
-const val: [string, string, (v: any) => string][] = [['value', 'Value', money]], cnt: [string, string, (v: any) => string][] = [['value', 'Count', n]]
-const Wait = ({ q }: { q: any }) => (q.error ? <Failed error={q.error} retry={q.refetch} /> : <Loading rows={10} />)
-const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' }
+export const G = ({ children, cols = 'lg:grid-cols-2 xl:grid-cols-3' }: { children: ReactNode; cols?: string }) => <div className={cx('mt-4 grid items-stretch gap-4', cols)}>{children}</div>
+const val: [string, string, (v: any) => string][] = [['value', 'Value', money]]
+export const Note = ({ children }: { children: ReactNode }) => <p className="soft px-[18px] pt-2.5 pb-4 text-[13.5px]">{children}</p>
+/** Two or three figures side by side at the top of a panel. */
+export const Facts = ({ rows }: { rows: [string, ReactNode, string?][] }) => <dl className="grid auto-cols-fr grid-flow-col gap-2 px-[18px] pt-1 pb-3">{rows.map(([a, b, tone]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px] leading-tight">{a}</dt><dd className="display num mt-1 text-[21px]" style={tone ? { color: `var(--${tone})` } : undefined}>{b}</dd></div>)}</dl>
+export const Wait = ({ q }: { q: any }) => (q.error ? <Failed error={q.error} retry={q.refetch} /> : <Loading rows={10} />)
+export const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' }
 
 /** Shown to the owner until the company has its own basic records. */
 function Start({ steps }: { steps: { label: string; help: string; link: string; done: boolean }[] }) {
@@ -103,120 +106,10 @@ export function Owner() {
   )
 }
 
-export function Sales() {
-  const q = useDash('sales'), d = q.d
-  if (!d) return <Wait q={q} />
-  return (
-    <Page title="Sales overview" actions={q.picker}>
-      <Kpis items={d.kpis} />
-      <G>
-        <ChartCard title="Sales by month" data={live(d.trend)} cols={val} className="lg:col-span-2" i={2}><Trend data={live(d.trend)} /></ChartCard>
-        <ChartCard title="From lead to won" data={d.funnel} cols={cnt} i={3}><Funnel data={d.funnel} /></ChartCard>
-        <ChartCard title="Sales by salesperson" data={d.people} cols={[['value', 'Sales', money], ['count', 'Invoices', n]]} i={4}><Bars data={d.people} /></ChartCard>
-        <Panel title="Targets" i={5} side={<All to="/app/sales/targets" />}><Targets rows={d.targets} /></Panel>
-        <Panel title="Late follow-ups" i={6}><Items to="/app/sales/followups" empty="Every follow-up is on time." rows={d.late.map((x: any) => ({ id: x.id, a: x.subject, b: `${x.owner}, due ${shortDay(x.due_at)}`, link: '/app/sales/followups?overdue=1' }))} /></Panel>
-        <Panel title="Quotations waiting for an answer" i={7}><Items to="/app/sales/quotations?status=sent" rows={d.waiting.map((x: any) => ({ id: x.id, a: x.customer, b: `${x.no}, valid to ${shortDay(x.valid_until)}`, c: rs(x.total), s: x.status, link: doc('quotation', x.id) }))} /></Panel>
-        <Panel title="Newest orders" i={8}><Items to="/app/sales/orders" rows={d.recent.map((x: any) => ({ id: x.id, a: x.customer, b: x.no, c: rs(x.total), s: x.status, link: doc('order', x.id) }))} /></Panel>
-        <ChartCard title="Where leads come from" data={d.sources} cols={cnt} i={9}><Bars data={d.sources} fmt={n} /></ChartCard>
-        <ChartCard title="Best-selling products" data={d.products} cols={val} i={10}><Bars data={d.products} /></ChartCard>
-        <ChartCard title="Largest customers" data={d.customers} cols={val} i={10}><Bars data={d.customers.map((c: any) => ({ ...c, link: `/app/sales/customers/${c.id}` }))} /></ChartCard>
-        <Panel title="Latest activity" i={10}><Feed rows={d.feed} /></Panel>
-      </G>
-    </Page>
-  )
-}
+/** Plain figures in a list. Those with a link open the records they count. */
+export const Lines = ({ rows }: { rows: { key: string; label: string; value: number | null; link?: string | null; unit?: string }[] }) => <ul className="grid gap-2.5 px-[18px] pt-1 pb-[18px]">{rows.map((r) => { const v = <><span className="soft">{r.label}</span><b className="num">{r.value === null ? 'None yet' : `${n(r.value)}${r.unit ?? ''}`}</b></>; return <li key={r.key}>{r.link ? <Link to={r.link} className="flex justify-between gap-3 hover:underline">{v}</Link> : <span className="flex justify-between gap-3">{v}</span>}</li> })}</ul>
 
-export function SalesMe() {
-  const q = useDash('sales/me'), d = q.d
-  if (!d) return <Wait q={q} />
-  const first = d.name.split(' ')[0]
-  return (
-    <Page title={`${hello()}, ${first}`} sub={`${d.visits.length ? `${d.visits.length} ${d.visits.length === 1 ? 'visit' : 'visits'}` : 'No visits'} and ${d.todo.length || 'no'} ${d.todo.length === 1 ? 'follow-up' : 'follow-ups'} on your list.`} actions={<><GoBtn to="/app/sales/orders/new/edit" need="order.edit">New order</GoBtn>{q.picker}</>}>
-      <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        <Panel title="Today's visits" side={<All to="/app/sales/visits" />}>{d.visits.length ? <ol className="px-[18px] pt-1 pb-4">{d.visits.map((v: any, i: number) => <li key={v.id} className="relative flex items-start gap-4 pb-4 last:pb-0">{i < d.visits.length - 1 && <span className="absolute top-9 bottom-0 left-[17px] w-1" style={{ background: 'color-mix(in srgb, var(--line) 30%, transparent)' }} />}<span className="num grid size-9 shrink-0 place-items-center rounded-full font-bold text-(--on-line)" style={{ background: v.status === 'completed' ? 'var(--good)' : 'var(--line)' }}>{i + 1}</span><span className="flex-1"><b className="block">{v.party ?? v.customer}</b><span className="soft text-[13.5px]">{time(v.planned_at)}, {v.purpose}</span></span><Tag v={v.status} /></li>)}</ol> : <Empty title="No visits planned today" icon="map-pin"><GoBtn to="/app/sales/visits">Plan a visit</GoBtn></Empty>}</Panel>
-        <Panel title="Follow-ups to do" side={<All to="/app/sales/followups" />}>{d.todo.length ? <ul className="px-2 pb-3">{d.todo.map((t: any) => <li key={t.id} className="flex items-center gap-3 rounded-xl px-2.5 py-2"><span style={{ color: 'var(--tone)' }}><Icon name={t.kind === 'visit' ? 'map-pin' : t.kind === 'email' ? 'mail' : 'phone-missed'} /></span><span className="flex-1"><b className="block font-semibold">{t.party ?? t.subject}</b><span className="soft text-[13.5px]">{t.subject}, {shortDay(t.due_at)}</span></span><Done id={t.id} /></li>)}</ul> : <Empty title="All caught up" icon="badge-check">New follow-ups appear here on the day they are due.</Empty>}</Panel>
-      </div>
-      <Kpis items={d.kpis} />
-      <G>
-        <ChartCard title="Your sales by month" data={live(d.trend)} cols={val} i={3}><Trend data={live(d.trend)} /></ChartCard>
-        <Panel title="Your targets" i={4}><Targets rows={d.targets} /></Panel>
-        <ChartCard title="Your leads" data={d.funnel} cols={cnt} i={5}><Funnel data={d.funnel} /></ChartCard>
-        <Panel title="New leads for you" i={6}><Items to="/app/sales/leads" empty="No new leads." rows={d.leads.map((x: any) => ({ id: x.id, a: x.name, b: x.company_name ?? x.phone ?? x.interest, s: x.status, link: `/app/sales/leads/${x.id}` }))} /></Panel>
-        <Panel title="Your orders" i={7} className="xl:col-span-2"><Items to="/app/sales/orders" rows={d.orders.map((x: any) => ({ id: x.id, a: x.customer, b: x.no, c: rs(x.total), s: x.status, link: doc('order', x.id) }))} /></Panel>
-      </G>
-    </Page>
-  )
-}
 export const Done = ({ id }: { id: number }) => <FormBtn label="Done" icon="check" title="What happened?" path={`/activities/${id}/complete`} submit="Mark as done" fields={[{ name: 'outcome', label: 'Result', kind: 'textarea', required: true }, { name: 'next_at', label: 'Follow up again', kind: 'datetime' }]} />
-
-export function Inventory() {
-  const q = useDash('inventory'), d = q.d, { can } = useSession()
-  if (!d) return <Wait q={q} />
-  return (
-    <Page title="Inventory overview" actions={<GoBtn to="/app/inventory/expected" need="grn.edit">Receive goods</GoBtn>}>
-      <Kpis items={d.kpis} />
-      <G>
-        <ChartCard title="Units in and out, last 30 days" data={d.flow} cols={[['inward', 'In', n], ['outward', 'Out', n]]} className="lg:col-span-2" i={2}><Legend items={[['In', 'var(--inventory)'], ['Out', 'var(--purchase)']]} /><Trend data={d.flow} keys={[['inward', 'var(--inventory)', 'in'], ['outward', 'var(--purchase)', 'out']]} fmt={(v) => short(v, false)} /></ChartCard>
-        <Panel title="Below the reorder level" i={3} side={<span className="tag tag-warn">{d.reorder_count}</span>}><Items to="/app/inventory/reorder" empty="Every product is above its level." rows={d.reorder.map((x: any) => ({ id: `${x.product_id}-${x.warehouse_id ?? x.warehouse}`, a: x.name, b: `${n(x.free)} free, level ${n(x.reorder_level)}`, c: `Buy ${n(x.suggested)}`, link: '/app/inventory/reorder' }))} /></Panel>
-        <ChartCard title="Stock by warehouse" data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} cols={[['free', 'Free', n], ['reserved', 'Reserved', n], ['blocked', 'Blocked', n], ['damaged', 'Damaged', n]]} i={4}><Stacked data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} parts={[['free', 'Free', 'var(--inventory)'], ['reserved', 'Reserved', 'var(--c5)'], ['blocked', 'Blocked', 'var(--stone)'], ['damaged', 'Damaged', 'var(--bad)']]} /></ChartCard>
-        <ChartCard title={d.category_kind === 'money' ? 'Stock value by category' : 'Units by category'} data={d.categories} cols={d.category_kind === 'money' ? val : cnt} i={5}><Bars data={d.categories} fmt={d.category_kind === 'money' ? rs : n} /></ChartCard>
-        <ChartCard title="Fastest movers" data={d.fast} cols={cnt} i={6}><Bars data={d.fast.map((x: any) => ({ ...x, link: `/app/inventory/products/${x.id}` }))} fmt={n} /></ChartCard>
-        <Panel title="Arriving next" i={7}><Items to="/app/inventory/expected" empty="No open orders on the way." rows={d.coming.map((x: any) => ({ id: x.id, a: x.supplier, b: `${x.no}, due ${shortDay(x.due)}`, s: x.status, link: doc('po', x.id) }))} /></Panel>
-        <Panel title="Expiring soon" i={8}><Items to="/app/inventory/batches?state=expiring" empty="No batch is close to its date." rows={d.expiring.map((x: any, i: number) => ({ id: i, a: x.name ?? x.product ?? x.label, b: `Batch ${x.batch_no}, ${shortDay(x.expires_on)}`, c: n(x.qty), link: '/app/inventory/batches?state=expiring' }))} /></Panel>
-        <Panel title="Not moving" i={9}><Items empty="Everything has moved recently." to={can('report.inventory') ? '/app/reports?key=slow_stock' : undefined} rows={d.slow.map((x: any) => ({ id: x.id, a: x.label ?? x.name, b: x.days ? `${x.days} days without a sale` : 'No recent sale', c: x.value !== undefined ? (d.category_kind === 'money' ? rs(x.value) : n(x.value)) : n(x.qty), link: `/app/inventory/products/${x.id}` }))} /></Panel>
-      </G>
-    </Page>
-  )
-}
-
-export function WarehouseFloor() {
-  const [wh, setWh] = useState(''), me = useMe(), l = useLookups(), go = useNavigate(), toast = useToast(), [code, setCode] = useState('')
-  const q = useQuery({ queryKey: ['dash', 'warehouse', wh], queryFn: () => api(`/dashboards/warehouse${qs({ warehouse_id: wh })}`), placeholderData: keepPreviousData, refetchInterval: 60_000 }), d = q.data
-  if (!d) return <Wait q={q} />
-  const find = async () => { if (!code.trim()) return; try { const p = await api(`/products/scan/${encodeURIComponent(code.trim())}`); go(`/app/inventory/products/${p.id ?? p.product_id}`) } catch (e) { toast(problem(e), 'bad'); setCode('') } }
-  return (
-    <Page title="Warehouse floor" sub={`${hello()}, ${me.name.split(' ')[0]}. Work moves from left to right.`} actions={<><div className="relative"><ScanBarcode size={18} className="faint absolute top-1/2 left-3 -translate-y-1/2" /><input className="input !w-56 !pl-10" placeholder="Scan a product" aria-label="Scan a product" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && find()} /></div>{d.warehouses.length > 1 && <select className="input !w-52" value={wh} onChange={(e) => setWh(e.target.value)} aria-label="Warehouse"><option value="">Every warehouse</option>{d.warehouses.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}{d.can.manage && <FormBtn size={null} label="Give a task" icon="clipboard-list" tone="primary" path="/tasks" fields={taskFields(l)} />}</>}>
-      <div className="flex snap-x gap-3 overflow-x-auto pb-3">
-        {d.lanes.map((x: any, i: number) => (
-          <Rise key={x.key} i={i} className="min-w-[232px] flex-1 snap-start"><section className="flex h-full flex-col rounded-2xl p-2.5" style={{ background: 'var(--sunk)', border: '1px solid var(--rule)' }}>
-            <h2 className="flex items-center justify-between px-1.5 pt-1 pb-2.5">{x.label}<span className="num grid h-7 min-w-7 place-items-center rounded-full px-2 text-[14px] text-(--on-deep)" style={{ background: x.items.length ? 'var(--deep)' : 'var(--faint)' }}>{x.items.length}</span></h2>
-            <ul className="grid max-h-[430px] min-h-24 content-start gap-2 overflow-auto">{x.items.map((r: any) => <motion.li key={r.id} layout><button onClick={() => go(doc(x.type, r.id))} className="card group w-full p-3 text-left transition-transform hover:-translate-y-0.5"><span className="mb-1.5 block h-1 w-9 rounded-full transition-[width] duration-300 group-hover:w-full" style={{ background: 'var(--line)' }} /><b className="block truncate">{r.party}</b><span className="soft num block text-[13px]">{r.no}{r.due && `, ${shortDay(r.due)}`}</span><span className="mt-2 block">{r.status && <Tag v={r.status} />}</span></button></motion.li>)}{!x.items.length && <li className="faint grid place-items-center py-6 text-[13.5px]">Clear</li>}</ul>
-          </section></Rise>
-        ))}
-      </div>
-      <G>
-        <Panel title="Your tasks" i={3}>{d.tasks.length ? <ul className="px-2 pb-3">{d.tasks.map((t: any) => <li key={t.id} className="flex items-center gap-3 px-2.5 py-2"><span className="flex-1"><b className="block font-semibold">{t.title}</b><span className="soft text-[13px]">{[t.assigned ?? t.person, t.due_at && shortDay(t.due_at)].filter(Boolean).join(', ')}</span></span><Tag v={t.priority ?? t.kind} /><Post path={`/tasks/${t.id}/done`} icon="check">Done</Post></li>)}</ul> : <Empty title="No tasks" icon="badge-check">Tasks given to you appear here.</Empty>}</Panel>
-        <Panel title="Transfers" i={4}><Items to="/app/inventory/transfers?open=1" empty="No open transfers." rows={d.transfers.map((x: any) => ({ id: x.id, a: x.party, b: x.no, s: x.status, link: doc('transfer', x.id) }))} /></Panel>
-        <Panel title="Counts" i={5}><Items to="/app/inventory/counts" empty="No count is open." rows={d.counts.map((x: any) => ({ id: x.id, a: x.party ?? x.no, b: x.no, s: x.status, link: doc('count', x.id) }))} /></Panel>
-        {d.crew.length > 0 && <ChartCard title="Work open for each person" data={d.crew.map((c: any) => ({ label: c.label ?? c.name, value: c.value ?? c.open ?? c.count }))} cols={cnt} i={6}><Bars data={d.crew.map((c: any) => ({ label: c.label ?? c.name, value: c.value ?? c.open ?? c.count }))} fmt={n} /></ChartCard>}
-      </G>
-    </Page>
-  )
-}
-
-export function Purchase({ mine }: { mine?: boolean }) {
-  const q = useDash(mine ? 'purchase/me' : 'purchase'), d = q.d
-  if (!d) return <Wait q={q} />
-  return (
-    <Page title={mine ? `${hello()}, ${d.name.split(' ')[0]}` : 'Purchase overview'} sub={mine ? 'Your requisitions, requests and orders.' : undefined} actions={<><GoBtn to="/app/purchase/orders/new/edit" need="po.edit">New order</GoBtn>{q.picker}</>}>
-      <Kpis items={d.kpis} />
-      <G>
-        <ChartCard title="Purchases by month" data={live(d.trend)} cols={val} className="lg:col-span-2" i={2}><Trend data={live(d.trend)} /></ChartCard>
-        {d.approvals ? <Panel title="Waiting for approval" i={3}><Items icon="badge-check" to="/app/approvals" empty="Nothing is waiting." rows={d.approvals.filter((a: any) => ['requisition', 'rfq', 'po', 'purchase_return'].includes(a.doc_type)).map((a: any) => ({ id: a.id, a: a.title, b: a.doc_no, c: a.amount ? rs(a.amount) : '', link: doc(a.doc_type, a.doc_id) }))} /></Panel>
-          : <ChartCard title="Orders by status" data={d.status} cols={cnt} i={3}><Bars data={d.status.map((s: any) => ({ ...s, link: `/app/purchase/orders?status=${s.label}` }))} fmt={n} /></ChartCard>}
-        <Panel title="Requisitions to act on" i={4}><Items to="/app/purchase/requisitions?open=1" empty="No requisition is open." rows={d.requisitions.map((x: any) => ({ id: x.id, a: x.justification ?? x.no, b: `${x.no}, ${words(x.source).toLowerCase()}`, c: rs(x.amount), s: x.status, link: doc('requisition', x.id) }))} /></Panel>
-        <Panel title="Quotations coming in" i={5}><Items to="/app/purchase/rfqs" empty="No open request." rows={d.rfqs.map((x: any) => ({ id: x.id, a: x.no, b: `Answer by ${shortDay(x.respond_by)}`, c: `${x.quoted} of ${x.asked}`, s: x.status, link: x.quoted ? `/app/purchase/compare/${x.id}` : doc('rfq', x.id) }))} /></Panel>
-        <Panel title="Late deliveries" i={6}><Items to="/app/purchase/orders?late=1" empty="Nothing is late." rows={d.late.map((x: any) => ({ id: x.id, a: x.supplier, b: `${x.no}, due ${shortDay(x.due)}`, s: x.status, link: doc('po', x.id) }))} /></Panel>
-        <Panel title="Newest orders" i={7}><Items to="/app/purchase/orders" rows={d.orders.map((x: any) => ({ id: x.id, a: x.supplier, b: x.no, c: rs(x.total), s: x.status, link: doc('po', x.id) }))} /></Panel>
-        {d.performance && <Panel title="Supplier performance" i={8}><ul className="grid gap-3 px-[18px] pt-1 pb-[18px]">{d.performance.map((p: any) => <li key={p.id}><Link to={`/app/purchase/suppliers/${p.id}`} className="flex items-center gap-3 transition-transform hover:translate-x-1"><Ring pct={p.score ?? 0} size={52}>{Math.round(p.score ?? 0)}</Ring><span className="flex-1"><b className="block">{p.label}</b><span className="soft num text-[13px]">On time {Math.round(p.on_time ?? 0)}%, quality {Math.round(p.quality ?? 0)}%</span></span></Link></li>)}</ul></Panel>}
-        {d.suppliers && <ChartCard title="Spend by supplier" data={d.suppliers} cols={[['value', 'Value', money], ['count', 'Orders', n]]} i={9}><Bars data={d.suppliers.map((x: any) => ({ ...x, link: `/app/purchase/suppliers/${x.id}` }))} /></ChartCard>}
-        {d.products && <ChartCard title="Most bought products" data={d.products} cols={val} i={10}><Bars data={d.products.map((x: any) => ({ ...x, link: `/app/inventory/products/${x.id}` }))} /></ChartCard>}
-        {d.team && <ChartCard title="Buying team" data={d.team} cols={[['value', 'Value', money], ['count', 'Orders', n]]} i={10}><Bars data={d.team} /></ChartCard>}
-        {d.approvals && <ChartCard title="Orders by status" data={d.status} cols={cnt} i={10}><Bars data={d.status.map((s: any) => ({ ...s, link: `/app/purchase/orders?status=${s.label}` }))} fmt={n} /></ChartCard>}
-      </G>
-    </Page>
-  )
-}
 
 export function Accounts() {
   const q = useDash('accounts'), d = q.d

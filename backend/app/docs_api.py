@@ -8,6 +8,7 @@ from . import engine, models as m, photos, stock
 from .core import DOCS, ZERO, Ctx, F, act, col, decide, document, expect, fact, fail, link_to, listing, names, need, ListQ, C, J, may_decide, D
 from .inventory_api import gate
 from .ledger import credit_state
+from .nostock import tickets
 from .portal_api import me, my_po, my_rfq
 from fastapi import Depends
 
@@ -78,9 +79,14 @@ def quotation(ctx, x):
     old = s in ("sent", "approved") and x.valid_until < date.today()
     whs = [dict(value=w.id, label=w.name) for w in find(ctx, m.Warehouse, m.Warehouse.active)]
     sibs = [q for q in find(ctx, m.Quotation, m.Quotation.no == x.no) if q.id != x.id]
+    live, free, lines = s not in ("converted", "rejected", "expired", "superseded"), stock.available(ctx.db, ctx.cid, [i.product_id for i in x.items]), []
+    for i in x.items:
+        got = max(free[i.product_id], ZERO)
+        lines.append(sale_line(P, i) | dict(in_stock=got, out_stock=max(i.qty - got, ZERO)))
+    waiting = [t for t in tickets(ctx, x) if t.status != "cancelled"]
     return document(ctx, x, f"Quotation for {k.name}", ["draft", "pending_approval", "approved", "sent", "accepted", "converted"], [
         fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.quote_on, "date"), fact("Valid until", x.valid_until, "date"), fact("Revision", x.revision), fact("Largest discount", x.max_discount_pct, "pct"),
-        fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason)], [col("photo", "Photo", "photo"), *SALE], [sale_line(P, i) for i in x.items], [
+        fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason)], [col("photo", "Photo", "photo"), *SALE[:3], *([col("in_stock", "In stock", "qty"), col("out_stock", "Out of stock", "qty")] if live else []), *SALE[3:]], lines, [
         act(ctx, "submit", "Submit for approval", f"/quotations/{x.id}/submit", s == "draft", "quotation.edit", "primary", icon="send"),
         act(ctx, "edit", "Edit", f"goto:/app/sales/quotations/{x.id}/edit", s == "draft", "quotation.edit"),
         act(ctx, "send", "Mark as sent", f"/quotations/{x.id}/send", s == "approved" and not old, "quotation.edit", "primary", icon="send"),
@@ -88,7 +94,7 @@ def quotation(ctx, x):
         act(ctx, "decline", "Customer declined", f"/quotations/{x.id}/decline", s == "sent", "quotation.edit", "danger", REASON),
         act(ctx, "convert", "Create sales order", f"/quotations/{x.id}/convert", s == "accepted", "order.edit", "primary", [F("warehouse_id", "Send from", "select", options=whs, required=True), F("deliver_by", "Deliver by", "date"), F("delivery_address", "Delivery address", "textarea", value=next((a.line for a in k.addresses if a.kind == "shipping"), None)), F("customer_ref", "Customer's order number")], icon="shopping-cart"),
         act(ctx, "revise", "Revise", f"/quotations/{x.id}/revise", s in ("approved", "sent", "rejected", "expired"), "quotation.edit", icon="copy")],
-        [*[link_to(q, f"Revision {q.revision}") for q in sibs], *[link_to(o, "Sales order") for o in find(ctx, m.SalesOrder, m.SalesOrder.quotation_id == x.id)]], sums(x), pdf=True, flags=[dict(tone="warn", text="The validity date has passed. Revise it to continue.") if old else None])
+        [*[link_to(t, "No-stock ticket") for t in waiting], *[link_to(q, f"Revision {q.revision}") for q in sibs], *[link_to(o, "Sales order") for o in find(ctx, m.SalesOrder, m.SalesOrder.quotation_id == x.id)]], sums(x), pdf=True, flags=[dict(tone="warn", text="The validity date has passed. Revise it to continue.") if old else None])
 
 
 @builds("order")
@@ -211,8 +217,10 @@ def pack(ctx, x):
         SKU + [col("qty", "Packed", "qty")], [pl(P, i, qty=i.picked) for i in t.items if i.picked], [
         act(ctx, "invoice", "Post tax invoice", f"/packs/{x.id}/invoice", not inv and not done, "invoice.post", "primary", [F("eway_no", "E-way bill number, if you have it", hint="12 digits from the GST e-way portal")], icon="receipt-text"),
         act(ctx, "eway", "Add e-way bill number", f"/invoices/{inv.id if inv else 0}/eway", bool(inv) and not inv.eway_no and not done, "invoice.post", "primary" if why else "default", [F("eway_no", "12-digit number from the GST e-way portal", required=True)]),
-        act(ctx, "dispatch", "Dispatch", f"/packs/{x.id}/dispatch", not done and not why, "dispatch.do", "primary", [F("transporter", "Transporter", required=True), F("vehicle_no", "Vehicle number"), F("driver", "Driver"), F("tracking_no", "Tracking number")], icon="truck")],
-        [link_to(o, "Sales order"), link_to(t, "Pick"), link_to(inv, "Tax invoice") if inv else None, *[link_to(d, "Dispatch") for d in find(ctx, m.DispatchRecord, m.DispatchRecord.pack_id == x.id)]], pdf=True, flags=[dict(tone="warn", text=f"Gate closed: {w}") for w in why] if not done else [])
+        act(ctx, "hold", "Hold", f"/packs/{x.id}/hold", x.status == "packed", "dispatch.do", "default", [F("reason", "Why must it wait?", required=True)], icon="lock"),
+        act(ctx, "release", "Release", f"/packs/{x.id}/release", x.status == "held", "dispatch.do", "primary", icon="check"),
+        act(ctx, "dispatch", "Dispatch", f"/packs/{x.id}/dispatch", x.status == "packed" and not why, "dispatch.do", "primary", [F("transporter", "Transporter", required=True), F("vehicle_no", "Vehicle number"), F("driver", "Driver"), F("tracking_no", "Tracking number")], icon="truck")],
+        [link_to(o, "Sales order"), link_to(t, "Pick"), link_to(inv, "Tax invoice") if inv else None, *[link_to(d, "Dispatch") for d in find(ctx, m.DispatchRecord, m.DispatchRecord.pack_id == x.id)]], pdf=True, flags=[dict(tone="warn", text=f"Gate closed: {w}") for w in ([*why, "It is on hold."] if x.status == "held" else why)] if not done else [])
 
 
 @builds("dispatch")

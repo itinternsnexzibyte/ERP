@@ -117,7 +117,7 @@ export function OwnerDay() {
 
 /** Attendance for the signed-in person, and the requests that everyone may make. */
 export function Mine() {
-  const { data: d, error, refetch } = useQuery({ queryKey: ['punch'], queryFn: () => api('/hr/today') }), list = useRegisters().filter((r) => r.mine)
+  const { data: d, error, refetch } = useQuery({ queryKey: ['punch'], queryFn: () => api('/hr/today') }), field = useDesk().desk === 'field', list = useRegisters().filter((r) => r.mine && !field)
   const [place, setPlace] = useState('office'), [spot, setSpot] = useState<GeolocationCoordinates | null>(null), [photo, setPhoto] = useState<File | null>(null), [note, setNote] = useState(''), [code, setCode] = useState(''), [got, setGot] = useState<any>(null), [busy, setBusy] = useState(false), [err, setErr] = useState(''), box = useRef<HTMLInputElement>(null), toast = useToast(), c = useQueryClient()
   const locate = () => new Promise<GeolocationCoordinates | null>((ok) => (navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => { setSpot(p.coords); ok(p.coords) }, () => ok(null), { enableHighAccuracy: true, timeout: 12000 }) : ok(null)))
   const mark = async () => {
@@ -133,7 +133,7 @@ export function Mine() {
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading />
   const r = d.record, done = !!r?.out_at
   return (
-    <Page title="Attendance and requests" sub={asDay(d.day)}>
+    <Page title={field ? 'Attendance' : 'Attendance and requests'} sub={asDay(d.day)}>
       <div className="grid items-start gap-4 lg:grid-cols-[420px_minmax(0,1fr)]">
         <Panel title="Today"><div className="grid gap-4 px-[18px] pt-1 pb-5">
           <dl className="grid grid-cols-2 gap-3">{[['In', r?.in_at], ['Out', r?.out_at]].map(([a, b]) => <div key={a} className="rounded-2xl p-4" style={{ background: 'var(--sunk)' }}><dt className="label">{a}</dt><dd className="display num text-[27px]">{b ?? '--:--'}</dd></div>)}</dl>
@@ -150,7 +150,7 @@ export function Mine() {
             <input className="input" placeholder="Note, if needed" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
             <Btn tone="primary" size="lg" busy={busy} onClick={mark}>{r ? 'Mark out' : 'Mark in'}</Btn></>}
         </div></Panel>
-        <div className="grid gap-3 sm:grid-cols-2">{list.map((x) => <Tile key={x.key} to={`/app/m/${x.key}`} icon={x.icon} title={x.many} text={x.help} />)}{!list.length && <Empty title="Nothing here yet" />}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{list.map((x) => <Tile key={x.key} to={`/app/m/${x.key}`} icon={x.icon} title={x.many} text={x.help} />)}{!list.length && !field && <Empty title="Nothing here yet" />}</div>
       </div>
     </Page>
   )

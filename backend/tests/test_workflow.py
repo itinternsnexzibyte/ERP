@@ -119,7 +119,7 @@ def books(w):
 
 def test_every_screen_and_report_answers(w):
     o = w.owner
-    for d in ("owner", "sales", "sales/me", "inventory", "warehouse", "purchase", "purchase/me", "accounts"):
+    for d in ("owner", "sales", "sales/me", "inventory", "purchase", "accounts"):
         for period in ("today", "month", "quarter", "year"):
             assert o.get(f"/dashboards/{d}", period=period)
     for r in o.get("/reports")["items"]:

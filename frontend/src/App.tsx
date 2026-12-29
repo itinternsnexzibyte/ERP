@@ -10,8 +10,11 @@ const Landing = lazy(() => import('./pages/Landing')), Dashboards = lazy(() => i
 const Login = pick(auth, 'Login'), Forgot = pick(auth, 'Forgot'), Reset = pick(auth, 'Reset'), SignUp = pick(auth, 'SignUp'), FirstPassword = pick(auth, 'FirstPassword')
 const Doc = lazy(() => import('./pages/Doc')), lists = () => import('./pages/lists'), dash = () => import('./pages/dashboards')
 const List = pick(lists, 'List')
-const D = Object.fromEntries(['Owner', 'Sales', 'SalesMe', 'Inventory', 'WarehouseFloor', 'Purchase', 'Accounts'].map((n) => [n, pick(dash, n)]))
+const D = Object.fromEntries(['Owner', 'Accounts'].map((n) => [n, pick(dash, n)]))
 const sales = () => import('./pages/sales/screens'), stock = () => import('./pages/inventory/screens'), buy = () => import('./pages/purchase/screens'), acc = () => import('./pages/accounts/screens'), portal = () => import('./pages/portal/screens'), admin = () => import('./pages/admin/screens'), misc = () => import('./pages/misc')
+const desk = () => import('./pages/sales/desk'), F = Object.fromEntries(['Sales', 'SalesMe', 'Backorders', 'Team', 'DealerDesk', 'Share'].map((n) => [n, pick(desk, n)]))
+const buyDesk = () => import('./pages/purchase/desk'), Y = Object.fromEntries(['Purchase', 'Grn'].map((n) => [n, pick(buyDesk, n)]))
+const floor = () => import('./pages/inventory/desk'), H = Object.fromEntries(['Inventory', 'Receive', 'Pick', 'Dispatch', 'Health', 'Waiting'].map((n) => [n, pick(floor, n)]))
 const S = Object.fromEntries(['Lead', 'Customer', 'Pipeline', 'Followups', 'Visits', 'Targets'].map((n) => [n, pick(sales, n)]))
 const Builder = lazy(() => import('./pages/Builder'))
 const I = Object.fromEntries(['Product', 'Warehouses', 'ReceiveGoods'].map((n) => [n, pick(stock, n)]))
@@ -22,7 +25,7 @@ const Workflow = lazy(() => import('./pages/admin/Workflow'))
 const Z = Object.fromEntries(['Settings', 'Roles', 'Teams', 'PriceLists', 'Setup'].map((n) => [n, pick(admin, n)]))
 const boards = () => import('./pages/boards'), dealer = () => import('./pages/dealer'), ai = () => import('./pages/Assistant')
 const B = Object.fromEntries(['Board', 'Modules', 'AllBoards', 'AllModules', 'Sessions', 'OwnerDay', 'Mine'].map((n) => [n, pick(boards, n)]))
-const K = Object.fromEntries(['Home', 'Catalogue', 'Orders', 'Invoices', 'Statement', 'Payments', 'Schemes', 'Questions', 'Document'].map((n) => [n, pick(dealer, n)]))
+const K = Object.fromEntries(['Home', 'Ledger', 'Orders', 'Payments', 'Targets', 'Documents', 'Document'].map((n) => [n, pick(dealer, n)]))
 const Assistant = pick(ai, 'Assistant'), AiCalls = pick(ai, 'AiCalls'), Register = lazy(() => import('./pages/Register'))
 const BOARDS: [string, string][] = [['hr', 'hr'], ['performance', 'performance'], ['bank', 'bank'], ['make', 'make'], ['service', 'service'], ['marketing', 'marketing'], ['audit', 'audit'], ['system', 'admin']]
 const M = Object.fromEntries(['Approvals', 'Reports', 'Notifications', 'Account'].map((n) => [n, pick(misc, n)]))
@@ -66,8 +69,12 @@ export default function App() {
           {BOARDS.map(([k, a]) => <Route key={k} path={k} element={<B.Board key={k} of={k} area={a} />} />)}
           <Route path="marketing/ai-calls" element={<AiCalls />} />
           <Route path="system/sessions" element={<B.Sessions />} />
-          <Route path="sales" element={<><D.Sales /><B.Modules area="sales" /></>} />
-          <Route path="sales/me" element={<D.SalesMe />} />
+          <Route path="sales" element={<F.Sales />} />
+          <Route path="sales/me" element={<F.SalesMe />} />
+          <Route path="sales/backorders" element={<F.Backorders />} />
+          <Route path="sales/team" element={<F.Team />} />
+          <Route path="sales/dealer-orders" element={<F.DealerDesk />} />
+          <Route path="sales/share" element={<F.Share />} />
           <Route path="sales/leads/:id" element={<Keyed of={S.Lead} />} />
           <Route path="sales/customers/:id" element={<Keyed of={S.Customer} />} />
           <Route path="sales/pipeline" element={<S.Pipeline />} />
@@ -76,7 +83,12 @@ export default function App() {
           <Route path="sales/targets" element={<S.Targets />} />
           <Route path="sales/quotations/:id/edit" element={<Keyed of={Builder} kind="quotation" />} />
           <Route path="sales/orders/:id/edit" element={<Keyed of={Builder} kind="order" />} />
-          <Route path="inventory" element={<><D.Inventory /><B.Modules area="inventory" /></>} />
+          <Route path="inventory" element={<H.Inventory />} />
+          <Route path="inventory/receive" element={<H.Receive />} />
+          <Route path="inventory/pick" element={<H.Pick />} />
+          <Route path="inventory/dispatch" element={<H.Dispatch />} />
+          <Route path="inventory/health" element={<H.Health />} />
+          <Route path="inventory/backorders" element={<H.Waiting />} />
           <Route path="inventory/products/:id" element={<Keyed of={I.Product} />} />
           <Route path="inventory/reorder" element={<P.Reorder />} />
           <Route path="marketing/followups" element={<S.Followups />} />
@@ -84,9 +96,10 @@ export default function App() {
           <Route path="audit/books" element={<A.Books />} />
           <Route path="inventory/warehouses" element={<I.Warehouses />} />
           <Route path="inventory/receipts/new" element={<I.ReceiveGoods />} />
-          <Route path="warehouse" element={<D.WarehouseFloor />} />
-          <Route path="purchase" element={<><D.Purchase /><B.Modules area="purchase" /></>} />
-          <Route path="purchase/me" element={<D.Purchase mine />} />
+          <Route path="warehouse" element={<Navigate to="/app/inventory" replace />} />
+          <Route path="purchase" element={<Y.Purchase />} />
+          <Route path="purchase/grn" element={<Y.Grn />} />
+          <Route path="purchase/me" element={<Navigate to="/app/purchase" replace />} />
           <Route path="purchase/reorder" element={<P.Reorder />} />
           <Route path="purchase/suppliers/:id" element={<Keyed of={P.Supplier} />} />
           <Route path="purchase/requisitions/:id/edit" element={<Keyed of={Builder} kind="requisition" />} />
@@ -123,7 +136,7 @@ export default function App() {
         </Route>
         <Route path="/dealer" element={<Guard portal="dealer"><Shell portal="dealer" /></Guard>}>
           <Route index element={<K.Home />} />
-          {(['Catalogue', 'Orders', 'Invoices', 'Statement', 'Payments', 'Schemes', 'Questions'] as const).map((n) => { const X = K[n]; return <Route key={n} path={n.toLowerCase()} element={<X />} /> })}
+          {(['Ledger', 'Orders', 'Payments', 'Targets', 'Documents'] as const).map((n) => { const X = K[n]; return <Route key={n} path={n.toLowerCase()} element={<X />} /> })}
           <Route path="doc/:type/:id" element={<K.Document />} />
           <Route path="notifications" element={<M.Notifications />} />
           <Route path="account" element={<M.Account />} />

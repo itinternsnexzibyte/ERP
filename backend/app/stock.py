@@ -200,9 +200,11 @@ def allocate_backorders(ctx, warehouse_id, product_ids):
         if got := reserve_item(ctx, order, item):
             helped.setdefault(order.id, [order, ZERO])[1] += got
     for order, got in helped.values():
-        notify(ctx, f"Stock arrived for {order.no}", f"{got.normalize():f} units are now held for this order.", f"/app/doc/order/{order.id}", "good", users=[order.owner_id])
+        notify(ctx, f"Stock arrived for {order.no}", f"{got.normalize():f} units are now held for this order.", f"/app/doc/order/{order.id}", "good", users=[order.owner_id], perm="sales.dashboard")
         notify(ctx, f"{order.no} is ready to pick", "Backordered stock has arrived.", f"/app/doc/order/{order.id}", perm="pick.do", warehouse_id=warehouse_id)
         emit(ctx.db, ctx.cid, "order", order.id)
+    from .nostock import arrived
+    arrived(ctx, product_ids)
     return len(helped)
 
 
@@ -215,8 +217,8 @@ def warn_low(ctx, warehouse_id, product_id):
     free = b.on_hand - b.reserved - b.blocked if b else ZERO
     if free <= rule.reorder_level:
         name = ctx.db.scalar(select(m.Product.name).where(m.Product.id == product_id))
-        notify(ctx, f"Low stock: {name}", f"{free.normalize():f} free, reorder level {rule.reorder_level.normalize():f}.", "/app/purchase/reorder", "warn",
-               perm="reorder.manage", dedupe=f"low:{warehouse_id}:{product_id}:{now():%Y-%m-%d}")
+        notify(ctx, f"Low stock: {name}", f"{free.normalize():f} free, reorder level {rule.reorder_level.normalize():f}.", "/app/inventory/health?kind=low", "warn",
+               perm="inventory.dashboard", warehouse_id=warehouse_id, dedupe=f"low:{warehouse_id}:{product_id}:{now():%Y-%m-%d}")
 
 
 def suggestions(ctx, warehouse_id=None):

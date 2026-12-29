@@ -266,6 +266,7 @@ SETTINGS = {
     "esi_employer_pct": (3.25, "ESI from the company, % of gross", "", "number"),
     "esi_limit": (21000, "ESI applies up to this gross pay", "", "number"),
     "low_margin_pct": (5, "Alert when a day's margin is below this, %", "", "number"),
+    "rate_alert_pct": (10, "Alert when a purchase rate differs from the last one by more than, %", "", "number"),
     "slow_days": (60, "Slow-moving after this many days without a dispatch", "", "number"),
 }
 

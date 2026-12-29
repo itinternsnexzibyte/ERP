@@ -19,6 +19,7 @@
 - **Field sales without internet.** Check-ins, check-outs, finished follow-ups and new leads are saved on the phone and sent by themselves later, with the time they were done. Pages opened earlier can still be read. The first opening on a phone needs internet. New orders, attendance and photos do too.
 - **One-time code for attendance in the field.** It goes to the person's e-mail once `SMTP_*` is set, and is shown in the app until then. The owner can switch it off under Rules and company.
 - **Your own workflows.** Under Administration, Workflows: choose what starts it and drag approvals, tasks, messages and waiting days into order. The record waits until the approval is given.
+- **Stock on the quotation.** Each product shows what is in stock and what is out of stock. If something is missing, saving the quotation raises a ticket to Inventory, who can ask Purchase to buy it. The salesperson is told when it arrives. The customer's copy shows none of this.
 - **Supplier Portal** has its own ready login and Autofill bar.
 
 ## How an order moves
@@ -37,11 +38,11 @@ Each dashboard stands alone: it shows only its own pages, and an invoice opens i
 |---|---|
 | **Owner Command Centre** | The whole company, a daily report of thirty figures, alerts, every other dashboard |
 | **Accounts** | Invoices, receipts, payments, vouchers, expenses, GST, TDS, budgets, assets, final accounts |
-| **Sales Manager** | Leads, pipeline, quotations, orders, targets, schemes, contracts, price lists, collections |
-| **Employee and Field Sales** | My day, visits on a map, follow-ups, attendance, expense claims |
-| **Dealer Portal** | Own prices, orders, invoices, statement, payments, schemes, questions |
-| **Purchase** | Requisitions, requests to suppliers, comparison, orders, invoice matching, claims |
-| **Inventory and Warehouse** | Receive, inspect, store, pick, pack, dispatch, count, transfer, reorder, labels |
+| **Sales Manager** | Pipeline board, quotations, orders, backorder tracker, team performance, dealer order desk |
+| **Employee and Field Sales** | My day, customers with ledger and ageing, quick order, PDF share centre, attendance, my targets |
+| **Dealer Portal** | Home, ledger and ageing, orders, payment submission, targets and purchases, documents |
+| **Purchase** | Requisition review, purchase order entry with price guidance, goods receipts, supplier view |
+| **Inventory and Warehouse** | Receive goods, pick and pack, dispatch, count, stock ledger, stock by location |
 | **HR and Payroll** | Employees, attendance, leave, shifts, hiring, payroll, payslips |
 | **Employee Performance** | Scorecards, targets reached, reviews, training |
 | **Banking and Treasury** | Accounts, statement matching, cheques, settlements, loans, cash ahead |

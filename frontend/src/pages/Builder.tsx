@@ -7,7 +7,8 @@ import { api } from '@/lib/api'
 import { money, plus, qty, shortDay } from '@/lib/format'
 import { useLookups } from '@/lib/session'
 import { Field, pack, Picker, useDebounced, type FieldDef } from '@/ui/form'
-import { Btn, cx, Failed, Flag, Loading, Panel, problem, useToast } from '@/ui/kit'
+import { Btn, Failed, Flag, Loading, Panel, problem, useToast } from '@/ui/kit'
+import { GuidePanel } from './purchase/desk'
 
 type Kind = 'quotation' | 'order' | 'requisition' | 'rfq' | 'po'
 interface Line { key: number; product_id: number | null; qty: number | null; unit_price: number | null; discount_pct: number | null; tax_rate?: number; name?: string }
@@ -21,6 +22,12 @@ const KIND: Record<Kind, { title: string; path: string; sale?: boolean; buy?: bo
 }
 const Num = ({ v, set, label, w = 92 }: { v: number | null; set: (n: number | null) => void; label: string; w?: number }) => <label className="grid gap-1" style={{ width: w }}><span className="label">{label}</span><input className="input input-sm num" type="number" step="any" min={0} inputMode="decimal" value={v ?? ''} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} onWheel={(e) => e.currentTarget.blur()} /></label>
 
+/** What is there and what is missing, side by side. */
+const StockTags = ({ asked, free }: { asked: number; free: number }) => { const f = Math.max(Number(free), 0), miss = Math.max(asked - f, 0); return <span className="flex gap-2"><span className={`tag ${f ? 'tag-good' : ''}`}>In stock {qty(f)}</span><span className={`tag ${miss ? 'tag-bad' : ''}`}>Out of stock {qty(miss)}</span></span> }
+const StockList = ({ title, tone, rows, empty }: { title: string; tone: 'good' | 'bad'; rows: { id: number; name: string; n: number }[]; empty: string }) => (
+  <section><h3 className="mb-1.5 flex items-center gap-2 !text-[15px]" style={{ color: `var(--${tone})` }}>{title}</h3>
+    {rows.length ? <ul className="grid gap-1.5">{rows.map((r) => <li key={r.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{r.name}</span><b className="num">{qty(r.n)}</b></li>)}</ul> : <p className="soft text-[13.5px]">{empty}</p>}</section>
+)
 /** Builder for every document with product lines. Prices, free stock, credit and past rates come from the server while you type. */
 export default function Builder({ kind }: { kind: Kind }) {
   const { id = 'new' } = useParams(), [sp] = useSearchParams(), fresh = id === 'new', K = KIND[kind], look = useLookups(), nav = useNavigate(), client = useQueryClient(), toast = useToast()
@@ -41,6 +48,8 @@ export default function Builder({ kind }: { kind: Kind }) {
   const check = useQuery({ queryKey: ['price', ask], queryFn: () => api('/price-check', JSON.parse(ask)), enabled: !!K.sale && JSON.parse(ask).lines.length > 0, placeholderData: (p: any) => p }).data
   const guide = useQuery({ queryKey: ['guide', v?.supplier_id, v?.warehouse_id, filled.map((i) => i.product_id).join()], enabled: !!K.buy && filled.length > 0, placeholderData: (p: any) => p, queryFn: () => Promise.all(filled.map((i) => api(`/price-guide?product_id=${i.product_id}${v?.supplier_id ? `&supplier_id=${v.supplier_id}` : ''}${v?.warehouse_id ? `&warehouse_id=${v.warehouse_id}` : ''}`))) }).data as any[] | undefined
   const fact = (i: Line) => (K.sale ? check?.lines.find((x: any) => x.product_id === i.product_id) : guide?.find((x) => x.product_id === i.product_id))
+  // One product may stand on two lines, so its stock is shared out over all of them.
+  const stock = K.sale ? [...new Set(filled.map((i) => i.product_id))].flatMap((pid) => { const f = check?.lines.find((x: any) => x.product_id === pid), asked = filled.filter((i) => i.product_id === pid).reduce((a, i) => a + Number(i.qty ?? 0), 0), free = Math.max(Number(f?.free ?? 0), 0); return f ? [{ id: pid as number, name: f.name as string, have: free, miss: Math.max(asked - free, 0) }] : [] }) : []
   const price = (i: Line) => Number(i.unit_price ?? (K.sale ? fact(i)?.price : fact(i)?.agreed ?? fact(i)?.standard_cost) ?? 0)
   const tax = (i: Line) => Number(fact(i)?.tax_rate ?? i.tax_rate ?? 0), amt = (i: Line) => Number(i.qty ?? 0) * price(i) * (1 - Number(i.discount_pct ?? 0) / 100)
   const sub = filled.reduce((a, i) => a + amt(i), 0), gst = filled.reduce((a, i) => a + (amt(i) * tax(i)) / 100, 0), extra = Number(v?.freight ?? 0) + Number(v?.other_charges ?? 0)
@@ -58,6 +67,7 @@ export default function Builder({ kind }: { kind: Kind }) {
     try {
       const r = await api(K.path + (fresh ? '' : `/${id}`), { ...pack(fields, v), ...(kind === 'quotation' && sp.get('opportunity_id') ? { opportunity_id: Number(sp.get('opportunity_id')) } : old.data?.edit?.opportunity_id ? { opportunity_id: old.data.edit.opportunity_id } : {}), items }, fresh ? 'POST' : 'PUT'), rid = r.id ?? id
       if (then) await api(`${K.path}/${rid}/${then}`, {}).catch((e) => toast(`Saved as a draft. ${problem(e)}`, 'bad'))
+      if (r.tickets?.length) toast(`Inventory has been told: ${r.tickets.map((t: any) => t.no).join(', ')}`)
       client.invalidateQueries(); nav(`/app/doc/${kind}/${rid}`, { replace: true })
     } catch (e: any) { setErr(problem(e)); setBad(e.data?.fields ?? {}) }
   }
@@ -82,8 +92,8 @@ export default function Builder({ kind }: { kind: Kind }) {
                         {K.priced && <><Num v={i.unit_price ?? (f ? price(i) : null)} set={(n) => set(i.key, { unit_price: n })} label="Rate" w={106} /><Num v={i.discount_pct} set={(n) => set(i.key, { discount_pct: n })} label="Discount %" /><span className="num w-28 pb-1.5 text-right font-bold">{money(amt(i))}</span></>}
                         <button className="icon-btn !size-8 mb-0.5" onClick={() => setLines((x) => (x.length > 1 ? x.filter((y) => y.key !== i.key) : [line()]))} aria-label="Remove this line"><Trash2 size={16} /></button>
                       </div>
-                      {f && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-                        {K.sale ? <><span className={cx('font-semibold')} style={{ color: short ? 'var(--warn)' : 'var(--good)' }}>{qty(f.free)} free here{short && `, ${qty(Number(i.qty) - f.free)} short`}</span>{f.elsewhere > 0 && <span className="soft">{qty(f.elsewhere)} in other warehouses</span>}{f.incoming > 0 && <span className="soft">{qty(f.incoming)} on the way</span>}{over && <span className="font-semibold" style={{ color: 'var(--warn)' }}>Above the {f.max_discount}% limit, needs approval</span>}{short && f.alternatives?.map((a: any) => <button key={a.id ?? a.product_id} className="linkish" onClick={() => set(i.key, { product_id: a.id ?? a.product_id, unit_price: null })}>Use {a.name} ({qty(a.free)} free)</button>)}</>
+                      {f && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
+                        {K.sale ? <><StockTags asked={Number(i.qty ?? 0)} free={f.free} />{f.elsewhere > 0 && <span className="soft">{qty(f.elsewhere)} in other warehouses</span>}{f.incoming > 0 && <span className="soft">{qty(f.incoming)} on the way</span>}{over && <span className="font-semibold" style={{ color: 'var(--warn)' }}>Above the {f.max_discount}% limit, needs approval</span>}{short && f.alternatives?.map((a: any) => <button key={a.id ?? a.product_id} className="linkish" onClick={() => set(i.key, { product_id: a.id ?? a.product_id, unit_price: null })}>Use {a.name} ({qty(a.free)} free)</button>)}</>
                           : <><span className="soft">{qty(f.free)} free</span><span className="soft">{qty(f.incoming)} on order</span>{f.unmet > 0 && <span className="font-semibold" style={{ color: 'var(--warn)' }}>{qty(f.unmet)} promised to customers</span>}{f.agreed && <span className="soft">Agreed rate {money(f.agreed)}</span>}{f.history?.[0] && <span className="soft">Last bought {shortDay(f.history[0].order_on)} from {f.history[0].supplier} at {money(f.history[0].rate)}</span>}</>}
                       </div>}
                     </motion.li>
@@ -92,12 +102,18 @@ export default function Builder({ kind }: { kind: Kind }) {
               <Btn className="mt-3" onClick={() => setLines((x) => [...x, line()])}><Plus size={16} />Add a product</Btn>
             </ul>
           </Panel>
+          {kind === 'po' && guide && <GuidePanel facts={guide} />}
         </div>
         <aside className="grid gap-4 xl:sticky xl:top-5">
           <Panel title="Summary" i={2}><div className="grid gap-2 px-[18px] pt-1 pb-[18px]">
             {K.priced ? <><p className="flex justify-between"><span className="soft">Goods</span><span className="num">{money(sub)}</span></p><p className="flex justify-between"><span className="soft">GST</span><span className="num">{money(gst)}</span></p>{extra > 0 && <p className="flex justify-between"><span className="soft">Freight and other</span><span className="num">{money(extra)}</span></p>}<p className="display flex justify-between border-t pt-3 text-[23px] rule"><span>Total</span><motion.span key={Math.round(sub + gst + extra)} initial={{ y: -8, opacity: 0.4 }} animate={{ y: 0, opacity: 1 }} className="num">{money(sub + gst + extra)}</motion.span></p></> : <p className="flex justify-between"><span className="soft">Products</span><b className="num">{filled.length}</b></p>}
             <div className="mt-3 grid gap-2"><Btn tone="primary" size="lg" go onClick={() => save(next[0])}>{next[1]}</Btn><Btn onClick={() => save()}>Save as draft</Btn></div>
           </div></Panel>
+          {K.sale && <Panel title="Stock" i={3}><div className="grid gap-4 px-[18px] pt-1 pb-[18px]" aria-live="polite">
+            <StockList title="In stock" tone="good" empty="Nothing yet." rows={stock.filter((x) => x.have > 0).map((x) => ({ id: x.id, name: x.name, n: x.have }))} />
+            <StockList title="Out of stock" tone="bad" empty="Nothing is missing." rows={stock.filter((x) => x.miss > 0).map((x) => ({ id: x.id, name: x.name, n: x.miss }))} />
+            {kind === 'quotation' && stock.some((x) => x.miss > 0) && <p className="soft text-[13.5px]">When you save, a ticket goes to Inventory for what is missing.</p>}
+          </div></Panel>}
           {K.sale && v.customer_id && check?.credit && <Panel title="Customer credit"><div className="grid gap-1.5 px-[18px] pb-4">{check.credit.blocked && <Flag tone="bad">Past the credit rule. The order will need release.</Flag>}<p className="flex justify-between"><span className="soft">Owes now</span><b className="num">{money(check.credit.outstanding)}</b></p><p className="flex justify-between"><span className="soft">Overdue</span><b className="num">{money(check.credit.overdue)}</b></p>{check.credit.limit > 0 && <p className="flex justify-between"><span className="soft">Credit left</span><b className="num">{money(check.credit.available)}</b></p>}</div></Panel>}
         </aside>
       </div>

@@ -200,6 +200,46 @@ def test_bank_statement_import_and_match(w):
     books_ok(w)
 
 
+def d5(w, c, k, other, pid, order, theirs):
+    """Dashboard D5, block by block, and its four alerts."""
+    from datetime import timedelta
+    from app import dealer_api, models as m
+    from app.core import build_ctx
+    from app.db import SessionLocal
+    d = c.get("/dealer/dashboard")
+    assert set(d) - {"name", "phone", "voice", "gateway"} == {"account", "orders", "payments", "notes", "targets", "schemes", "products"}
+    assert not d["gateway"] and len(d["account"]["ageing"]) == 4 and d["payments"][0]["receipt"]
+    r = c.c.get(f"/api/dealer/pdf/receipt/{d['payments'][0]['receipt_id']}")
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"
+    for path in ("/dealer/price-list", "/dealer/ledger?export=pdf"):
+        assert c.c.get("/api" + path).content[:4] == b"%PDF"
+    assert {"price list", "statement"} <= {x["no"] for x in c.get("/dealer/documents", kind="log")["items"]}
+    w.stock(pid, 10)
+    w.sales_manager.post(f"/orders/{order}/confirm", override_reason="Dealer order")
+    g = new(w, "dealer_target", customer_id=k, on_date=T, due_on=T, amount=1000, title="This month")
+    x = c.get("/dealer/purchases")["targets"][0]
+    assert (float(x["target"]), float(x["done"]), float(x["left"])) == (1000, 0, 1000) and g
+    s = new(w, "scheme", title="Buy more", on_date=T, due_on=T, lines=[dict(from_amount=100, pct=2)])
+    do(w, "scheme", s, "start")
+    with SessionLocal() as db:  # the statement alert belongs to the first days of a month
+        who = w.owner.get("/auth/me")
+        last = date.today().replace(day=1) - timedelta(days=1)
+        inv = m.SalesInvoice(company_id=who["company"]["id"], no="OLD-1", customer_id=k, owner_id=who["id"], invoice_on=last, due_on=last, subtotal=100, total=100, status="posted")
+        db.add(inv)
+        db.flush()
+        real, dealer_api.date = dealer_api.date, type("D", (date,), {"today": classmethod(lambda cls: date.today().replace(day=1))})
+        dealer_api.statements_ready(build_ctx(db, who["id"], who["company"]["id"]))
+        dealer_api.date = real
+        db.flush()
+        said = [t for t, in db.query(m.Notification.title).filter(m.Notification.title.like("Your statement%"))]
+        db.rollback()
+    assert said
+    heard = " ".join(n["title"] for n in c.get("/notifications")["items"])
+    for say in ("is confirmed", "Your payment was received", "Scheme started: Buy more"):
+        assert say in heard
+    c.get(f"/dealer/pdf/invoice/{theirs}", 404)
+
+
 def test_dealer_portal_shows_only_their_own(w, pid):
     k, other = w.customer(), w.customer()
     from app import models as m
@@ -231,10 +271,7 @@ def test_dealer_portal_shows_only_their_own(w, pid):
     x = w.owner.get("/m/dealer_payment")["items"][0]["id"]
     do(w, "dealer_payment", x, "verify", who=w.accountant)
     assert w.owner.get("/receipts", customer_id=k)["total"] == 1
-    c.post("/dealer/tickets", title="Where is my order?")
-    assert c.get("/dealer/tickets")["items"][0]["status"] == "open"
-    for p in ("dashboard", "schemes", "statement", "payments", "invoices"):
-        c.get(f"/dealer/{p}")
+    d5(w, c, k, other, pid, o["id"], theirs)
     books_ok(w)
 
 

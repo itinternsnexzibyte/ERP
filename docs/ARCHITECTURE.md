@@ -27,7 +27,9 @@ The browser holds no business rules. The server decides which figures, columns, 
 | `sales_api.py`, `inventory_api.py`, `purchase_api.py`, `accounts_api.py` | One per department |
 | `portal_api.py` | Supplier portal, always limited to the signed-in supplier |
 | `docs_api.py` | What a document page shows and which actions are allowed now |
-| `dash_api.py`, `reports_api.py` | Dashboards and reports |
+| `sales_desk.py`, `purchase_desk.py`, `stock_desk.py`, `dealer_api.py` | Dashboards 3 to 7, with the module number beside each block |
+| `nostock.py` | Tickets for products missing on a quotation |
+| `dash_api.py`, `reports_api.py` | The other dashboards and the reports |
 | `pdf.py`, `export.py` | PDF, Excel, CSV |
 | `jobs.py` | Work done on a timer |
 

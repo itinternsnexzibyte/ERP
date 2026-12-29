@@ -1,15 +1,16 @@
 """Dealer portal. Every query is tied to the signed-in dealer's own customer record. A dealer asks; the company confirms."""
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, Depends
 from sqlalchemy import func, or_, select
 
 from . import docs_api, flows, models as m, photos
-from .core import C, Ctx, ListQ, fail, listing, need, notify
-from .dash_api import kpi
+from .core import C, Ctx, ListQ, ON_STATUS, fail, listing, need, notify
+from .dash_api import span
 from .engine import R, find, make
+from .export import table_file
 from .ledger import OWED
 from .sales_api import LineIn, OrderIn, create_order, price_for
 
@@ -22,20 +23,109 @@ def me(ctx):
     return ctx.get(m.Customer, ctx.profile.customer_id or fail("This login is not linked to a dealer.", 403))
 
 
+def ageing(ctx, k):
+    age = date.today() - I.invoice_on
+    parts = (("0 to 15 days", age <= 15), ("16 to 30 days", age.between(16, 30)), ("31 to 60 days", age.between(31, 60)), ("Over 60 days", age > 60))
+    x = ctx.db.execute(select(*[func.coalesce(func.sum(OWED).filter(c), 0) for _, c in parts]).where(I.company_id == ctx.cid, I.customer_id == k.id, OWED > 0)).one()
+    return [dict(label=a, value=v) for (a, _), v in zip(parts, x)]
+
+
+def order_times(ctx, k, limit=200):
+    """My orders with the time from placing one until all of it was dispatched."""
+    H = m.StatusHistory
+    sent = select(func.min(H.at)).where(H.company_id == O.company_id, H.doc_type == "order", H.doc_id == O.id, H.to_status == "dispatched").correlate(O).scalar_subquery()
+    return [dict(id=a, no=b, on=c, total=d, status=e, hours=round((f - c).total_seconds() / 3600, 1) if f else None) for a, b, c, d, e, f in
+            ctx.db.execute(select(O.id, O.no, O.created_at, O.total, O.status, sent).where(O.company_id == ctx.cid, O.customer_id == k.id).order_by(O.id.desc()).limit(limit))]
+
+
+def bought(ctx, k, a, b, limit=100):
+    II, P = m.SalesInvoiceItem, m.Product
+    return [dict(id=x, label=y, qty=q, value=v) for x, y, q, v in ctx.db.execute(select(P.id, P.name, func.sum(II.qty), func.sum(II.amount)).join(II, II.product_id == P.id).join(I, I.id == II.invoice_id)
+            .where(I.company_id == ctx.cid, I.customer_id == k.id, I.invoice_on.between(a, b)).group_by(P.id, P.name).order_by(func.sum(II.amount).desc()).limit(limit))]
+
+
+def goals(ctx, k):
+    out = []
+    for x in find(ctx, "dealer_target", R.status == "active", R.customer_id == k.id, R.on_date <= date.today(), R.due_on >= date.today()):
+        done = ctx.db.scalar(select(func.coalesce(func.sum(I.subtotal), 0)).where(I.company_id == ctx.cid, I.customer_id == k.id, I.invoice_on.between(x.on_date, x.due_on)))
+        out.append(dict(id=x.id, title=x.title or "Target", target=x.amount, done=done, left=max(x.amount - done, 0), starts=x.on_date, ends=x.due_on, link=f"/dealer/documents?kind=invoice&from={x.on_date}&to={x.due_on}"))
+    return out
+
+
+def credit_notes(ctx, k):
+    """Goods sent back and other credits, each with its reason."""
+    X = m.SalesReturn
+    a = [dict(id=x.id, kind="sales_return", no=x.no, on=x.posted_at.date(), reason=x.reason, amount=x.amount) for x in ctx.db.scalars(select(X).where(X.company_id == ctx.cid, X.customer_id == k.id, X.posted_at.is_not(None)))]
+    b = [dict(id=x.id, kind="note", no=x.no, on=x.on_date, reason=x.data.get("reason"), amount=round(float(x.amount) * (1 + float(x.data.get("tax_rate") or 0) / 100), 2)) for x in find(ctx, "note", R.customer_id == k.id, R.status == "posted", limit=500) if x.data.get("type") == "customer_credit"]
+    return sorted(a + b, key=lambda x: x["on"], reverse=True)
+
+
 @api.get("/dashboard")
-def dashboard(ctx: Ctx = use):
-    db, k = ctx.db, me(ctx)
-    mine = [I.company_id == ctx.cid, I.customer_id == k.id]
-    owed, late = db.execute(select(func.coalesce(func.sum(OWED), 0), func.coalesce(func.sum(OWED).filter(I.due_on < date.today()), 0)).where(*mine)).one()
-    busy = O.status.in_(("draft", "pending_approval", "confirmed", "processing"))
-    n, worth = db.execute(select(func.count(), func.coalesce(func.sum(O.total), 0)).where(O.company_id == ctx.cid, O.customer_id == k.id, busy)).one()
-    held = sum((float(x.data.get("left") or 0) for x in find(ctx, "advance", R.status == "active", R.customer_id == k.id)), 0.0)
-    month = func.to_char(I.invoice_on, "YYYY-MM")
-    t = find(ctx, "dealer_target", R.status == "active", R.customer_id == k.id, R.on_date <= date.today(), R.due_on >= date.today())
-    goals = [dict(title=x.title or "Target", target=x.amount, ends=x.due_on, done=db.scalar(select(func.coalesce(func.sum(I.subtotal), 0)).where(*mine, I.invoice_on.between(x.on_date, x.due_on)))) for x in t]
-    kpis = [kpi("owed", "You owe", owed, "/dealer/invoices?open=1", "wallet", "money"), kpi("late", "Past due", late, "/dealer/invoices?overdue=1", "alarm-clock", "money", tone="bad" if late else None), kpi("orders", "Orders under way", n, "/dealer/orders", "shopping-cart"),
-            kpi("room", "Credit left", max(float(k.credit_limit - owed - worth), 0) if k.credit_limit else None, "/dealer/invoices", "gauge", "money", hint=None if k.credit_limit else "No limit is set"), kpi("held", "Advance with us", held, "/dealer/payments", "hand-coins", "money"), kpi("tickets", "Open questions", len(find(ctx, "ticket", R.customer_id == k.id, R.status == "open")), "/dealer/tickets", "message-square")]
-    return dict(name=k.name, person=ctx.user.name, kpis=kpis, targets=goals, schemes=schemes(ctx)["items"], bought=[dict(label=a, value=b) for a, b in db.execute(select(month, func.sum(I.subtotal)).where(*mine).group_by(month).order_by(month.desc()).limit(12)).all()][::-1])
+def dashboard(period: str = "month", ctx: Ctx = use):
+    """D5 of the specification: nine blocks, each only about the signed-in dealer."""
+    k, (a, b, _, _) = me(ctx), span(period)
+    d, times = ledger_of(ctx, k.id), order_times(ctx, k)
+    done = [x["hours"] for x in times if x["hours"] is not None]
+    return dict(name=k.name, phone=ctx.company.phone, voice=False, gateway=False,
+                account=dict(balance=d["balance"], ageing=ageing(ctx, k), last=d["items"][:3]),  # M18, M11
+                orders=dict(rows=times[:4], hours=round(sum(done) / len(done), 1) if done else None),  # M18
+                payments=payments(ctx)["items"][:3],  # M18, M12
+                notes=credit_notes(ctx, k)[:3],  # M06
+                targets=goals(ctx, k), schemes=schemes(ctx)["items"], products=bought(ctx, k, a, b, 6))  # M18
+
+
+@api.get("/ledger")
+def ledger(export: str = "", ctx: Ctx = use):
+    k = me(ctx)
+    d = ledger_of(ctx, k.id)
+    if export:
+        kept(ctx, "statement")
+        return table_file(f"Statement of {k.name}", cols(("date", "Date", "date"), ("what", "Entry", "text"), ("no", "Number", "text"), ("billed", "Billed", "money"), ("paid", "Paid", "money"), ("balance", "Balance", "money")), d["items"][::-1], "pdf", ctx.company.name)
+    return d | {"ageing": ageing(ctx, k), "notes": credit_notes(ctx, k)}
+
+
+@api.get("/purchases")
+def purchases(period: str = "month", ctx: Ctx = use):
+    k, (a, b, _, _) = me(ctx), span(period)
+    return dict(targets=goals(ctx, k), schemes=schemes(ctx)["items"], products=bought(ctx, k, a, b))
+
+
+@api.get("/purchases/{id}")
+def product_invoices(id: int, ctx: Ctx = use):
+    II = m.SalesInvoiceItem
+    return {"items": [dict(id=a, no=b, on=c, qty=q, rate=r) for a, b, c, q, r in ctx.db.execute(select(I.id, I.no, I.invoice_on, II.qty, II.unit_price).join(II, II.invoice_id == I.id).where(I.company_id == ctx.cid, I.customer_id == me(ctx).id, II.product_id == id).order_by(I.invoice_on.desc(), I.id.desc()).limit(100))]}
+
+
+# ---------------------------------------------------------------- downloads
+def cols(*x):
+    return [SimpleNamespace(key=a, label=b, kind=c) for a, b, c in x]
+
+
+def kept(ctx, what, id=None, no=None):
+    """Every download is written to the audit trail."""
+    ctx.db.add(m.AuditLog(company_id=ctx.cid, user_id=ctx.uid, action="download", entity=f"dealer_{what}", entity_id=id, changes={"file": no or what, "dealer": me(ctx).name}))
+
+
+@api.get("/documents")
+def documents(kind: str = "invoice", ctx: Ctx = use):
+    k = me(ctx)
+    if kind == "credit_note":
+        return {"items": credit_notes(ctx, k)}
+    if kind == "log":
+        X = m.AuditLog
+        return {"items": [dict(id=x.id, on=x.at, no=x.changes.get("file")) for x in ctx.db.scalars(select(X).where(X.company_id == ctx.cid, X.user_id == ctx.uid, X.action == "download").order_by(X.id.desc()).limit(50))]}
+    return {"items": [dict(id=x.id, kind="invoice", no=x.no, on=x.invoice_on, due=x.due_on, amount=x.total, owed=x.total - x.paid - x.credited, status=x.status) for x in ctx.db.scalars(select(I).where(I.company_id == ctx.cid, I.customer_id == k.id).order_by(I.invoice_on.desc(), I.id.desc()).limit(500))]}
+
+
+@api.get("/price-list")
+def price_list(ctx: Ctx = use):
+    k, P = me(ctx), m.Product
+    found = ctx.db.execute(select(P, m.ProductUnit.code).join(m.ProductUnit, m.ProductUnit.id == P.unit_id).where(P.active).order_by(P.name)).all()
+    lines = [dict(sku=p.sku, name=p.name, unit=u, price=v, tax=p.tax_rate) for p, u in found if (v := price_for(ctx, p, k, 1))]
+    if not lines:
+        fail("No product has a price yet.", 404)
+    kept(ctx, "price list")
+    return table_file(f"Price list for {k.name}", cols(("sku", "Code", "text"), ("name", "Product", "text"), ("unit", "Unit", "text"), ("price", "Your price before GST", "money"), ("tax", "GST %", "pct")), lines, "pdf", ctx.company.name)
 
 
 @api.get("/schemes")
@@ -85,20 +175,13 @@ def orders(q: ListQ = Depends(), ctx: Ctx = use):
                    O, [O.company_id == ctx.cid, O.customer_id == me(ctx).id], [O.no, O.customer_ref], {"status": O.status}, O.order_on)
 
 
-@api.get("/invoices")
-def invoices(q: ListQ = Depends(), ctx: Ctx = use):
-    return listing(ctx, q, "My invoices", [C("id", "", I.id, show=False), C("no", "Invoice", I.no, "doc:invoice"), C("invoice_on", "Date", I.invoice_on, "date"), C("due_on", "Due", I.due_on, "date"), C("total", "Total", I.total, "money", total=True), C("owed", "Still to pay", OWED, "money", total=True), C("status", "Status", I.status, "status")],
-                   I, [I.company_id == ctx.cid, I.customer_id == me(ctx).id], [I.no], {"status": I.status, "open": lambda v: OWED > 0, "overdue": lambda v: (OWED > 0) & (I.due_on < date.today())}, I.invoice_on)
-
-
-@api.get("/statement")
-def statement(ctx: Ctx = use):
+def ledger_of(ctx, customer_id):
     """Bills, payments and credits in date order with the running balance."""
     from .mis import q
     rows, left = q(ctx, """select on_, what, no, billed, paid from (select invoice_on on_, case kind when 'debit_note' then 'Debit note' else 'Invoice' end what, no, total billed, 0::numeric paid, 0 s from sales_invoices where company_id=:cid and customer_id=:k
         union all select received_on, 'Payment', no, 0, amount+discount, 1 from receipts where company_id=:cid and customer_id=:k and status='posted'
         union all select posted_at::date, 'Credit note', no, 0, amount, 1 from sales_returns where company_id=:cid and customer_id=:k and posted_at is not null
-        union all select on_date, 'Credit note', no, 0, amount+round(amount*coalesce((data->>'tax_rate')::numeric,0)/100,2), 1 from records where company_id=:cid and customer_id=:k and kind='note' and status='posted' and data->>'type'='customer_credit') x order by on_, s, no""", k=me(ctx).id), 0.0
+        union all select on_date, 'Credit note', no, 0, amount+round(amount*coalesce((data->>'tax_rate')::numeric,0)/100,2), 1 from records where company_id=:cid and customer_id=:k and kind='note' and status='posted' and data->>'type'='customer_credit') x order by on_, s, no""", k=customer_id), 0.0
     for i, r in enumerate(rows):
         left += float(r["billed"] or 0) - float(r["paid"] or 0)
         r.update(id=i, date=r.pop("on_"), balance=round(left, 2))
@@ -107,7 +190,7 @@ def statement(ctx: Ctx = use):
 
 @api.get("/payments")
 def payments(ctx: Ctx = use):
-    return {"items": [dict(id=x.id, no=x.no, on=x.on_date, amount=x.amount, method=x.data["method"], reference=x.data["reference"], status=x.status, reason=x.data.get("reason")) for x in find(ctx, "dealer_payment", R.customer_id == me(ctx).id, order=R.id.desc(), limit=200)]}
+    return {"items": [dict(id=x.id, no=x.no, on=x.on_date, amount=x.amount, method=x.data["method"], reference=x.data["reference"], status=x.status, reason=x.data.get("reason"), receipt=x.data.get("receipt"), receipt_id=ctx.db.scalar(select(m.Receipt.id).where(m.Receipt.company_id == ctx.cid, m.Receipt.no == x.data["receipt"])) if x.data.get("receipt") else None) for x in find(ctx, "dealer_payment", R.customer_id == me(ctx).id, order=R.id.desc(), limit=200)]}
 
 
 @api.post("/payments")
@@ -125,19 +208,6 @@ def pay(values: dict = Body(), ctx: Ctx = use):
     return {"message": "Sent. It counts once our accounts team has found it in the bank."}
 
 
-@api.get("/tickets")
-def tickets(ctx: Ctx = use):
-    return {"items": [dict(id=x.id, no=x.no, title=x.title, type=x.data.get("type"), details=x.data.get("details"), answer=x.data.get("answer") or x.data.get("note"), status=x.status, on=x.created_at) for x in find(ctx, "ticket", R.customer_id == me(ctx).id, order=R.id.desc(), limit=200)]}
-
-
-@api.post("/tickets")
-def ask(title: str = Body(min_length=3, max_length=300), type: str = Body("question"), details: str | None = Body(None, max_length=4000), ctx: Ctx = use):
-    k = me(ctx)
-    x = make(ctx, "ticket", title=title, customer_id=k.id, type=type, details=details, user_id=k.owner_id)
-    notify(ctx, f"{k.name}: {title}", details or "", f"/app/doc/ticket/{x.id}", "warn", users=[k.owner_id] if k.owner_id else [], perm=None if k.owner_id else "crm.edit")
-    return {"message": "Sent. We will answer here."}
-
-
 def own(ctx, kind, id):
     M = {"order": O, "invoice": I}.get(kind) or fail("Not found", 404)
     x = ctx.get(M, id)
@@ -151,10 +221,47 @@ def doc(kind: str, id: int, ctx: Ctx = use):
     lines = [dict(id=i.id, product_id=i.product_id, sku=P[i.product_id].sku, name=P[i.product_id].name, photo=photos.link_of(P[i.product_id]), qty=i.qty, rate=i.unit_price, tax=i.tax_rate, amount=i.amount, sent=getattr(i, "dispatched", None)) for i in x.items]
     D = m.DispatchRecord
     sent = [dict(no=d.no, on=d.dispatched_at, transporter=d.transporter, tracking=d.tracking_no, status=d.status) for d in ctx.db.scalars(select(D).where(D.company_id == ctx.cid, D.order_id == x.id if kind == "order" else D.invoice_id == x.id))]
-    return dict(kind=kind, no=x.no, status=x.status, on=x.order_on if kind == "order" else x.invoice_on, due=x.deliver_by if kind == "order" else x.due_on, lines=lines, memo=getattr(x, "memo", None), subtotal=x.subtotal, tax=x.total - x.subtotal, total=x.total, owed=x.total - x.paid - x.credited if kind == "invoice" else None, sent=sent, pdf=kind == "invoice")
+    return dict(kind=kind, no=x.no, status=x.status, on=x.order_on if kind == "order" else x.invoice_on, due=x.deliver_by if kind == "order" else x.due_on, lines=lines, memo=getattr(x, "memo", None), subtotal=x.subtotal, tax=x.total - x.subtotal, total=x.total, owed=x.total - x.paid - x.credited if kind == "invoice" else None, sent=sent, steps=[dict(at=h.at, to=h.to_status) for h in ctx.db.scalars(select(m.StatusHistory).where(m.StatusHistory.company_id == ctx.cid, m.StatusHistory.doc_type == kind, m.StatusHistory.doc_id == x.id).order_by(m.StatusHistory.id))] if kind == "order" else [], pdf=kind == "invoice")
 
 
-@api.get("/pdf/invoice/{id}")
-def invoice_pdf(id: int, ctx: Ctx = use):
-    own(ctx, "invoice", id)
-    return docs_api.pdf("invoice", id, replace(ctx, perms={"order.view", "accounts.view", "invoice.post"}, role=SimpleNamespace(key="dealer", scope="all")))
+@api.get("/pdf/{kind}/{id}")
+def paper(kind: str, id: int, ctx: Ctx = use):
+    k = me(ctx)
+    if kind == "invoice":
+        x = own(ctx, kind, id)
+    else:
+        x = ctx.get({"sales_return": m.SalesReturn, "note": m.Record, "receipt": m.Receipt}.get(kind) or fail("Not found", 404), id)
+        if x.customer_id != k.id or (kind == "note" and (x.kind != "note" or x.status != "posted" or x.data.get("type") != "customer_credit")) or (kind == "sales_return" and not x.posted_at):
+            fail("Not found", 404)
+    kept(ctx, kind, id, x.no)
+    if kind == "receipt":
+        return table_file(f"Receipt {x.no}", cols(("a", "Detail", "text"), ("b", "Value", "text")), [dict(a=a, b=b) for a, b in (("Received from", k.name), ("Date", f"{x.received_on:%d %b %Y}"), ("Amount", f"{x.amount:,.2f}"), ("Paid by", x.method), ("Reference", x.reference or ""))], "pdf", ctx.company.name)
+    return docs_api.pdf(kind, id, replace(ctx, perms={"order.view", "accounts.view", "invoice.post", "return.edit"}, role=SimpleNamespace(key="dealer", scope="all")))
+
+
+# ---------------------------------------------------------------- alerts
+SAYS = {"confirmed": "is confirmed", "partially_dispatched": "is partly on its way", "dispatched": "is on its way", "completed": "is delivered", "cancelled": "was cancelled"}
+
+
+def tell(ctx, kind, doc, to):
+    """Order status and scheme updates, to the dealers they concern."""
+    if kind == "order" and to in SAYS and (who := flows.dealer_users(ctx, doc.customer_id)):
+        notify(ctx, f"Order {doc.no} {SAYS[to]}", "", f"/dealer/doc/order/{doc.id}", "bad" if to == "cancelled" else "good", users=who)
+    if kind == "scheme" and to in ("active", "ended"):
+        E, K = m.EmployeeProfile, m.Customer
+        group = (doc.data.get("category") or "").lower()
+        who = ctx.db.scalars(select(E.user_id).join(K, K.id == E.customer_id).where(E.company_id == ctx.cid, E.active, *([K.id == doc.customer_id] if doc.customer_id else []), *([func.lower(K.category) == group] if group else []))).all()
+        notify(ctx, f"Scheme {'started' if to == 'active' else 'ended'}: {doc.title}", f"Until {doc.due_on:%d %b %Y}" if to == "active" and doc.due_on else "", "/dealer/targets", users=who)
+
+
+ON_STATUS.append(tell)
+
+
+def statements_ready(ctx):
+    """On the first days of a month every dealer with an account hears that the last month's statement can be downloaded."""
+    t = date.today()
+    if t.day > 5:
+        return
+    E, last = m.EmployeeProfile, t.replace(day=1) - timedelta(days=1)
+    for u, k in ctx.db.execute(select(E.user_id, E.customer_id).where(E.company_id == ctx.cid, E.active, E.customer_id.is_not(None), select(I.id).where(I.company_id == ctx.cid, I.customer_id == E.customer_id, I.invoice_on <= last).exists())).all():
+        notify(ctx, f"Your statement for {last:%B %Y} is ready", "Open it or download the PDF.", "/dealer/ledger", users=[u], dedupe=f"statement:{k}:{last:%Y%m}")
