@@ -16,7 +16,7 @@
   --bg: #eaf1fb; --card: #fbfdff; --raise: #fbfdff; --sunk: #e6eefa; --ink: #0a1c4d; --soft: #46557f; --faint: #5f6d94; --rule: #d3dff0; --rule-strong: #afc3e0;
   --good: #1d6656; --good-bg: #d5ece6; --warn: #7c5410; --warn-bg: #fbecd0; --bad: #a32f2a; --bad-bg: #fbe0dd; --info: #334eac; --info-bg: #dce6fb; --mute-bg: #e1eaf7;
   --shadow: 0 1px 2px rgb(8 31 92 / .05), 0 14px 30px -18px rgb(8 31 92 / .32); --shadow-lg: 0 30px 70px -22px rgb(8 31 92 / .45);
-  --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone); --on-dark: #fff; --on-light: #06153f; --spark-dark: #bad6eb; --spark-light: #fff9f0; --on-line: var(--on-dark); --on-deep: #0a1c4d; --spark: var(--spark-dark);
+  --line: var(--sales); --lift: #12307d; --on-sheet: #c9d8f3; --deep: var(--sales-deep); --tone: var(--sales-tone); --on-dark: #fff; --on-light: #06153f; --spark-dark: #bad6eb; --spark-light: #fff9f0; --on-line: var(--on-dark); --on-deep: #0a1c4d; --spark: var(--spark-dark);
   --at-side: #fff9f0; --on-at-side: #081f5c;
   --pane: linear-gradient(150deg, rgb(255 255 255 / .92), rgb(255 255 255 / .56) 52%, rgb(255 255 255 / .76)); --edge: rgb(255 255 255 / .95); --bar: rgb(255 255 255 / .6);
   --sky: radial-gradient(60% 55% at 4% 0%, #d0e3ff, transparent), radial-gradient(48% 60% at 100% 14%, #bad6eb, transparent), radial-gradient(55% 55% at 72% 100%, #cfdcf8, transparent), radial-gradient(45% 45% at 18% 100%, #fff9f0, transparent), #eaf1fb;
@@ -36,9 +36,9 @@
   --shadow: 0 14px 34px -16px rgb(0 0 0 / .75); --shadow-lg: 0 30px 80px -20px #000;
 }
 /* Which blue each dashboard wears. They alternate, so no two neighbours on the Dashboards page are alike. */
-[data-line='owner'], [data-line='marketing'], [data-line='accounts'], [data-line='hr'], [data-line='service'] { --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
-[data-line='admin'], [data-line='system'], [data-line='field'], [data-line='bank'], [data-line='performance'], [data-line='inventory'] { --line: var(--purchase); --deep: var(--purchase-deep); --tone: var(--purchase-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
-[data-line='sales'], [data-line='dealer'], [data-line='purchase'], [data-line='audit'], [data-line='make'], [data-line='supplier'] { --line: var(--inventory); --deep: var(--inventory-deep); --tone: var(--inventory-tone); --on-line: var(--on-light); --spark: var(--spark-light) }
+[data-line='owner'], [data-line='marketing'], [data-line='accounts'], [data-line='hr'], [data-line='service'] { --line: var(--sales); --lift: #12307d; --on-sheet: #c9d8f3; --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
+[data-line='admin'], [data-line='system'], [data-line='field'], [data-line='bank'], [data-line='performance'], [data-line='inventory'] { --line: var(--purchase); --lift: #4462c4; --on-sheet: #dfe7fb; --deep: var(--purchase-deep); --tone: var(--purchase-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
+[data-line='sales'], [data-line='dealer'], [data-line='purchase'], [data-line='audit'], [data-line='make'], [data-line='supplier'] { --line: var(--inventory); --lift: #8badde; --on-sheet: #0c2257; --deep: var(--inventory-deep); --tone: var(--inventory-tone); --on-line: var(--on-light); --spark: var(--spark-light) }
 :root, [data-theme], [data-line] {
   --glass: linear-gradient(168deg, rgb(255 255 255 / .3), rgb(255 255 255 / .1) 42%, transparent 43%, rgb(255 255 255 / .1)), var(--line);
   --glass-hot: linear-gradient(168deg, rgb(255 255 255 / .42), rgb(255 255 255 / .2) 42%, rgb(255 255 255 / .1) 43%, rgb(255 255 255 / .2)), var(--line);
@@ -136,8 +136,16 @@
   .kbd { font: 600 11px/1 'Instrument Sans Variable'; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule-strong); color: var(--faint) }
 }
 @keyframes slide { to { background-position: -20% 0 } }
-/* The moving scenes on the dashboard cards. Their frames are in ui/motions.tsx. */
-.mo g:not([transform]) { transform-box: fill-box; transform-origin: center }
+/* A dashboard's own blue, as on its card and beside its sign-in form. Two pale waves drift along the bottom, clear of the words. */
+.sheet { position: relative; overflow: hidden; color: var(--on-line); background: linear-gradient(180deg, var(--lift), var(--line)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 16px 28px -20px var(--line) }
+.sheet > :not(.waves) { position: relative; z-index: 1 }
+[data-theme='light'] .plain .btn-primary { --b: linear-gradient(180deg, var(--lift), var(--line)); --s: var(--lift) }
+.waves { position: absolute; inset: auto 0 0; height: 46%; pointer-events: none }
+.waves svg { position: absolute; bottom: 0; left: 0; width: 200%; height: 100%; fill: #fff; opacity: .1; animation: drift 16s linear infinite }
+.waves svg + svg { height: 72%; opacity: .12; animation: drift 11s linear infinite reverse }
+@keyframes drift { to { transform: translateX(-50%) } }
+/* Clear glass on the landing page. The ribbons behind it show through, softened. */
+.pane { background: linear-gradient(150deg, rgb(255 255 255 / .86), rgb(255 255 255 / .66) 55%, rgb(255 255 255 / .78)); border: 1px solid rgb(255 255 255 / .9); box-shadow: inset 0 1px 0 #fff, var(--shadow); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px) }
 /* Empty places breathe a little, so they read as ready and not as broken. */
 .rest { animation: rest 3.6s ease-in-out infinite } @keyframes rest { 50% { transform: translateY(-5px) } }
 /* A band of light crosses the glass when the pointer reaches a card. */

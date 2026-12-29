@@ -1,22 +1,23 @@
 import { ArrowRight } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { DOORS, SUPPLIER, type Door } from '@/lib/doors'
 import { useSession } from '@/lib/session'
 import { Btn, cx } from '@/ui/kit'
 import { CoPowered, Logo } from '@/ui/logo'
-import { motion } from 'motion/react'
-import { Motion } from '@/ui/motions'
+import { motion, useInView, useReducedMotion } from 'motion/react'
 import { Preview } from '@/ui/preview'
+import { Ribbons } from '@/ui/ribbons'
+import { Waves } from '@/ui/waves'
 
 const wide = 'mx-auto max-w-[1240px] px-5 sm:px-8'
 const big = '!text-[clamp(30px,3.9vw,50px)]'
 
 /** The frame both public pages share. They always wear the light palette. */
-function Site({ children }: { children: ReactNode }) {
+function Site({ children, plain }: { children: ReactNode; plain?: boolean }) {
   const { me } = useSession(), nav = useNavigate(), [top, set] = useState(true)
   return (
-    <div data-theme="light" data-line="owner" className="h-full overflow-y-auto" style={{ background: 'var(--sky)', color: 'var(--ink)' }} onScroll={(e) => set(e.currentTarget.scrollTop < 40)}>
+    <div data-theme="light" data-line="owner" className="h-full overflow-y-auto" style={{ background: plain ? '#eef3fb' : 'var(--sky)', color: 'var(--ink)' }} onScroll={(e) => set(e.currentTarget.scrollTop < 40)}>
       <header className={cx('sticky top-0 z-40 transition-shadow duration-300', !top && 'frost shadow-[0_1px_0_var(--rule-strong)]')}>
         <div className={`${wide} flex h-[72px] items-center gap-4`}>
           <Link to="/" className="truncate"><Logo size={32} /></Link><span className="flex-1" />
@@ -40,24 +41,26 @@ const STEPS: [string, string, string, string][] = [
   ['Payment', 'The receipt is matched to the invoice, and the books agree with the stock.', 'Paid in full', 'Balance 0'],
 ]
 function Order() {
-  const [at, set] = useState(2)
+  const [at, set] = useState(0), [picked, pick] = useState(false), ref = useRef<HTMLElement>(null), seen = useInView(ref, { amount: 0.4 }), still = useReducedMotion()
+  // The order moves on by itself until the visitor chooses a step.
+  useEffect(() => { if (picked || !seen || still) return; const id = setInterval(() => set((x) => (x + 1) % STEPS.length), 2800); return () => clearInterval(id) }, [picked, seen, still])
   return (
-    <section>
-      <div className={`${wide} grid gap-x-16 gap-y-10 py-20 lg:grid-cols-[1fr_400px] lg:py-28`}>
+    <section ref={ref} className={`${wide} pt-20 lg:pt-24`}>
+      <div className="pane grid gap-x-14 gap-y-10 rounded-[32px] p-6 sm:p-10 lg:grid-cols-[1fr_430px] lg:p-14">
         <div>
           <h2 className={`${big} max-w-[16ch]`}>One order, one record, every team.</h2>
           <ol className="mt-9">{STEPS.map(([a, b], i) => (
-            <li key={a} className="border-t" style={{ borderColor: 'var(--rule-strong)' }}><button onClick={() => set(i)} aria-expanded={i === at} className="group flex w-full items-baseline gap-5 py-4 text-left">
+            <li key={a} className="border-t" style={{ borderColor: 'var(--rule-strong)' }}><button onClick={() => { pick(true); set(i) }} aria-expanded={i === at} className="group flex w-full items-baseline gap-5 py-4 text-left">
               <span className="num w-6 shrink-0 font-semibold" style={{ color: 'var(--purchase-tone)' }}>{i + 1}</span>
-              <span className="flex-1"><span className={cx('display block text-[23px] transition-colors', i !== at && 'opacity-75 group-hover:opacity-100')}>{a}</span>{i === at && <span className="mt-1.5 block max-w-[52ch] text-[17px]" style={{ color: 'var(--soft)' }}>{b}</span>}</span>
+              <span className="flex-1"><span className={cx('display block text-[23px] transition-colors', i !== at && 'opacity-75 group-hover:opacity-100')}>{a}</span>{i === at && <span className="mt-1.5 block min-h-[78px] max-w-[52ch] text-[17px] sm:min-h-[52px]" style={{ color: 'var(--soft)' }}>{b}</span>}</span>
             </button></li>))}</ol>
         </div>
-        <div className="self-center" aria-live="polite">
-          <article className="card !rounded-3xl p-7">
+        <div className="self-center" aria-live={picked ? 'polite' : 'off'}>
+          <article className="rounded-3xl p-7 sm:p-8" style={{ background: 'var(--card)', boxShadow: 'var(--shadow-lg)' }}>
             <p className="display text-[24px]">Order record</p><p className="soft text-[14px]">An example, with example quantities</p>
             <ul className="mt-5">{STEPS.map(([a, , c, e], i) => (
-              <li key={a} className="flex items-start gap-3.5 border-t border-dashed py-3 transition-opacity" style={{ borderColor: 'var(--rule-strong)', opacity: i <= at ? 1 : 0.38 }}>
-                <i className="mt-1.5 size-3 shrink-0 rounded-full border-2" style={{ borderColor: 'var(--purchase)', background: i <= at ? 'var(--purchase)' : 'transparent' }} /><span className="flex-1"><b className="block leading-tight">{i <= at ? c : a}</b>{i <= at && <span className="soft text-[14px]">{e}</span>}</span>
+              <li key={a} className="flex min-h-[66px] items-start gap-3.5 border-t border-dashed py-3 transition-opacity duration-500" style={{ borderColor: 'var(--rule-strong)', opacity: i <= at ? 1 : 0.5 }}>
+                <i className="mt-1.5 size-3 shrink-0 rounded-full border-2 transition-colors duration-500" style={{ borderColor: 'var(--purchase)', background: i <= at ? 'var(--purchase)' : 'transparent' }} /><span className="flex-1"><b className="block leading-tight">{i <= at ? c : a}</b>{i <= at && <span className="soft text-[14px]">{e}</span>}</span>
               </li>))}</ul>
           </article>
         </div>
@@ -82,28 +85,31 @@ export default function Landing() {
           </div>
         </div>
       </section>
-      <Order />
-      <section className={`${wide} grid gap-x-16 gap-y-10 py-20 lg:grid-cols-[1fr_1.35fr] lg:py-28`}>
-        <h2 className={`${big} max-w-[14ch]`}>The rules hold, whoever is at the desk.</h2>
-        <dl>{RULES.map(([a, b]) => <div key={a} className="grid gap-x-8 gap-y-1 border-t py-5 sm:grid-cols-2" style={{ borderColor: 'var(--rule-strong)' }}><dt className="display text-[20px]">{a}</dt><dd className="soft text-[17px]">{b}</dd></div>)}</dl>
-      </section>
+      <div className="relative isolate overflow-hidden">
+        <Ribbons />
+        <Order />
+        <section className={`${wide} grid items-center gap-x-14 gap-y-10 py-20 lg:grid-cols-[1fr_1.55fr] lg:py-28`}>
+          <h2 className={`${big} max-w-[14ch]`}>The rules hold, whoever is at the desk.</h2>
+          <dl className="grid gap-4 sm:grid-cols-2 lg:gap-5">{RULES.map(([a, b]) => <div key={a} className="pane rounded-3xl p-6 sm:p-7"><dt className="display text-[22px]">{a}</dt><dd className="soft mt-2.5 text-[17px]">{b}</dd></div>)}</dl>
+        </section>
+      </div>
     </Site>
   )
 }
 
-/** A pane of glass with the dashboard's own colour behind a small moving drawing. */
-function Cell({ d, dock }: { d: Door; dock?: boolean }) {
-  const [on, setOn] = useState(false)
-  return <Link onPointerEnter={() => setOn(true)} onPointerLeave={() => setOn(false)} to={`/enter/${d.key}/login`} data-line={d.line} className={cx('card group flex h-full gap-1 !rounded-3xl p-2.5 transition-transform duration-300 hover:-translate-y-1', dock ? 'flex-col sm:flex-row' : 'flex-col')}>
-    <span className={cx('polish shine grid place-items-center overflow-hidden rounded-2xl py-3 text-(--on-line)', dock && 'sm:w-1/2 lg:w-[32.4%]')}><Motion k={d.key} quick={on} className="block h-[132px] max-w-full" /></span>
-    <span className="flex flex-1 items-center gap-4 px-3.5 py-3.5"><span className="flex-1"><h2 className="!text-[20px]">{d.name}</h2><span className="soft mt-1 block text-[15px] leading-snug">{d.text}</span></span><ArrowRight size={20} className="shrink-0 transition-transform duration-300 group-hover:translate-x-1" style={{ color: 'var(--tone)' }} /></span>
+/** A dashboard's name on its own blue. */
+const Cell = ({ d, dock }: { d: Door; dock?: boolean }) => (
+  <Link to={`/enter/${d.key}/login`} data-line={d.line} className={cx('sheet group flex h-full gap-5 rounded-[20px] p-5 transition-transform duration-300 hover:-translate-y-1 sm:p-[26px]', dock ? 'items-center' : 'flex-col sm:min-h-[184px]')}>
+    <Waves />
+    <div className="flex-1"><h2 className="!text-[23px]">{d.name}</h2><p className="mt-2 max-w-[60ch] text-[15.5px] leading-normal" style={{ color: 'var(--on-sheet)' }}>{d.text}</p></div>
+    <ArrowRight size={20} className="shrink-0 self-end transition-transform duration-300 group-hover:translate-x-1" />
   </Link>
-}
+)
 /** The fifteen dashboards, five rows of three, and the supplier portal beneath them. */
 export function Dashboards() {
   useEffect(() => { document.title = 'Dashboards, Bhavya Sales Corporation'; return () => { document.title = 'Bhavya Sales Corporation' } }, [])
   return (
-    <Site>
+    <Site plain>
       <div className={`${wide} pt-10 pb-20 sm:pt-14`}>
         <h1 className="!text-[clamp(36px,5vw,64px)]">Dashboards</h1>
         <p className="soft mt-3 mb-10 text-[18px]">Choose yours to sign in.</p>

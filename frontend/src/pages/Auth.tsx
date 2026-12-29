@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { ArrowLeft, Eye, EyeOff, WandSparkles } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
@@ -8,7 +8,7 @@ import { DOOR, inside, SIGN_UP } from '@/lib/doors'
 import { useNeon, useReady, useSession } from '@/lib/session'
 import { problem, useToast, Btn } from '@/ui/kit'
 import { CoPowered, Logo } from '@/ui/logo'
-import { Motion } from '@/ui/motions'
+import { Waves } from '@/ui/waves'
 
 const STAFF = ['Sales', 'Stock', 'Purchase', 'Accounts', 'People']
 /** Each dashboard has its own address for signing in and signing up. Without one, the general page is used. */
@@ -18,18 +18,18 @@ const useDoor = () => { const { door } = useParams(); return door && DOOR[door] 
 function Frame({ children, door }: { children: ReactNode; door?: string }) {
   const d = door ? DOOR[door] : null, stops = d ? inside(d.key) : STAFF
   return (
-    <div className="grid min-h-full lg:grid-cols-[1.08fr_1fr]" data-line={d?.line ?? 'owner'}>
-      <div data-theme="light" className="relative hidden overflow-hidden lg:block"><div data-line={d?.line ?? 'owner'} className="flex h-full flex-col text-(--on-line)" style={{ background: 'var(--side)' }}>
-        <div className="p-12 pb-0"><Link to="/"><Logo size={34} /></Link></div>
-        <div className="my-auto px-12 py-8">
-          <p className="display max-w-[12ch] text-[clamp(40px,4.7vw,72px)] leading-none">{d ? d.name : 'Good to see you.'}</p>
-          <ul className="mt-6 flex max-w-[520px] flex-wrap gap-x-6 gap-y-1.5 text-[17px] font-medium">{stops.map((a) => <li key={a}>{a}</li>)}</ul>
+    <div className="plain grid min-h-full lg:grid-cols-2" data-line={d?.line ?? 'owner'}>
+      <div data-theme="light" className="hidden lg:block"><div data-line={d?.line ?? 'owner'} className="sheet flex h-full flex-col px-14 py-11">
+        <Waves className="!h-[30%]" />
+        <Link to="/" className="self-start"><Logo size={32} /></Link>
+        <div className="my-auto py-10">
+          <p className="display max-w-[11ch] text-[clamp(42px,4.8vw,68px)] leading-[1.05]">{d ? d.name : 'Good to see you.'}</p>
+          <ul className="mt-8 max-w-[400px] text-[17px]">{stops.map((a) => <li key={a} className="border-t py-3" style={{ borderColor: 'color-mix(in srgb, currentColor 24%, transparent)' }}>{a}</li>)}</ul>
         </div>
-        <div className="mx-12 mb-12 grid place-items-center rounded-[28px] border border-white/35 py-8" style={{ background: 'linear-gradient(150deg, rgb(255 255 255 / .3), rgb(255 255 255 / .07) 55%, rgb(255 255 255 / .16))', boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .5)' }}><Motion k={d?.key ?? 'owner'} className="block h-[min(32vh,290px)] max-w-full" /></div>
       </div></div>
-      <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12" style={{ background: 'var(--sky)' }}>
+      <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12" style={{ background: 'var(--card)' }}>
         <div className="flex items-center justify-between"><Link to="/" className="lg:invisible"><Logo /></Link><Link to="/dashboards" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></div>
-        <div className="card mx-auto my-auto w-full max-w-[460px] !rounded-3xl p-6 sm:p-8">{children}</div>
+        <div className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</div>
         <CoPowered className="soft mt-6 justify-center" />
       </div>
     </div>
@@ -141,7 +141,7 @@ export function Login() {
       <Head door={door} title={first ? 'Welcome' : 'Sign in'}>{first ? 'Your administrator has already added you. Choose your password now; you use it from here on.' : neon ? door && SIGN_UP.includes(door) ? 'Use your e-mail and password.' : 'Use the e-mail address your administrator added. The first time, type the password you want to use.' : 'Use the account your administrator gave you.'}</Head>
       {ready && !first && <button type="button" onClick={() => { setErr(null); setEmail(ready.email); setPassword(ready.password) }} className="mb-6 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left transition-shadow hover:shadow-md" style={{ background: 'var(--deep)' }}>
         <span className="min-w-0 flex-1"><b className="block break-all">{ready.email}</b><span className="soft block text-[14px]">Password: {ready.password}</span></span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold" style={{ background: 'var(--glass)', color: 'var(--on-line)' }}><WandSparkles size={16} aria-hidden />Autofill</span>
+        <span className="inline-flex shrink-0 items-center rounded-xl border px-3.5 py-2 font-semibold" style={{ background: 'var(--card)', borderColor: 'var(--rule-strong)' }}>Autofill</span>
       </button>}
       <form onSubmit={send} className="grid gap-4">
         {err && !first && <Wrong key={Date.now()}>{problem(err)}{at !== undefined && <Link className="ml-1 underline" to={way(at || undefined, 'login')}>Go to the right page</Link>}</Wrong>}
