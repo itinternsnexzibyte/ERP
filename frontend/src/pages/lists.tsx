@@ -89,6 +89,10 @@ const D: Record<string, Def> = {
   'admin/audit': { title: 'Audit trail', sub: 'Who changed what, and when.', api: '/admin/audit', dates: true, filters: (l) => [{ key: 'action', label: 'Action', options: opt('create', 'update', 'delete', 'login') }, from('user_id', 'User', 'staff')(l)] },
   'admin/outbox': { title: 'Outgoing e-mail', sub: 'Messages wait here until a mail server is set in the backend settings.', api: '/admin/outbox', dates: true, filters: () => [st('queued sent failed')] },
 }
+// Lists that a second dashboard shows on its own page.
+for (const [to, at] of [['marketing/leads', 'sales/leads'], ['marketing/customers', 'sales/customers'], ['audit/orders', 'sales/orders'], ['audit/customers', 'sales/customers'], ['audit/invoices', 'accounts/invoices'], ['audit/payables', 'accounts/payables'], ['audit/journals', 'accounts/journals'], ['audit/stock', 'inventory/stock']]) D[to] = D[at]
+D['bank/receivables'] = { title: 'Customer invoices due', sub: 'Money to come in. Accounts records the receipt.', api: '/outstanding', open: doc('invoice'), dates: true, filters: () => [flag('overdue', 'Overdue')] }
+D['bank/payables'] = { title: 'Supplier invoices due', sub: 'Money to go out. Accounts records the payment.', api: '/supplier-invoices', open: doc('supplier_invoice'), dates: true, filters: () => [st('posted part_paid paid'), flag('overdue', 'Overdue')] }
 const pdoc = (t: string) => (r: Row) => `/supplier/doc/${t}/${r.id}`
 const V: Record<string, Def> = {
   products: { title: 'Your products', sub: 'What you supply to the company, and your rate before GST.', api: '/portal/products', empty: ['No products yet', 'The purchase team adds the products you supply.', 'package'] },

@@ -24,7 +24,7 @@ const boards = () => import('./pages/boards'), dealer = () => import('./pages/de
 const B = Object.fromEntries(['Board', 'Modules', 'AllBoards', 'AllModules', 'Sessions', 'OwnerDay', 'Mine'].map((n) => [n, pick(boards, n)]))
 const K = Object.fromEntries(['Home', 'Catalogue', 'Orders', 'Invoices', 'Statement', 'Payments', 'Schemes', 'Questions', 'Document'].map((n) => [n, pick(dealer, n)]))
 const Assistant = pick(ai, 'Assistant'), AiCalls = pick(ai, 'AiCalls'), Register = lazy(() => import('./pages/Register'))
-const BOARDS: [string, string][] = [['hr', 'hr'], ['performance', 'hr'], ['bank', 'bank'], ['make', 'make'], ['service', 'service'], ['marketing', 'marketing'], ['audit', 'audit'], ['system', 'admin']]
+const BOARDS: [string, string][] = [['hr', 'hr'], ['performance', 'performance'], ['bank', 'bank'], ['make', 'make'], ['service', 'service'], ['marketing', 'marketing'], ['audit', 'audit'], ['system', 'admin']]
 const M = Object.fromEntries(['Approvals', 'Reports', 'Notifications', 'Account'].map((n) => [n, pick(misc, n)]))
 
 const Splash = () => <div className="grid h-full place-items-center" style={{ color: 'var(--tone)' }}><span className="animate-pulse"><Mark size={52} /></span></div>
@@ -78,6 +78,10 @@ export default function App() {
           <Route path="sales/orders/:id/edit" element={<Keyed of={Builder} kind="order" />} />
           <Route path="inventory" element={<><D.Inventory /><B.Modules area="inventory" /></>} />
           <Route path="inventory/products/:id" element={<Keyed of={I.Product} />} />
+          <Route path="inventory/reorder" element={<P.Reorder />} />
+          <Route path="marketing/followups" element={<S.Followups />} />
+          <Route path="performance/targets" element={<S.Targets />} />
+          <Route path="audit/books" element={<A.Books />} />
           <Route path="inventory/warehouses" element={<I.Warehouses />} />
           <Route path="inventory/receipts/new" element={<I.ReceiveGoods />} />
           <Route path="warehouse" element={<D.WarehouseFloor />} />

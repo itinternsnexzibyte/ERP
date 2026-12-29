@@ -21,7 +21,7 @@ export const SPACES: Space[] = [
     ['Stock', [i('/app/inventory/products', 'Products', 'package', ['product.view']), i('/app/inventory/stock', 'Stock on hand', 'boxes', ['stock.view']), i('/app/inventory/ledger', 'Stock ledger', 'scroll', ['stock.view']), i('/app/inventory/batches', 'Batches', 'tags', ['stock.view']), i('/app/inventory/serials', 'Serial numbers', 'scan-barcode', ['stock.view']), i('/app/inventory/reservations', 'Reservations', 'lock', ['stock.view'])]],
     ['Inward', [i('/app/inventory/expected', 'Expected goods', 'calendar-clock', ['grn.edit', 'po.view']), i('/app/inventory/receipts', 'Goods receipts', 'package-check', ['grn.edit', 'po.view'])]],
     ['Outward', [i('/app/inventory/picking', 'Picking', 'list-checks', ['pick.do', 'order.view']), i('/app/inventory/packing', 'Packing', 'package-open', ['pick.do', 'order.view']), i('/app/inventory/dispatches', 'Dispatches', 'truck', ['dispatch.do', 'pick.do', 'order.view']), i('/app/inventory/returns', 'Customer returns', 'undo-2', ['return.edit', 'order.view'])]],
-    ['Control', [i('/app/inventory/transfers', 'Transfers', 'arrow-left-right', ['transfer.edit', 'stock.view']), i('/app/inventory/adjustments', 'Adjustments', 'scale', ['adjust.edit', 'stock.view']), i('/app/inventory/counts', 'Stock counts', 'clipboard-check', ['count.edit', 'adjust.edit']), i('/app/purchase/reorder', 'Reorder planning', 'refresh-cw', ['reorder.manage']), i('/app/inventory/tasks', 'Tasks', 'clipboard-list', ['stock.view']), i('/app/inventory/warehouses', 'Warehouses', 'warehouse', ['stock.view'])]],
+    ['Control', [i('/app/inventory/transfers', 'Transfers', 'arrow-left-right', ['transfer.edit', 'stock.view']), i('/app/inventory/adjustments', 'Adjustments', 'scale', ['adjust.edit', 'stock.view']), i('/app/inventory/counts', 'Stock counts', 'clipboard-check', ['count.edit', 'adjust.edit']), i('/app/inventory/reorder', 'Reorder planning', 'refresh-cw', ['reorder.manage']), i('/app/inventory/tasks', 'Tasks', 'clipboard-list', ['stock.view']), i('/app/inventory/warehouses', 'Warehouses', 'warehouse', ['stock.view'])]],
   ] },
   { key: 'purchase', label: 'Purchase', icon: 'shopping-cart', home: '/app/purchase', need: ['po.view', 'pr.view', 'rfq.view'], groups: [
     ['', [i('/app/purchase', 'Overview', 'dashboard', ['purchase.dashboard'], { end: true }), i('/app/purchase/me', 'My work', 'list-checks', ['po.edit'])]],
@@ -36,12 +36,13 @@ export const SPACES: Space[] = [
     ['Money out', [i('/app/accounts/payables', 'Supplier invoices', 'file-text', ['accounts.view']), i('/app/accounts/payments', 'Payments', 'send', ['accounts.view'])]],
     ['Books', [i('/app/accounts/books', 'Trial balance and checks', 'scale', ['accounts.view']), i('/app/accounts/journals', 'Journal', 'book', ['accounts.view'])]],
   ] },
-  { key: 'bank', label: 'Banking', icon: 'banknote', home: '/app/bank', need: ['bank.view'], groups: [['', [i('/app/bank', 'Overview', 'dashboard', ['bank.view'], { end: true })]]] },
-  { key: 'hr', label: 'People', icon: 'users', home: '/app/hr', need: ['hr.view', 'perf.view'], groups: [['', [i('/app/hr', 'HR overview', 'dashboard', ['hr.view'], { end: true }), i('/app/performance', 'Performance', 'trophy', ['perf.view'], { end: true })]]] },
+  { key: 'bank', label: 'Banking', icon: 'banknote', home: '/app/bank', need: ['bank.view'], groups: [['', [i('/app/bank', 'Overview', 'dashboard', ['bank.view'], { end: true })]], ['Invoices', [i('/app/bank/receivables', 'Customer invoices due', 'arrow-down-left', ['accounts.view']), i('/app/bank/payables', 'Supplier invoices due', 'arrow-up-right', ['accounts.view'])]]] },
+  { key: 'hr', label: 'HR and payroll', icon: 'users', home: '/app/hr', need: ['hr.view'], groups: [['', [i('/app/hr', 'Overview', 'dashboard', ['hr.view'], { end: true })]]] },
+  { key: 'performance', label: 'Performance', icon: 'trophy', home: '/app/performance', need: ['perf.view'], groups: [['', [i('/app/performance', 'Overview', 'dashboard', ['perf.view'], { end: true }), i('/app/performance/targets', 'Targets', 'target', ['target.view'])]]] },
   { key: 'make', label: 'Manufacturing', icon: 'factory', home: '/app/make', need: ['make.view'], groups: [['', [i('/app/make', 'Overview', 'dashboard', ['make.view'], { end: true })]]] },
   { key: 'service', label: 'Service', icon: 'wrench', home: '/app/service', need: ['service.view'], groups: [['', [i('/app/service', 'Overview', 'dashboard', ['service.view'], { end: true })]]] },
-  { key: 'marketing', label: 'Marketing', icon: 'megaphone', home: '/app/marketing', need: ['marketing.view'], groups: [['', [i('/app/marketing', 'Overview', 'dashboard', ['marketing.view'], { end: true }), i('/app/marketing/ai-calls', 'AI calling', 'bot', ['marketing.view'])]]] },
-  { key: 'audit', label: 'Audit', icon: 'search-check', home: '/app/audit', need: ['audit.remark', 'audit.view'], groups: [['', [i('/app/audit', 'Overview', 'dashboard', ['audit.view'], { end: true }), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view'])]]] },
+  { key: 'marketing', label: 'Marketing', icon: 'megaphone', home: '/app/marketing', need: ['marketing.view'], groups: [['', [i('/app/marketing', 'Overview', 'dashboard', ['marketing.view'], { end: true }), i('/app/marketing/ai-calls', 'AI calling', 'bot', ['marketing.view'])]], ['Find', [i('/app/marketing/leads', 'Leads', 'user-plus', ['lead.view']), i('/app/marketing/customers', 'Customers', 'building', ['customer.view']), i('/app/marketing/followups', 'Follow-ups', 'calendar-clock', ['activity.edit'])]]] },
+  { key: 'audit', label: 'Audit', icon: 'search-check', home: '/app/audit', need: ['audit.remark', 'audit.view'], groups: [['', [i('/app/audit', 'Overview', 'dashboard', ['audit.view'], { end: true }), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view'])]], ['Read-only books', [i('/app/audit/books', 'Trial balance and checks', 'scale', ['accounts.view']), i('/app/audit/journals', 'Journal', 'book', ['accounts.view']), i('/app/audit/invoices', 'Sales invoices', 'receipt-text', ['accounts.view']), i('/app/audit/payables', 'Supplier invoices', 'file-text', ['accounts.view']), i('/app/audit/orders', 'Sales orders', 'shopping-cart', ['order.view']), i('/app/audit/customers', 'Customers', 'building', ['customer.view']), i('/app/audit/stock', 'Stock on hand', 'boxes', ['stock.view'])]]] },
   { key: 'admin', label: 'Administration', icon: 'settings', home: '/app/admin/users', need: ['user.manage', 'settings.manage', 'it.view'], groups: [
     ['', [i('/app/system', 'System overview', 'monitor', ['it.view'], { end: true }), i('/app/system/sessions', 'Signed-in devices', 'smartphone', ['it.view', 'user.manage']), i('/app/admin/users', 'Users', 'users', ['user.manage']), i('/app/admin/roles', 'Roles and access', 'shield', ['user.manage']), i('/app/admin/settings', 'Rules and company', 'settings', ['settings.manage']), i('/app/admin/setup', 'Lists and stages', 'list-checks', ['settings.manage', 'sales.config']), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view']), i('/app/admin/outbox', 'Outgoing e-mail', 'mail', ['settings.manage'])]],
   ] },
@@ -71,12 +72,13 @@ const REGISTERS: Record<string, string> = {
 const AREA_OF: Record<string, string> = Object.fromEntries(Object.entries(REGISTERS).flatMap(([a, l]) => l.split(' ').map((k) => [k, a])))
 
 const DOCS: Record<string, string> = { visit: 'sales', quotation: 'sales', order: 'sales', incentive: 'sales', invoice: 'accounts', supplier_invoice: 'purchase', grn: 'inventory', pick: 'inventory', pack: 'inventory', dispatch: 'inventory', transfer: 'inventory', adjustment: 'inventory', count: 'inventory', sales_return: 'inventory', requisition: 'purchase', rfq: 'purchase', po: 'purchase', purchase_return: 'purchase' }
+/** The dashboard a home page belongs to. */
+export const deskAt = (home: string) => (home.startsWith('/app/sales/me') ? 'field' : spaceOf(home) ?? 'none')
 /** Which line a page belongs to. Shared pages keep the line you came from. */
 export function spaceOf(path: string): string | null {
   const [, root, a, b] = path.split('/')
   if (root === 'supplier' || root === 'dealer') return root
   if (a === 'm') return AREA_OF[b] ?? null
-  if (a === 'performance') return 'hr'
   if (a === 'system') return 'admin'
   if (a === 'modules') return 'owner'
   if (a === 'warehouse') return 'inventory'

@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { api, ApiError } from './api'
+import { DOOR } from './doors'
+import { deskAt } from '../shell/nav'
 import { forget, offlineFor } from './offline'
 
 export interface Me {
@@ -18,7 +20,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     queryKey: ['me'], staleTime: 60_000,
     queryFn: () => api<Me>('/auth/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
   })
-  const me = data ?? null
+  // The dashboard someone signed in to is their home, as long as their role still opens it.
+  const at = data ? localStorage.getItem('door') : null
+  const me = useMemo(() => { const d = at ? DOOR[at] : null; return !data ? null : d && data.role_key !== 'owner' && !data.supplier_id && !data.customer_id && data.permissions.includes(d.need) && deskAt(d.home) !== deskAt(data.home) ? { ...data, home: d.home } : data }, [data, at])
   useEffect(() => {
     const out = () => { forget(); client.setQueryData(['me'], null) }
     addEventListener('signed-out', out)

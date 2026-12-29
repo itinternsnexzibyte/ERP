@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Camera, ChevronRight, Download, House, LocateFixed, MapPin } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, download, qs } from '@/lib/api'
 import { DOORS } from '@/lib/doors'
 import { day as asDay, iso, moment, money, qty, text } from '@/lib/format'
+import { tidy, useDesk, useRegisters, type Reg } from '@/lib/own'
 import { useMe, useSession } from '@/lib/session'
 import { Bars, ChartCard, Trend } from '@/ui/charts'
 import { Icon } from '@/ui/icons'
@@ -14,8 +15,6 @@ import { AiCards } from './Assistant'
 import { Kpis, Targets } from './dashboards'
 import { ImportSheet } from './Register'
 
-export interface Reg { key: string; one: string; many: string; area: string; icon: string; help: string; open: number; mine: boolean; full: boolean }
-export const useRegisters = () => { const { me } = useSession(); return useQuery<{ items: Reg[] }>({ queryKey: ['registers', me?.company.id], queryFn: () => api('/registers'), staleTime: 60_000, enabled: !!me && !me.supplier_id && !me.customer_id }).data?.items ?? [] }
 
 const Wrap = ({ children }: { children: ReactNode }) => <div className="mx-auto w-full max-w-[1480px] px-4 pb-6 sm:px-7">{children}</div>
 const Tile = ({ to, icon, title, text, open }: { to: string; icon: string; title: string; text?: string; open?: number }) => (
@@ -57,7 +56,8 @@ const EXTRA: Record<string, (ctx: { can: (...p: string[]) => boolean; owner: boo
 /** HR, performance, banking, manufacturing, service, marketing, audit and system: the server says what is on them. */
 export function Board({ of, area = of }: { of: string; area?: string }) {
   const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', me = useMe(), { can } = useSession(), nav = useNavigate(), [sheet, open] = useState('')
-  const { data: d, error, refetch } = useQuery({ queryKey: ['board', of, period, me.company.id], queryFn: () => api(`/boards/${of}${qs({ period })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
+  const { own } = useDesk(), { data: raw, error, refetch } = useQuery({ queryKey: ['board', of, period, me.company.id], queryFn: () => api(`/boards/${of}${qs({ period })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
+  const d = useMemo(() => raw && tidy(raw, own), [raw, own])
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading rows={10} />
   const more = (p: any) => p.link && <Link to={p.link} className="linkish text-[13.5px]">See all</Link>
   return (

@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, download, qs } from '@/lib/api'
 import { ago, iso, money, moment, plus, qty, right, words } from '@/lib/format'
+import { reportFits, useDesk } from '@/lib/own'
 import { useLookups, useMe } from '@/lib/session'
 import { Bars, ChartCard, Trend } from '@/ui/charts'
 import { FormSheet, Picker } from '@/ui/form'
@@ -41,6 +42,7 @@ export function Approvals() {
 const AREA: Record<string, [string, string]> = { sales: ['Sales', 'trending-up'], inventory: ['Inventory', 'boxes'], purchase: ['Purchase', 'shopping-cart'], accounts: ['Accounts', 'landmark'], hr: ['People and pay', 'users'], make: ['Production and service', 'factory'], marketing: ['Marketing', 'megaphone'] }
 export function Reports() {
   const [sp, set] = useSearchParams(), key = sp.get('key'), l = useLookups(), [q, setQ] = useState(''), { data: all } = useQuery({ queryKey: ['static', 'reports'], queryFn: () => api('/reports') })
+  const { desk } = useDesk(), fits = reportFits(desk), mine = all?.items.filter(fits) ?? []
   const r = all?.items.find((x: any) => x.key === key), args = Object.fromEntries([...sp].filter(([k]) => k !== 'key' && k !== 'x'))
   const { data: d, error, isFetching } = useQuery({ queryKey: ['report', key, args], queryFn: () => api(`/reports/${key}${qs(args)}`), enabled: !!key, placeholderData: (p: any) => (p?.key === key ? p : undefined) })
   const books = useQuery({ queryKey: ['books-accounts'], queryFn: () => api('/books/accounts'), enabled: !!r?.filters.includes('account') }).data
@@ -48,8 +50,8 @@ export function Reports() {
   const chart = useMemo(() => (d?.chart && d.items.length > 1 ? d.items.map((x: any) => ({ label: String(x[d.chart.x] ?? 'Not set'), value: Number(x[d.chart.y] ?? 0) })) : null), [d])
   if (!all) return <Loading />
   if (!key) return (
-    <Page title="Reports" sub={`${all.items.length} reports on live records. Each one opens on screen, and as PDF, Excel or CSV.`} actions={<input type="search" className="input !w-64" placeholder="Find a report" aria-label="Find a report" value={q} onChange={(e) => setQ(e.target.value)} />}>
-      <div className="grid gap-4 lg:grid-cols-2">{Object.entries(AREA).map(([a, [name, icon]], i) => { const list = all.items.filter((x: any) => x.area === a && (x.title + x.help).toLowerCase().includes(q.toLowerCase())); return list.length > 0 && <Rise key={a} i={i} className="card overflow-hidden"><div data-line={a}><header className="flex items-center gap-3 px-5 py-4 text-(--on-deep)" style={{ background: 'var(--deep)' }}><Icon name={icon} size={22} /><h2 className="flex-1 !text-[19px]">{name}</h2><span className="num opacity-70">{list.length}</span></header><ul className="grid gap-x-4 p-2 sm:grid-cols-2">{list.map((x: any) => <li key={x.key}><button onClick={() => set({ key: x.key })} title={x.help} className="group flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium hover:bg-(--mute-bg)"><span className="h-4 w-1 rounded transition-all group-hover:h-6" style={{ background: 'var(--line)' }} />{x.title}</button></li>)}</ul></div></Rise> })}</div>
+    <Page title="Reports" sub={`${mine.length} reports on live records. Each one opens on screen, and as PDF, Excel or CSV.`} actions={<input type="search" className="input !w-64" placeholder="Find a report" aria-label="Find a report" value={q} onChange={(e) => setQ(e.target.value)} />}>
+      <div className="grid gap-4 lg:grid-cols-2">{Object.entries(AREA).map(([a, [name, icon]], i) => { const list = mine.filter((x: any) => x.area === a && (x.title + x.help).toLowerCase().includes(q.toLowerCase())); return list.length > 0 && <Rise key={a} i={i} className="card overflow-hidden"><div data-line={a}><header className="flex items-center gap-3 px-5 py-4 text-(--on-deep)" style={{ background: 'var(--deep)' }}><Icon name={icon} size={22} /><h2 className="flex-1 !text-[19px]">{name}</h2><span className="num opacity-70">{list.length}</span></header><ul className="grid gap-x-4 p-2 sm:grid-cols-2">{list.map((x: any) => <li key={x.key}><button onClick={() => set({ key: x.key })} title={x.help} className="group flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left font-medium hover:bg-(--mute-bg)"><span className="h-4 w-1 rounded transition-all group-hover:h-6" style={{ background: 'var(--line)' }} />{x.title}</button></li>)}</ul></div></Rise> })}</div>
     </Page>
   )
   const opts: Record<string, any[]> = { owner_id: l.sellers, buyer_id: l.buyers, warehouse_id: l.warehouses }, out = (f: string) => download(`/reports/${key}${qs({ ...args, export: f })}`), yc = d?.columns.find((c: any) => c.key === d.chart?.y), fmt = (v: any) => (yc?.kind === 'money' ? money(v, false) : yc?.kind === 'pct' ? `${qty(v)}%` : qty(v)), time = d?.columns.find((c: any) => c.key === d?.chart?.x)?.kind === 'date' || d?.chart?.x === 'period'

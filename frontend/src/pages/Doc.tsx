@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, Check, Download, FileUp, Paperclip, Printer, Send, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, download } from '@/lib/api'
 import { ago, bytes, day, moment, money, words } from '@/lib/format'
+import { tidy, useDesk } from '@/lib/own'
 import { useMe } from '@/lib/session'
 import { FormSheet } from '@/ui/form'
 import { Avatar, Btn, cx, Failed, Flag, Loading, Panel, problem, Rise, Tag, useToast } from '@/ui/kit'
@@ -76,9 +77,11 @@ export function Actions({ actions, reload }: { actions: any[]; reload: () => voi
 
 export default function Doc({ portal }: { portal?: boolean }) {
   const { type = '', id = '' } = useParams(), me = useMe(), nav = useNavigate()
-  const { data: d, error, refetch } = useQuery({ queryKey: ['doc', type, id], queryFn: () => api(`${portal ? '/portal' : ''}/docs/${type}/${id}`) })
+  const { own } = useDesk(), { data: got, error, refetch } = useQuery({ queryKey: ['doc', type, id], queryFn: () => api(`${portal ? '/portal' : ''}/docs/${type}/${id}`) })
+  const d = useMemo(() => got && (portal ? got : tidy(got, own)), [got, own, portal])
   if (error && !d) return <Failed error={error} retry={refetch} />
   if (!d) return <Loading rows={9} />
+  const related = (d.related ?? []).filter((r: any) => r && (portal || own(`/app/doc/${r.type}/${r.id}`)))
   const open = (r: any) => nav(`${portal ? '/supplier' : '/app'}/doc/${r.type}/${r.id}`), long = d.facts.filter((f: any) => f.kind === 'long' && f.value), short = d.facts.filter((f: any) => f.kind !== 'long' && f.value !== null && f.value !== undefined && f.value !== '')
   return (
     <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-7 sm:py-6">
@@ -101,7 +104,7 @@ export default function Doc({ portal }: { portal?: boolean }) {
           {d.chat && <Chat d={d.chat} kind={type} id={Number(id)} portal={portal} />}
         </div>
         <aside className="grid gap-4">
-          {(d.related ?? []).filter(Boolean).length > 0 && <Panel title="Connected records" i={2}><ul className="px-2 pb-2.5">{d.related.filter(Boolean).map((r: any) => <li key={r.type + r.id}><button onClick={() => open(r)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)"><span className="h-8 w-1 rounded-full transition-all group-hover:w-1.5" style={{ background: 'var(--line)' }} /><span className="flex-1"><span className="faint block text-[12.5px]">{r.label}</span><b className="num text-[14px]">{r.no}</b></span><Tag v={r.status} /></button></li>)}</ul></Panel>}
+          {related.length > 0 && <Panel title="Connected records" i={2}><ul className="px-2 pb-2.5">{related.map((r: any) => <li key={r.type + r.id}><button onClick={() => open(r)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)"><span className="h-8 w-1 rounded-full transition-all group-hover:w-1.5" style={{ background: 'var(--line)' }} /><span className="flex-1"><span className="faint block text-[12.5px]">{r.label}</span><b className="num text-[14px]">{r.no}</b></span><Tag v={r.status} /></button></li>)}</ul></Panel>}
           {d.approvals?.length > 0 && <Panel title="Approvals" i={3}><ul className="grid gap-3 px-[18px] pt-1 pb-4">{d.approvals.map((a: any, i: number) => <li key={i} className="flex items-start gap-3"><span className="mt-0.5" style={{ color: a.status === 'rejected' ? 'var(--bad)' : a.status === 'approved' ? 'var(--good)' : 'var(--warn)' }}><Icon name={a.status === 'approved' ? 'badge-check' : a.status === 'rejected' ? 'x' : 'hourglass'} /></span><span className="flex-1"><b className="font-semibold">{a.role ?? `Level ${a.level}`}</b><span className="soft block text-[13.5px]">{a.status === 'pending' ? 'Waiting' : `${words(a.status)}${a.name || a.by ? ` by ${a.name ?? a.by}` : ''}, ${moment(a.decided_at)}`}</span>{a.reason && <span className="block text-[13.5px]">{a.reason}</span>}</span></li>)}</ul></Panel>}
           {d.files && type !== 'visit' && <Panel title="Files" i={4} className="no-print"><Files entity={type} id={Number(id)} files={d.files} /></Panel>}
           {d.history?.length > 0 && <Panel title="History" i={5}><ol className="max-h-[430px] overflow-auto px-[18px] pt-1 pb-4">{d.history.map((h: any, i: number) => <li key={i} className="relative flex gap-3 pb-4 last:pb-0">{i < d.history.length - 1 && <span className="absolute top-7 bottom-0 left-[13px] w-0.5" style={{ background: 'var(--rule)' }} />}<Avatar name={h.name ?? 'System'} size={28} /><span className="flex-1"><b className="font-semibold">{words(h.to_status)}</b>{h.note && <span className="block text-[13.5px]">{h.note}</span>}<span className="faint block text-[12.5px]">{h.name ?? 'System'}, {moment(h.at)}</span></span></li>)}</ol></Panel>}

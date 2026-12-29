@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, qs } from '@/lib/api'
 import { day, iso, money, moment, plus, qty, words, type Col } from '@/lib/format'
+import { useDesk } from '@/lib/own'
 import { useLookups, useSession } from '@/lib/session'
 import { Ring } from '@/ui/charts'
 import { Field, FormSheet, pack, type FieldDef } from '@/ui/form'
@@ -17,11 +18,12 @@ const c = (key: string, label: string, kind = 'text'): Col => ({ key, label, kin
 const Back = ({ to, children }: { to: string; children: ReactNode }) => { const nav = useNavigate(); return <button className="soft mb-2 flex items-center gap-1.5 text-[14.5px] font-medium tracking-normal" onClick={() => nav(to)}><ArrowLeft size={16} />{children}</button> }
 
 export function Reorder() {
+  const { own } = useDesk()
   const l = useLookups(), [wh, setWh] = useState(''), [only, setOnly] = useState(true), [sel, setSel] = useState<Record<string, number>>({}), client = useQueryClient(), toast = useToast(), nav = useNavigate(), [edit, setEdit] = useState<any>(null)
   const { data: d, error, refetch } = useQuery({ queryKey: ['reorder', wh], queryFn: () => api(`/reorder${qs({ warehouse_id: wh })}`) })
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading rows={9} />
   const k = (x: any) => `${x.product_id}-${x.warehouse_id}`, rows = d.items.filter((x: any) => !only || x.suggested > 0), picked = d.items.filter((x: any) => sel[k(x)] !== undefined), total = picked.reduce((a: number, x: any) => a + sel[k(x)] * Number(x.cost), 0)
-  const raise = async () => { const r = await api('/reorder/requisitions', { items: picked.map((x: any) => ({ product_id: x.product_id, warehouse_id: x.warehouse_id, qty: sel[k(x)] })) }); setSel({}); client.invalidateQueries(); toast(r.message ?? 'Requisition raised.'); if (r.open) nav(r.open); else nav('/app/purchase/requisitions?source=reorder') }
+  const raise = async () => { const r = await api('/reorder/requisitions', { items: picked.map((x: any) => ({ product_id: x.product_id, warehouse_id: x.warehouse_id, qty: sel[k(x)] })) }); setSel({}); client.invalidateQueries(); toast(r.message ?? 'Requisition raised.'); if (r.open) nav(r.open); else { const to = own('/app/purchase/requisitions?source=reorder'); if (to) nav(to) } }
   const rule: FieldDef[] = [{ name: 'product_id', label: 'Product', pick: 'product', required: true, half: true }, { name: 'warehouse_id', label: 'Warehouse', kind: 'select', options: l.warehouses, required: true, half: true }, { name: 'reorder_level', label: 'Buy again at', kind: 'number', required: true, half: true }, { name: 'max_stock', label: 'Fill up to', kind: 'number', required: true, half: true }, { name: 'min_stock', label: 'Minimum stock', kind: 'number', value: 0, required: true, half: true }, { name: 'safety_stock', label: 'Safety stock', kind: 'number', value: 0, required: true, half: true }, { name: 'reorder_qty', label: 'Fixed quantity', kind: 'number', value: 0, required: true, half: true, hint: '0 buys up to the maximum.' }, { name: 'lead_days', label: 'Days to arrive', kind: 'number', value: 7, required: true, half: true }, { name: 'preferred_supplier_id', label: 'Preferred supplier', pick: 'supplier' }]
   return (
     <Page title="Reorder planning" sub="Free stock, plus what is already coming, less what customers wait for." actions={<><select className="input !w-52" value={wh} aria-label="Warehouse" onChange={(e) => setWh(e.target.value)}><option value="">Every warehouse</option>{l.warehouses?.map((w: any) => <option key={w.value} value={w.value}>{w.label}</option>)}</select><Btn aria-pressed={only} onClick={() => setOnly(!only)}>{only ? 'Show every rule' : 'Only what to buy'}</Btn>{d.can.rules && <Btn onClick={() => setEdit({})}>New rule</Btn>}</>}>

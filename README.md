@@ -31,6 +31,8 @@
 
 The Dashboards page (`/dashboards`) shows all fifteen, five rows of three. Each has its own sign-in in the same colour as the dashboard. Three blues (navy, royal blue and light blue) alternate across the page.
 
+Each dashboard stands alone: it shows only its own pages, and an invoice opens inside the dashboard it was opened from. Only the owner can open them all.
+
 | Dashboard | What people do there |
 |---|---|
 | **Owner Command Centre** | The whole company, a daily report of thirty figures, alerts, every other dashboard |

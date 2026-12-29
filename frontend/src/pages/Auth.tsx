@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import { DOOR, inside, SIGN_UP } from '@/lib/doors'
@@ -49,10 +49,13 @@ function Text({ label, type = 'text', value, onChange, auto, hint, invalid, digi
 const Wrong = ({ children }: { children: ReactNode }) => <motion.div role="alert" initial={{ opacity: 0, x: 0 }} animate={{ opacity: 1, x: [0, -9, 8, -5, 0] }} transition={{ duration: 0.4 }} className="rounded-xl px-4 py-3 font-medium" style={{ background: 'var(--bad-bg)', color: 'var(--bad)' }}>{children}</motion.div>
 
 /** Signs in and opens the dashboard whose card was chosen, or the person's own one when their role does not open it. */
+/** Someone already signed in who opens another dashboard that their role allows moves to it. */
+function Enter({ door }: { door: string }) { useEffect(() => { localStorage.setItem('door', door); location.replace(DOOR[door].home) }, [door]); return null }
 function useEnter() {
   const client = useQueryClient(), nav = useNavigate(), toast = useToast()
   return async (v: { email: string; password: string; door?: string }, next = '') => {
     const who = await api('/auth/login', { ...v, portal: v.door === 'supplier' })
+    if (v.door) localStorage.setItem('door', v.door); else localStorage.removeItem('door')
     client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); client.setQueryData(['me'], who)
     const d = v.door ? DOOR[v.door] : null, may = !d || who.permissions.includes(d.need), root = who.supplier_id ? '/supplier' : who.customer_id ? '/dealer' : '/app'
     if (!may) toast(`Your role does not open ${d!.name}. This is your own page.`)
@@ -124,7 +127,7 @@ export function Login() {
   if (me && !busy) {
     const d = door ? DOOR[door] : null
     if (!d) return <Navigate to={me.home} replace />
-    if (can(d.need)) return <Navigate to={d.home} replace />
+    if (can(d.need)) return <Enter door={d.key} />
     return <Frame door={door}><Head door={door} title="Not open to your role">You are signed in as {me.name}, {me.role}. That role does not open {d.name}. Ask the administrator for it, or sign in as someone else.</Head><div className="grid gap-3"><Link className="btn btn-primary btn-lg w-full" to={me.home}>Open my own page</Link><Btn size="lg" onClick={async () => { await api('/auth/logout', {}); client.setQueryData(['me'], null) }}>Sign in as someone else</Btn></div></Frame>
   }
   const go = () => enter({ email, password, door }, sp.get('next') ?? '')

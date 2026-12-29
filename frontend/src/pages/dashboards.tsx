@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, ScanBarcode } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, qs } from '@/lib/api'
 import { ago, money, qty, short, shortDay, time, words } from '@/lib/format'
+import { tidy, useDesk } from '@/lib/own'
 import { useLookups, useMe, useSession } from '@/lib/session'
 import { Bars, ChartCard, Columns, Funnel, Legend, Ring, Stacked, Trend } from '@/ui/charts'
 import { Icon } from '@/ui/icons'
@@ -16,7 +17,8 @@ const PERIODS: [string, string][] = [['today', 'Today'], ['week', 'Week'], ['mon
 export function useDash(key: string) {
   const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', me = useMe()
   const q = useQuery({ queryKey: ['dash', key, period, me.company.id], queryFn: () => api(`/dashboards/${key}${qs({ period })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
-  return { ...q, d: q.data, picker: <Segmented value={period} items={PERIODS} onChange={(p) => set((s) => { s.set('period', p); return s }, { replace: true })} /> }
+  const { own } = useDesk(), d = useMemo(() => q.data && tidy(q.data, own), [q.data, own])
+  return { ...q, d, picker: <Segmented value={period} items={PERIODS} onChange={(p) => set((s) => { s.set('period', p); return s }, { replace: true })} /> }
 }
 const live = (s: any[] = []) => { const i = s.findIndex((x) => Object.entries(x).some(([k, v]) => k !== 'label' && Number(v))); return i < 0 ? s : s.slice(Math.max(0, Math.min(i, s.length - 4))) }
 const show = (k: any) => (k.kind === 'money' ? rs : n)
@@ -27,14 +29,14 @@ export function Kpis({ items, lead = 1 }: { items: any[]; lead?: number }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[330px_minmax(0,1fr)]">
       {head.map((k) => (
-        <Rise key={k.key}><button onClick={() => k.link && go(k.link)} className="group shine relative flex h-full min-h-[168px] w-full flex-col justify-between overflow-hidden rounded-[20px] p-5 text-left text-(--on-line) polish">
+        <Rise key={k.key}><button disabled={!k.link} onClick={() => k.link && go(k.link)} className="group shine relative flex h-full min-h-[168px] w-full flex-col justify-between overflow-hidden rounded-[20px] p-5 text-left text-(--on-line) polish">
           <span className="relative flex items-center gap-2 text-[15px] font-semibold"><Icon name={k.icon} size={19} />{k.label}</span>
           <span className="relative"><span className="display block text-[42px]" title={k.kind === 'money' ? money(k.value) : undefined}>{k.value === null || k.value === undefined ? 'None' : <Count value={Number(k.value)} format={show(k)} />}</span><Delta k={k} light /></span>
         </button></Rise>
       ))}
       <div className="card grid grid-cols-2 overflow-hidden md:grid-cols-3 lg:grid-cols-4" style={{ gap: 1 }}>
         {rest.map((k, i) => (
-          <motion.button key={k.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.06 + i * 0.035 }} onClick={() => k.link && go(k.link)} title={k.kind === 'money' ? money(k.value) : undefined} className="group relative flex flex-col items-start gap-1 px-4 py-3.5 text-left" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>
+          <motion.button key={k.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.06 + i * 0.035 }} disabled={!k.link} onClick={() => k.link && go(k.link)} title={k.kind === 'money' ? money(k.value) : undefined} className="group relative flex flex-col items-start gap-1 px-4 py-3.5 text-left" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>
             <span className="absolute inset-x-0 bottom-0 h-[3px] origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100" style={{ background: 'var(--line)' }} />
             <span className="soft flex w-full items-center gap-1.5 text-[13.5px] font-medium"><span className="transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110" style={{ color: k.tone ? `var(--${k.tone})` : 'var(--tone)' }}><Icon name={k.icon} size={16} /></span><span className="truncate">{k.label}</span></span>
             <span className="display num text-[24px]" style={k.tone && Number(k.value) ? { color: `var(--${k.tone})` } : undefined}>{k.value === null || k.value === undefined ? 'None' : <Count value={Number(k.value)} format={show(k)} />}</span><Delta k={k} />
@@ -50,10 +52,10 @@ const Delta = ({ k, light }: { k: any; light?: boolean }) => k.delta !== null &&
 
 const All = ({ to }: { to: string }) => <Link to={to} className="linkish inline-flex items-center text-[13.5px]">See all<ChevronRight size={15} /></Link>
 /** Compact list of records for a dashboard card. */
-function Items({ rows, to, icon, empty = 'Nothing waiting.' }: { rows: { id: any; a: ReactNode; b?: ReactNode; c?: ReactNode; s?: string; link: string }[]; to?: string; icon?: string; empty?: string }) {
-  const go = useNavigate()
+function Items({ rows: all, to: more, icon, empty = 'Nothing waiting.' }: { rows: { id: any; a: ReactNode; b?: ReactNode; c?: ReactNode; s?: string; link: string }[]; to?: string; icon?: string; empty?: string }) {
+  const go = useNavigate(), { own } = useDesk(), to = (more && own(more)) || undefined, rows = all.map((r) => ({ ...r, link: r.link && own(r.link) }))
   if (!rows.length) return <p className="soft flex items-center gap-2 px-[18px] pt-2 pb-5"><Icon name={icon ?? 'check'} size={17} />{empty}</p>
-  return <ul className="px-2 pb-2">{rows.map((r, i) => <motion.li key={r.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }}><button onClick={() => go(r.link)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)"><span className="flex-1"><b className="block truncate font-semibold">{r.a}</b><span className="soft block truncate text-[13px]">{r.b}</span></span><span className="flex flex-col items-end gap-1"><span className="num font-semibold">{r.c}</span>{r.s && <Tag v={r.s} />}</span></button></motion.li>)}{to && <li className="px-2.5 pt-1"><All to={to} /></li>}</ul>
+  return <ul className="px-2 pb-2">{rows.map((r, i) => <motion.li key={r.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }}><button disabled={!r.link} onClick={() => r.link && go(r.link)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)"><span className="flex-1"><b className="block truncate font-semibold">{r.a}</b><span className="soft block truncate text-[13px]">{r.b}</span></span><span className="flex flex-col items-end gap-1"><span className="num font-semibold">{r.c}</span>{r.s && <Tag v={r.s} />}</span></button></motion.li>)}{to && <li className="px-2.5 pt-1"><All to={to} /></li>}</ul>
 }
 const doc = (t: string, id: any) => `/app/doc/${t}/${id}`
 function Feed({ rows }: { rows: any[] }) {
@@ -155,7 +157,7 @@ export function Inventory() {
       <Kpis items={d.kpis} />
       <G>
         <ChartCard title="Units in and out, last 30 days" data={d.flow} cols={[['inward', 'In', n], ['outward', 'Out', n]]} className="lg:col-span-2" i={2}><Legend items={[['In', 'var(--inventory)'], ['Out', 'var(--purchase)']]} /><Trend data={d.flow} keys={[['inward', 'var(--inventory)', 'in'], ['outward', 'var(--purchase)', 'out']]} fmt={(v) => short(v, false)} /></ChartCard>
-        <Panel title="Below the reorder level" i={3} side={<span className="tag tag-warn">{d.reorder_count}</span>}><Items to="/app/purchase/reorder" empty="Every product is above its level." rows={d.reorder.map((x: any) => ({ id: `${x.product_id}-${x.warehouse_id ?? x.warehouse}`, a: x.name, b: `${n(x.free)} free, level ${n(x.reorder_level)}`, c: `Buy ${n(x.suggested)}`, link: '/app/purchase/reorder' }))} /></Panel>
+        <Panel title="Below the reorder level" i={3} side={<span className="tag tag-warn">{d.reorder_count}</span>}><Items to="/app/inventory/reorder" empty="Every product is above its level." rows={d.reorder.map((x: any) => ({ id: `${x.product_id}-${x.warehouse_id ?? x.warehouse}`, a: x.name, b: `${n(x.free)} free, level ${n(x.reorder_level)}`, c: `Buy ${n(x.suggested)}`, link: '/app/inventory/reorder' }))} /></Panel>
         <ChartCard title="Stock by warehouse" data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} cols={[['free', 'Free', n], ['reserved', 'Reserved', n], ['blocked', 'Blocked', n], ['damaged', 'Damaged', n]]} i={4}><Stacked data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} parts={[['free', 'Free', 'var(--inventory)'], ['reserved', 'Reserved', 'var(--c5)'], ['blocked', 'Blocked', 'var(--stone)'], ['damaged', 'Damaged', 'var(--bad)']]} /></ChartCard>
         <ChartCard title={d.category_kind === 'money' ? 'Stock value by category' : 'Units by category'} data={d.categories} cols={d.category_kind === 'money' ? val : cnt} i={5}><Bars data={d.categories} fmt={d.category_kind === 'money' ? rs : n} /></ChartCard>
         <ChartCard title="Fastest movers" data={d.fast} cols={cnt} i={6}><Bars data={d.fast.map((x: any) => ({ ...x, link: `/app/inventory/products/${x.id}` }))} fmt={n} /></ChartCard>

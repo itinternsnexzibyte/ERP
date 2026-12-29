@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import { Bell, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, UserRound, X } from 'lucide-react'
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, qs } from '@/lib/api'
 import { ago } from '@/lib/format'
 import { useMe, useSession } from '@/lib/session'
@@ -10,10 +10,10 @@ import { useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
 import { Avatar, Loading, problem, useToast } from '@/ui/kit'
 import { CoPowered, Mark } from '@/ui/logo'
-import { useRegisters } from '@/pages/boards'
+import { useDesk } from '@/lib/own'
 import { forget, waiting } from '@/lib/offline'
 import { OfflineBar } from './Offline'
-import { DEALER, PORTAL, SHARED, SPACES, spaceOf, type Item } from './nav'
+import { DEALER, PORTAL, SHARED, spaceOf, type Item } from './nav'
 
 export type Portal = 'supplier' | 'dealer'
 
@@ -24,11 +24,12 @@ function useTheme() {
 
 /** Search everything the signed-in person may see, plus every screen. Ctrl K opens it. */
 function Palette({ open, close, items }: { open: boolean; close: () => void; items: Item[] }) {
+  const { own } = useDesk()
   const [q, setQ] = useState(''), term = useDebounced(q, 200), [hot, setHot] = useState(0), nav = useNavigate(), box = useRef<HTMLInputElement>(null), { me } = useSession()
   const { data } = useQuery({ queryKey: ['search', term], queryFn: () => api(`/search${qs({ q: term })}`), enabled: open && term.length > 1 && !me?.supplier_id && !me?.customer_id })
   useEffect(() => { if (open) { setQ(''); setHot(0); setTimeout(() => box.current?.focus(), 40) } }, [open])
   const screens = items.filter((x) => !q || x.label.toLowerCase().includes(q.toLowerCase())).slice(0, q ? 6 : 8).map((x) => ({ kind: 'Screen', title: x.label, sub: '', link: x.to, icon: x.icon }))
-  const all = [...(q.length > 1 ? (data?.items ?? []) : []), ...screens]
+  const all = [...(q.length > 1 ? (data?.items ?? []).filter((x: any) => own(x.link)) : []), ...screens]
   const go = (l: string) => { close(); nav(l) }
   return (
     <AnimatePresence>
@@ -103,18 +104,20 @@ export function Shell({ portal }: { portal?: Portal }) {
   const { can } = useSession(), me = useMe(), at = useLocation(), nav = useNavigate()
   const [theme, flip] = useTheme(), [menu, setMenu] = useState(false), [find, setFind] = useState(false), kept = useRef('')
   const ok = (n?: string[]) => !n || !n.length || can(...n)
-  const registers = useRegisters()
-  const spaces = portal ? [portal === 'dealer' ? DEALER : PORTAL] : SPACES.filter((s) => ok(s.need)).map((s) => { const own = registers.filter((r) => r.area === s.key && r.full); return own.length ? { ...s, groups: [...s.groups, [s.key === 'owner' ? '' : 'Registers', own.map((r) => ({ to: `/app/m/${r.key}`, label: r.many, icon: r.icon }))] as [string, Item[]]] } : s })
+  const { desk, spaces: mine, own } = useDesk(), shared = SHARED.filter((x) => own(x.to)), spaces = portal ? [portal === 'dealer' ? DEALER : PORTAL] : mine
   const found = spaceOf(at.pathname)
   if (found && spaces.some((s) => s.key === found)) kept.current = found
   const homeKey = spaceOf(me.home) ?? spaces[0]?.key
   const line = kept.current || homeKey, space = spaces.find((s) => s.key === line) ?? spaces[0]
-  // Two dashboards live inside a larger area but keep the colour of their own card.
-  const wear = (k: string) => k === 'sales' && me.home === '/app/sales/me' ? 'field' : k === 'hr' && me.home === '/app/performance' ? 'performance' : k
+  // Field sales shares the Sales pages but keeps the colour of its own card.
+  const wear = (k: string) => (k === 'sales' && desk === 'field' ? 'field' : k)
+  // A page of another dashboard does not open here: it leads to this one's own version, or home.
+  const here = at.pathname + at.search, to = portal ? here : own(here)
   useEffect(() => { setMenu(false) }, [at.pathname])
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind((x) => !x) } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
-  const everything = [...spaces.flatMap((s) => s.groups.flatMap((g) => g[1])), ...(portal ? [] : SHARED)].filter((x) => ok(x.need)).filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
+  const everything = [...spaces.flatMap((s) => s.groups.flatMap((g) => g[1])), ...(portal ? [] : shared)].filter((x) => ok(x.need)).filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
 
+  if (to !== here) return <Navigate to={to ?? me.home} replace />
   const link = (x: Item) => (
     <NavLink key={x.to} to={x.to} end={x.end} className="nav-item">
       <><span className="relative"><Icon name={x.icon} size={17} /></span><span className="relative flex-1">{x.label}</span>{x.badge && me.approvals > 0 && <span className="num relative rounded-full bg-white px-2 text-[12px] font-bold" style={{ color: '#081f5c' }}>{me.approvals}</span>}</>
@@ -136,7 +139,7 @@ export function Shell({ portal }: { portal?: Portal }) {
         <div>
             {space?.groups.map(([g, items]) => { const seen = items.filter((x) => ok(x.need)); return seen.length > 0 && <div key={g} className="mb-2.5">{g && <p className="px-3 pt-1.5 pb-1 text-[12.5px] font-semibold opacity-95">{g}</p>}{seen.map(link)}</div> })}
         </div>
-        <div className="mt-auto border-t border-white/25 pt-3">{!portal && SHARED.filter((x) => ok(x.need)).map(link)}</div>
+        <div className="mt-auto border-t border-white/25 pt-3">{!portal && shared.filter((x) => ok(x.need)).map(link)}</div>
       </nav>
     </div>
   )
