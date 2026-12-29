@@ -95,6 +95,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/customers` | Customers |
 | POST | `/api/customers` | Create Customer |
+| PUT | `/api/customers/{id}/place` | Where the customer is on the map. |
 | PUT | `/api/customers/{id}` | Edit Customer |
 | GET | `/api/customers/{id}` | Customer 360 |
 

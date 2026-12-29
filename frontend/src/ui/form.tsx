@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { ScanBarcode, Search, X } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, qs } from '@/lib/api'
 import { iso, qty, right, text } from '@/lib/format'
 import { Btn, cx, problem, Sheet, Tag, useToast } from './kit'
+
+const PlacePicker = lazy(() => import('./map'))
 
 export interface FieldDef {
   name: string; label: string; kind?: string; required?: boolean; hint?: string; value?: any; options?: { value: any; label: string; hint?: string }[]
@@ -177,7 +179,7 @@ export function FormSheet({ open, onClose, title, sub, fields, initial, submit, 
     <Sheet open={open} onClose={onClose} title={title} sub={sub} wide={wide} footer={<><Btn tone="ghost" onClick={onClose}>Cancel</Btn><button form={form} type="submit" className={cx('btn', danger ? 'btn-danger' : 'btn-primary')} disabled={busy} data-state={busy ? 'loading' : ''}>{busy ? 'Working' : label}</button></>}>
       <form id={form} onSubmit={send} noValidate className="grid grid-cols-2 gap-x-4 gap-y-4 pt-2">
         {top && <p role="alert" className="col-span-2 rounded-xl px-4 py-3 font-medium" style={{ background: 'var(--bad-bg)', color: 'var(--bad)' }}>{top}</p>}
-        {fields.filter((f) => !f.show || f.show(v)).map((f) => <Field key={f.name} f={f} value={v[f.name]} error={err[f.name]} onChange={(x) => { set((o: any) => ({ ...o, [f.name]: x })); if (err[f.name]) setErr(({ [f.name]: _, ...r }) => r) }} />)}
+        {fields.filter((f) => !f.show || f.show(v)).map((f) => f.kind === 'place' ? <div key={f.name} className="col-span-2"><p className="label mb-1.5">{f.label}{!f.required && <span className="faint font-normal"> (optional)</span>}</p><Suspense fallback={<div className="h-[260px] rounded-xl" style={{ background: 'var(--sunk)' }} />}><PlacePicker lat={v.lat ?? null} lng={v.lng ?? null} onChange={(p) => set((o: any) => ({ ...o, ...p }))} /></Suspense></div> : <Field key={f.name} f={f} value={v[f.name]} error={err[f.name]} onChange={(x) => { set((o: any) => ({ ...o, [f.name]: x })); if (err[f.name]) setErr(({ [f.name]: _, ...r }) => r) }} />)}
         {children && <div className="col-span-2">{children(v, (p) => set((o: any) => ({ ...o, ...p })))}</div>}
       </form>
     </Sheet>

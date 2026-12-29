@@ -12,6 +12,7 @@ import { ChartCard, Trend } from '@/ui/charts'
 import { FormSheet, type FieldDef } from '@/ui/form'
 import { Icon } from '@/ui/icons'
 import { Avatar, Btn, cx, Empty, Failed, Flag, Loading, Page, Panel, problem, Rise, Segmented, Tabs, Tag, useToast } from '@/ui/kit'
+import { baseMap, BLOCKED, MapNote } from '@/ui/map'
 import { DataTable, Rows } from '@/ui/table'
 import { Done, Targets as TargetList } from '../dashboards'
 import { customerFields, FormBtn, leadFields, Post, PRIORITY } from '../lists'
@@ -152,10 +153,10 @@ function Calendar() {
 }
 
 // ------------------------------------------------------------------ visits: map, route and check-in
-const TILES = import.meta.env.VITE_MAP_TILES || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 function VisitMap({ rows, hot, pick }: { rows: any[]; hot: number | null; pick: (id: number) => void }) {
   const el = useRef<HTMLDivElement>(null), map = useRef<L.Map>(undefined), layer = useRef<L.LayerGroup>(undefined), sig = useRef('')
-  useEffect(() => { const m = L.map(el.current!, { scrollWheelZoom: false }).setView([17.43, 78.44], 11); L.tileLayer(TILES, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m); map.current = m; layer.current = L.layerGroup().addTo(m); const o = new ResizeObserver(() => m.invalidateSize()); o.observe(el.current!); return () => { o.disconnect(); m.remove() } }, [])
+  const [blocked, setBlocked] = useState(false)
+  useEffect(() => { const { m, stop } = baseMap(el.current!, setBlocked, { scrollWheelZoom: false }); map.current = m; layer.current = L.layerGroup().addTo(m); return stop }, [])
   useEffect(() => {
     const g = layer.current!, pts = rows.filter((v) => v.lat !== null); g.clearLayers()
     const colour = getComputedStyle(el.current!).getPropertyValue('--line').trim() || '#6d28d9'
@@ -163,7 +164,8 @@ function VisitMap({ rows, hot, pick }: { rows: any[]; hot: number | null; pick: 
     rows.forEach((v, i) => { if (v.lat === null) return; const on = v.id === hot, box = document.createElement('span'); box.textContent = String(i + 1); box.style.cssText = `display:grid;place-items:center;width:${on ? 42 : 32}px;height:${on ? 42 : 32}px;border-radius:50%;background:${v.status === 'completed' ? '#0b7a4b' : v.status === 'unsuccessful' ? '#b4232a' : colour};color:#fff;font-weight:800;border:3px solid #fff;box-shadow:0 4px 14px #0007;transition:all .2s`; L.marker([v.lat, v.lng], { icon: L.divIcon({ html: box, className: '', iconSize: [on ? 42 : 32, on ? 42 : 32] }), title: v.party, zIndexOffset: on ? 500 : 0 }).on('click', () => pick(v.id)).addTo(g) })
     const s = pts.map((v) => v.id).sort().join(); if (pts.length && s !== sig.current) { sig.current = s; map.current!.fitBounds(L.latLngBounds(pts.map((v) => [v.lat, v.lng])).pad(0.25), { maxZoom: 14 }) }
   }, [rows, hot, pick])
-  return <div ref={el} className="h-[300px] w-full lg:h-full lg:min-h-[520px]" role="application" aria-label="Map of visits" />
+  const missing = rows.filter((v) => v.lat === null).length
+  return <div className="relative isolate h-full"><div ref={el} className="h-[260px] w-full lg:h-full lg:min-h-[520px]" role="application" aria-label="Map of visits" />{blocked ? <MapNote>{BLOCKED}</MapNote> : missing > 0 && <MapNote>{missing === rows.length ? 'No visit on this day has a location yet, so there is no pin.' : `${missing} of ${rows.length} visits ${missing === 1 ? 'has' : 'have'} no location, so no pin.`} Use Set location beside the visit. A visit to a lead gets its pin at check-in.</MapNote>}</div>
 }
 const near = (list: any[]) => { const left = [...list], out: any[] = []; let cur = left.shift(); while (cur) { out.push(cur); left.sort((a, b) => Math.hypot(a.lat - cur.lat, a.lng - cur.lng) - Math.hypot(b.lat - cur.lat, b.lng - cur.lng)); cur = left.shift() } return out }
 export function Visits() {
@@ -171,7 +173,7 @@ export function Visits() {
   const [d, setD] = useState(iso()), team = can('lead.assign'), sells = l.sellers?.some((s: any) => s.value === me.id), [who, setWho] = useState<string>(''), [hot, setHot] = useState<number | null>(null), [out, setOut] = useState<any>(null), [consent, setConsent] = useState<any>(null)
   const user = team ? who : String(me.id)
   const { data } = useQuery({ queryKey: ['visits', d, user], queryFn: () => api(`/visits${qs({ from: d, to: d, user_id: user, size: 100, sort: 'planned_at' })}`), enabled: tab === 'plan', placeholderData: (p: any) => p })
-  const rows = useMemo(() => [...(data?.items ?? [])].filter((v: any) => v.status !== 'cancelled').sort((a: any, b: any) => a.route_order - b.route_order || a.planned_at.localeCompare(b.planned_at)), [data])
+  const rows = useMemo(() => [...(data?.items ?? [])].filter((v: any) => v.status !== 'cancelled').map((v: any) => (v.lat === null && v.in_lat !== null ? { ...v, lat: v.in_lat, lng: v.in_lng } : v)).sort((a: any, b: any) => a.route_order - b.route_order || a.planned_at.localeCompare(b.planned_at)), [data])
   const order = async (ids: number[]) => { try { await api('/visits/route', { ids }); client.invalidateQueries() } catch (e) { toast(problem(e), 'bad') } }
   const swap = (i: number, n: number) => { const ids = rows.map((v: any) => v.id); [ids[i], ids[i + n]] = [ids[i + n], ids[i]]; order(ids) }
   const fix = (): Promise<any> => new Promise((ok) => { if (!me.consent || !navigator.geolocation) return ok({}); navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), () => ok({}), { enableHighAccuracy: true, timeout: 9000 }) })
@@ -186,10 +188,10 @@ export function Visits() {
             {rows.length ? <><ol className="grid gap-2 px-3 pb-3">{rows.map((v: any, i: number) => (
               <motion.li layout key={v.id} transition={{ type: 'spring', stiffness: 420, damping: 36 }} onMouseEnter={() => setHot(v.id)} onMouseLeave={() => setHot(null)} className="rounded-xl p-3" style={{ background: hot === v.id ? 'color-mix(in srgb, var(--line) 13%, var(--card))' : 'var(--sunk)' }}>
                 <div className="flex items-start gap-3"><span className="num grid size-8 shrink-0 place-items-center rounded-full font-extrabold text-white" style={{ background: v.status === 'completed' ? 'var(--good)' : 'var(--line)' }}>{i + 1}</span><div className="flex-1"><b className="block">{v.party}</b><span className="soft block text-[13.5px]">{time(v.planned_at)}, {v.purpose}</span>{team && <span className="faint block text-[13px]">{v.person}</span>}</div>{mineOnly && can('visit.edit') && v.status === 'planned' && <span className="flex flex-col"><button className="icon-btn !size-6" disabled={!i} onClick={() => swap(i, -1)} aria-label="Move up"><ArrowUp size={14} /></button><button className="icon-btn !size-6" disabled={i === rows.length - 1} onClick={() => swap(i, 1)} aria-label="Move down"><ArrowDown size={14} /></button></span>}</div>
-                <div className="mt-2.5 flex flex-wrap items-center gap-2"><Tag v={v.status} />{v.outcome && <Tag v={v.outcome} />}<span className="flex-1" />{v.lat !== null && <a className="btn btn-sm" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/directions?to=${v.lat}%2C${v.lng}`}><Navigation size={14} />Directions</a>}{v.user_id === me.id && v.status === 'planned' && <Btn size="sm" tone="primary" onClick={() => enter(v)}><LocateFixed size={14} />Check in</Btn>}{v.user_id === me.id && v.status === 'in_progress' && <Btn size="sm" tone="primary" onClick={() => setOut(v)}>Check out</Btn>}</div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2"><Tag v={v.status} />{v.outcome && <Tag v={v.outcome} />}<span className="flex-1" />{v.lat !== null && <a className="btn btn-sm" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/directions?to=${v.lat}%2C${v.lng}`}><Navigation size={14} />Directions</a>}{v.lat === null && v.customer_id && can('customer.edit') && <FormBtn label="Set location" title={`Where is ${v.party}?`} path={`/customers/${v.customer_id}/place`} method="PUT" fields={[{ name: 'place', label: 'Location on the map', kind: 'place', required: false }, { name: 'lat', label: 'Latitude', kind: 'number', min: -90, required: true, half: true }, { name: 'lng', label: 'Longitude', kind: 'number', min: -180, required: true, half: true }]} />}{v.user_id === me.id && v.status === 'planned' && <Btn size="sm" tone="primary" onClick={() => enter(v)}><LocateFixed size={14} />Check in</Btn>}{v.user_id === me.id && v.status === 'in_progress' && <Btn size="sm" tone="primary" onClick={() => setOut(v)}>Check out</Btn>}</div>
               </motion.li>))}</ol>{mineOnly && placed.length > 2 && can('visit.edit') && <div className="px-3 pb-3"><Btn className="w-full" icon="refresh-cw" onClick={() => order([...near(placed), ...rows.filter((v: any) => v.lat === null)].map((v: any) => v.id))}>Order by the nearest next stop</Btn></div>}</> : <Empty title="No visits on this day" icon="map-pin">Plan one, or choose another day.</Empty>}
           </Panel>
-          <Rise i={1} className="card overflow-hidden p-1.5"><VisitMap rows={rows} hot={hot} pick={setHot} /></Rise>
+          <Rise i={1} className="card order-first overflow-hidden p-1.5 lg:order-none"><VisitMap rows={rows} hot={hot} pick={setHot} /></Rise>
         </div>
       )}
       <FormSheet open={!!consent} onClose={() => setConsent(null)} title="Share your location at check-in?" sub="Your position is saved only at the moment you check in and check out. It is not followed in between. Your manager can see it on the visit." label="Agree and check in" fields={[]} submit={async () => { await api('/me/location-consent', { agree: true }); me.consent = true; await enter(consent); client.invalidateQueries() }}>{() => <Btn onClick={async () => { const v = consent; setConsent(null); await enter(v, true) }}>Check in without a location</Btn>}</FormSheet>

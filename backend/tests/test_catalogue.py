@@ -113,3 +113,12 @@ def test_products_by_excel_and_downloads(w):
     assert w.owner.call("GET", "/products?export=pdf&search=nothing-like-this").content.startswith(b"%PDF")
     w.owner.post(f"/suppliers/{w.s1}/rates", product_id=row["id"], rate=10)
     assert w.p1.call("GET", "/portal/products?export=pdf").content.startswith(b"%PDF")
+
+
+def test_customer_place(w):
+    k = w.customer()
+    w.owner.put(f"/customers/{k}/place", {"lat": 95, "lng": 78}, 422)
+    w.storekeeper.put(f"/customers/{k}/place", {"lat": 17.4, "lng": 78.4}, 403)
+    w.owner.put(f"/customers/{k}/place", {"lat": 17.4, "lng": 78.4})
+    c = w.owner.get(f"/customers/{k}")
+    assert (c["lat"], c["lng"]) == (17.4, 78.4)

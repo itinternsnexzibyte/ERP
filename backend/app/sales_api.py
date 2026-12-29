@@ -344,6 +344,21 @@ def create_customer(d: CustomerIn, ctx: Ctx = need("customer.edit")):
     return {"id": k.id}
 
 
+class Place(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+@api.put("/customers/{id}/place")
+def set_place(id: int, d: Place, ctx: Ctx = need("customer.edit")):
+    """Where the customer is on the map."""
+    k = ctx.get(m.Customer, id, lock=True)
+    ctx.check_owner(k.owner_id, k.created_by)
+    k.lat, k.lng = d.lat, d.lng
+    emit(ctx.db, ctx.cid, "customer", id)
+    return {"message": "Location saved."}
+
+
 @api.put("/customers/{id}")
 def edit_customer(id: int, d: CustomerIn, ctx: Ctx = need("customer.edit")):
     k = ctx.get(m.Customer, id, lock=True)

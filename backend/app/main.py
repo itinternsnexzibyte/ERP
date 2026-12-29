@@ -112,7 +112,7 @@ async def guard(request: Request, call_next):
     r = await call_next(request)
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["X-Frame-Options"] = "DENY"
-    r.headers["Referrer-Policy"] = "same-origin"
+    r.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"  # the map service asks for the site's address; pages and queries are never sent
     r.headers["Permissions-Policy"] = "geolocation=(self), camera=(self), microphone=()"
     if request.url.path.startswith("/api/") and "cache-control" not in r.headers:
         r.headers["Cache-Control"] = "no-store"
