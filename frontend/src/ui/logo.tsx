@@ -2,7 +2,7 @@
 export const COMPANY = 'Bhavya Sales Corporation'
 
 export const Mark = ({ size = 32, mono }: { size?: number; mono?: boolean }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden><path d="M9 25V7h7.5a4.5 4.5 0 0 1 0 9H9h9a4.5 4.5 0 0 1 0 9H9" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinejoin="round" strokeLinecap="round" /><circle cx="9" cy="25" r="3" fill={mono ? 'currentColor' : '#b9a67f'} /><circle cx="9" cy="7" r="3" fill={mono ? 'currentColor' : '#7f9c92'} /></svg>
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden><path d="M9 25V7h7.5a4.5 4.5 0 0 1 0 9H9h9a4.5 4.5 0 0 1 0 9H9" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinejoin="round" strokeLinecap="round" /><circle cx="9" cy="25" r="3" fill={mono ? 'currentColor' : '#7096d1'} /><circle cx="9" cy="7" r="3" fill={mono ? 'currentColor' : '#7096d1'} /></svg>
 )
 export const Logo = ({ size = 30 }: { size?: number }) => <span className="display inline-flex items-center gap-2 text-[19px]"><Mark size={size} />{COMPANY}</span>
 

@@ -27,7 +27,7 @@ export function Kpis({ items, lead = 1 }: { items: any[]; lead?: number }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[330px_minmax(0,1fr)]">
       {head.map((k) => (
-        <Rise key={k.key}><button onClick={() => k.link && go(k.link)} className="group relative flex h-full min-h-[168px] w-full flex-col justify-between overflow-hidden rounded-[20px] p-5 text-left text-(--on-line)" style={{ background: 'var(--line)' }}>
+        <Rise key={k.key}><button onClick={() => k.link && go(k.link)} className="group shine relative flex h-full min-h-[168px] w-full flex-col justify-between overflow-hidden rounded-[20px] p-5 text-left text-(--on-line) polish">
           <span className="relative flex items-center gap-2 text-[15px] font-semibold"><Icon name={k.icon} size={19} />{k.label}</span>
           <span className="relative"><span className="display block text-[42px]" title={k.kind === 'money' ? money(k.value) : undefined}>{k.value === null || k.value === undefined ? 'None' : <Count value={Number(k.value)} format={show(k)} />}</span><Delta k={k} light /></span>
         </button></Rise>
@@ -45,7 +45,7 @@ export function Kpis({ items, lead = 1 }: { items: any[]; lead?: number }) {
   )
 }
 const Delta = ({ k, light }: { k: any; light?: boolean }) => k.delta !== null && k.delta !== undefined
-  ? <span className="num inline-flex items-center gap-1 text-[13px] font-semibold" style={{ color: k.delta >= 0 ? 'var(--good)' : 'var(--bad)' }}>{k.delta >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}{Math.abs(k.delta).toFixed(0)}% <span className="font-normal opacity-75">{light ? 'on the period before' : 'vs before'}</span></span>
+  ? <span className="num inline-flex items-center gap-1 text-[13px] font-semibold" style={{ color: light ? 'inherit' : k.delta >= 0 ? 'var(--good)' : 'var(--bad)' }}>{k.delta >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}{Math.abs(k.delta).toFixed(0)}% <span className="font-normal opacity-75">{light ? 'on the period before' : 'vs before'}</span></span>
   : k.hint ? <span className={cx('text-[13px]', light ? 'opacity-75' : 'faint')}>{k.hint}</span> : null
 
 const All = ({ to }: { to: string }) => <Link to={to} className="linkish inline-flex items-center text-[13.5px]">See all<ChevronRight size={15} /></Link>

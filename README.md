@@ -18,7 +18,7 @@
 
 ## Workspaces
 
-The Dashboards page (`/dashboards`) shows all fifteen, five rows of three. Each has its own sign-in in the same colour as the dashboard: deep green for the company and selling, green for goods and service, bronze for buying, money and people.
+The Dashboards page (`/dashboards`) shows all fifteen, five rows of three. Each has its own sign-in in the same colour as the dashboard. Three blues (navy, royal blue and light blue) alternate across the page.
 
 | Dashboard | What people do there |
 |---|---|
@@ -43,6 +43,8 @@ Suppliers have a portal of their own as well. Every figure opens the records beh
 **Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Only the Owner and System Administrator pages have a sign-up, and a new account there waits for approval.
 
 **Ready logins:** set `DEMO_PASSWORD` on the server to switch on one login for each dashboard, with an Autofill bar on its sign-in page. While it is set, anyone who opens the site can see these logins and enter as the owner. Remove it before real work: the logins stop at once.
+
+**TEST:** `python scripts/test.py run` runs every workflow and keeps the records in a separate database on this computer. `python scripts/test.py open` opens them. [A live run to show](docs/LIVE_RUN.md) lists the steps, login by login.
 
 **AI:** the assistant, insight cards and AI calling are screens only. Nothing behind them is connected.
 
