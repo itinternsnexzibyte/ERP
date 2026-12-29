@@ -130,6 +130,7 @@ Starting roles. The owner can change them under Administration, Roles and access
 | Bank and Treasury Executive | everything in the company | 4 |
 | HR Manager | everything in the company | 7 |
 | HR Executive | everything in the company | 3 |
+| Performance Manager | everything in the company | 2 |
 | Production Manager | everything in the company | 10 |
 | Quality Inspector | everything in the company | 4 |
 | Service Manager | everything in the company | 6 |

@@ -56,4 +56,7 @@ export function useLookups() {
 }
 
 /** Whether passwords live in Neon Auth or in the ERP itself. The server decides. */
-export const useNeon = () => !!useQuery<{ neon: boolean }>({ queryKey: ['static', 'auth'], queryFn: () => api('/auth/config'), staleTime: Infinity }).data?.neon
+const useWays = () => useQuery<{ neon: boolean; logins?: Record<string, { email: string; password: string }> }>({ queryKey: ['static', 'auth'], queryFn: () => api('/auth/config'), staleTime: Infinity }).data
+export const useNeon = () => !!useWays()?.neon
+/** The ready login of a dashboard, when the server offers them. */
+export const useReady = (door?: string) => { const w = useWays(); return door ? w?.logins?.[door] : undefined }

@@ -1,41 +1,48 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/red-hat-display';
-@import '@fontsource-variable/hanken-grotesk';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/instrument-sans';
 @import 'leaflet/dist/leaflet.css';
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Three colours in all: purple, mint and peach. --line is the fill, --deep the pale wash behind menus and headers, --tone the readable shade for text, icons and thin lines. */
+/* Five colours: deep green #1e3a34, green #3e5f57 and bronze #8c7a5a mark the three groups of dashboards; stone #d9d2c1 and cream #f6ead6 are the surfaces.
+   --line is a group's own colour, --deep its pale wash, --tone the shade for text and icons, --side the menu beside the page. */
 :root, [data-theme='light'] {
-  --sales: #c3b5f2; --sales-deep: #ebe5fc; --sales-tone: #5b43a8;
-  --inventory: #9edcc9; --inventory-deep: #daf3ea; --inventory-tone: #17695a;
-  --purchase: #f9c2a0; --purchase-deep: #fde8da; --purchase-tone: #95481b;
-  --bg: #f8f7fb; --card: #fff; --raise: #fff; --sunk: #eeecf2; --ink: #1b1726; --soft: #5d5870; --faint: #787389; --rule: #e3e0ea; --rule-strong: #cbc6d6;
-  --good: #17695a; --good-bg: #daf3ea; --warn: #95481b; --warn-bg: #fde8da; --bad: #86280c; --bad-bg: #f9c2a0; --info: #5b43a8; --info-bg: #ebe5fc; --mute-bg: #eae8f0;
-  --shadow: 0 1px 2px rgb(27 23 38 / .05), 0 8px 24px -12px rgb(27 23 38 / .14); --shadow-lg: 0 30px 70px -20px rgb(27 23 38 / .38);
-  --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: #2a2438; --on-deep: #2a2438;
+  --sales: #1e3a34; --sales-deep: #e2e5da; --sales-tone: #1e3a34;
+  --inventory: #3e5f57; --inventory-deep: #dde7e1; --inventory-tone: #3e5f57;
+  --purchase: #857455; --purchase-deep: #f3e7d0; --purchase-tone: #6d5d40;
+  --stone: #d9d2c1; --cream: #f6ead6; --c4: #7f9c92; --c5: #b9a67f; --c6: #5b4d35;
+  --bg: #fbf6ec; --card: #fffdf9; --raise: #fffdf9; --sunk: #f3ebdc; --ink: #1b302b; --soft: #53625b; --faint: #69726a; --rule: #e8dfcd; --rule-strong: #cfc5af;
+  --good: #2b6350; --good-bg: #dde9e1; --warn: #7a5a1e; --warn-bg: #f6ead6; --bad: #9a3520; --bad-bg: #f7e0d5; --info: #3e5f57; --info-bg: #e2eae5; --mute-bg: #eee6d6;
+  --shadow: 0 1px 2px rgb(30 58 52 / .05), 0 10px 26px -16px rgb(30 58 52 / .22); --shadow-lg: 0 30px 70px -22px rgb(18 33 29 / .45);
+  --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: #fff; --on-deep: #1b302b;
+  --side: var(--line); --on-side: #fff; --at-side: #f6ead6; --on-at-side: #1e3a34;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 [data-theme='dark'] {
-  --sales-deep: color-mix(in srgb, #c3b5f2 17%, #17151f); --sales-tone: #c3b5f2;
-  --inventory-deep: color-mix(in srgb, #9edcc9 17%, #17151f); --inventory-tone: #9edcc9;
-  --purchase-deep: color-mix(in srgb, #f9c2a0 17%, #17151f); --purchase-tone: #f9c2a0;
-  --on-deep: #efecf7;
-  --bg: #100e16; --card: #17151f; --raise: #201d2b; --sunk: #0c0a11; --ink: #efecf7; --soft: #aaa4bc; --faint: #7d778f; --rule: #2a2637; --rule-strong: #3d384e;
-  --good: #9edcc9; --good-bg: #17392f; --warn: #f9c2a0; --warn-bg: #3b2415; --bad: #ff9d6e; --bad-bg: #54230c; --info: #c3b5f2; --info-bg: #2d2548; --mute-bg: #272336;
-  --shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 10px 30px -14px rgb(0 0 0 / .8); --shadow-lg: 0 30px 80px -20px #000;
+  --sales: #d9d2c1; --sales-deep: #25403a; --sales-tone: #e6dfce;
+  --inventory: #8fb3a8; --inventory-deep: #24443d; --inventory-tone: #a5c5bb;
+  --purchase: #c6b083; --purchase-deep: #3d3827; --purchase-tone: #d6c298;
+  --stone: #6f7a70; --c4: #5f8579; --c5: #927f58; --c6: #efe3cb;
+  --on-line: #14241f; --on-deep: #f6ead6;
+  --bg: #12211d; --card: #182c27; --raise: #1e3630; --sunk: #0d1916; --ink: #f6ead6; --soft: #bdbba9; --faint: #929a8c; --rule: #27403a; --rule-strong: #3c574f;
+  --good: #9ccbb7; --good-bg: #1f4338; --warn: #e2c684; --warn-bg: #40371f; --bad: #f2a48c; --bad-bg: #4f2519; --info: #a5c5bb; --info-bg: #24443d; --mute-bg: #243d36;
+  --side: #0d1916; --on-side: #f6ead6; --at-side: var(--line); --on-at-side: #14241f;
+  --shadow: 0 10px 30px -14px rgb(0 0 0 / .7); --shadow-lg: 0 30px 80px -20px #000;
 }
 [data-line='sales'], [data-line='owner'], [data-line='admin'], [data-line='dealer'], [data-line='marketing'] { --line: var(--sales); --deep: var(--sales-deep); --tone: var(--sales-tone) }
 [data-line='inventory'], [data-line='supplier'], [data-line='make'], [data-line='service'] { --line: var(--inventory); --deep: var(--inventory-deep); --tone: var(--inventory-tone) }
 [data-line='purchase'], [data-line='accounts'], [data-line='bank'], [data-line='hr'], [data-line='audit'] { --line: var(--purchase); --deep: var(--purchase-deep); --tone: var(--purchase-tone) }
+[data-line] { --side: var(--line) }
+[data-theme='dark'] [data-line]:not([data-theme='light'] *) { --side: #0d1916 }
 
 @layer base {
   * { min-width: 0 }
   html, body, #root { height: 100% }
   html { color-scheme: light; scrollbar-color: var(--rule-strong) transparent }
   [data-theme='dark'] { color-scheme: dark }
-  body { background: var(--bg); color: var(--ink); font: 400 14.5px/1.5 'Hanken Grotesk Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased }
-  h1, h2, h3, .display { font-family: 'Red Hat Display Variable', 'Hanken Grotesk Variable', sans-serif; font-weight: 800; letter-spacing: -.022em; line-height: 1.12; text-wrap: balance }
+  body { background: var(--bg); color: var(--ink); font: 400 14.5px/1.5 'Instrument Sans Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+  h1, h2, h3, .display { font-family: 'Bricolage Grotesque Variable', 'Instrument Sans Variable', sans-serif; font-weight: 700; letter-spacing: -.025em; line-height: 1.1; text-wrap: balance }
   h1 { font-size: clamp(22px, 2.3vw, 29px) }
   h2 { font-size: 16.5px; letter-spacing: -.012em }
   h3 { font-size: 14.5px; font-weight: 750; letter-spacing: -.005em }
@@ -61,10 +68,10 @@
   .btn:disabled { opacity: .55; cursor: not-allowed }
   .btn svg { flex: none; transition: transform .35s var(--ease) }
   .btn:hover:not(:disabled) svg.go { transform: translateX(4px) }
-  .btn-primary { --b: var(--line); --f: var(--on-line); --s: color-mix(in srgb, var(--line) 84%, #2a2438); --h: var(--on-line); border-color: transparent }
+  .btn-primary { --b: var(--line); --f: var(--on-line); --s: color-mix(in srgb, var(--line) 82%, #000); --h: var(--on-line); border-color: transparent }
   .btn-danger { --f: var(--bad); --s: var(--bad-bg); --h: var(--bad); border-color: color-mix(in srgb, var(--bad) 38%, transparent) }
   .btn-ghost { --b: transparent; border-color: transparent; color: var(--soft) }
-  .btn-white { --b: #fff; --f: #1b1726; --s: #f1eef8; --h: #1b1726; border-color: transparent }
+  .btn-white { --b: #fff; --f: #1e3a34; --s: #f6ead6; --h: #1e3a34; border-color: transparent }
   .btn-glass { --f: inherit; --s: rgb(255 255 255 / .75); --h: inherit; --b: rgb(255 255 255 / .4); border-color: rgb(0 0 0 / .14) }
   .btn-sm { min-height: 32px; padding: 0 11px; font-size: 13px; border-radius: 9px }
   .btn-lg { min-height: 50px; padding: 0 24px; font-size: 16px; border-radius: 14px }
@@ -74,11 +81,11 @@
 
   .input { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--rule-strong); transition: border-color .2s, box-shadow .2s }
   .input:hover { border-color: var(--faint) }
-  .input:focus { outline: 0; border-color: var(--tone); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--line) 45%, transparent) }
+  .input:focus { outline: 0; border-color: var(--tone); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--line) 22%, transparent) }
   .input[aria-invalid='true'] { border-color: var(--bad) }
   .input::placeholder { color: var(--faint) }
   textarea.input { min-height: 84px; resize: vertical }
-  select.input { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%238a859b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center }
+  select.input { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2369726a' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center }
   select.input option { background: var(--raise); color: var(--ink) }
   .input-sm { min-height: 34px; padding: 5px 9px; border-radius: 9px; font-size: 13.5px } select.input-sm { padding-right: 28px }
 
@@ -93,7 +100,7 @@
   .grid-table .r { text-align: right; font-variant-numeric: tabular-nums }
   .grid-table tbody tr { transition: background .15s }
   .grid-table tbody tr.click { cursor: pointer }
-  .grid-table tbody tr.click:hover { background: color-mix(in srgb, var(--line) 20%, transparent) }
+  .grid-table tbody tr.click:hover { background: color-mix(in srgb, var(--line) 8%, transparent) }
   .grid-table tbody tr.click td:first-child { position: relative }
   .grid-table tbody tr.click td:first-child::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--line); transform: scaleY(0); transition: transform .25s var(--ease) }
   .grid-table tbody tr.click:hover td:first-child::before { transform: scaleY(1) }
@@ -106,13 +113,13 @@
     .stack td.blank { display: none }
   }
   .skeleton { border-radius: 10px; background: linear-gradient(100deg, var(--mute-bg) 40%, color-mix(in srgb, var(--mute-bg) 50%, var(--card)) 50%, var(--mute-bg) 60%) 200% 0 / 220% 100%; animation: slide 1.4s linear infinite }
-  .nav-item { position: relative; display: flex; align-items: center; gap: 11px; min-height: 37px; padding: 0 12px; border-radius: 10px; font-weight: 560; font-size: 14px; color: color-mix(in srgb, var(--on-deep) 82%, transparent); transition: background .15s }
-  .nav-item:hover { color: var(--on-deep); background: color-mix(in srgb, var(--line) 38%, transparent) }
-  .nav-item[aria-current='page'] { color: var(--on-line); background: var(--line); font-weight: 700 }
+  .nav-item { position: relative; display: flex; align-items: center; gap: 11px; min-height: 37px; padding: 0 12px; border-radius: 10px; font-weight: 560; font-size: 14px; color: var(--on-side); transition: background .15s }
+  .nav-item:hover { background: rgb(255 255 255 / .13) }
+  .nav-item[aria-current='page'] { color: var(--on-at-side); background: var(--at-side); font-weight: 700 }
   .tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none }
   .tabs button { flex: none; position: relative; padding: 9px 13px; font-weight: 620; color: var(--soft); white-space: nowrap; transition: color .2s }
   .tabs button:hover { color: var(--ink) } .tabs button[aria-selected='true'] { color: var(--ink) }
-  .kbd { font: 600 11px/1 'Hanken Grotesk Variable'; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule-strong); color: var(--faint) }
+  .kbd { font: 600 11px/1 'Instrument Sans Variable'; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule-strong); color: var(--faint) }
 }
 @keyframes slide { to { background-position: -20% 0 } }
 @keyframes spin { to { transform: rotate(1turn) } }

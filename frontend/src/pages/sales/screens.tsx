@@ -159,9 +159,9 @@ function VisitMap({ rows, hot, pick }: { rows: any[]; hot: number | null; pick: 
   useEffect(() => { const { m, stop } = baseMap(el.current!, setBlocked, { scrollWheelZoom: false }); map.current = m; layer.current = L.layerGroup().addTo(m); return stop }, [])
   useEffect(() => {
     const g = layer.current!, pts = rows.filter((v) => v.lat !== null); g.clearLayers()
-    const colour = getComputedStyle(el.current!).getPropertyValue('--line').trim() || '#c3b5f2'
+    const colour = getComputedStyle(el.current!).getPropertyValue('--line').trim() || '#1e3a34'
     if (pts.length > 1) L.polyline(pts.map((v) => [v.lat, v.lng]), { color: colour, weight: 5, opacity: 0.65, dashArray: '2 10', lineCap: 'round' }).addTo(g)
-    rows.forEach((v, i) => { if (v.lat === null) return; const on = v.id === hot, box = document.createElement('span'); box.textContent = String(i + 1); box.style.cssText = `display:grid;place-items:center;width:${on ? 42 : 32}px;height:${on ? 42 : 32}px;border-radius:50%;background:${v.status === 'completed' ? '#9edcc9' : v.status === 'unsuccessful' ? '#f9c2a0' : colour};color:#2a2438;font-weight:800;border:3px solid #fff;box-shadow:0 4px 14px #0007;transition:all .2s`; L.marker([v.lat, v.lng], { icon: L.divIcon({ html: box, className: '', iconSize: [on ? 42 : 32, on ? 42 : 32] }), title: v.party, zIndexOffset: on ? 500 : 0 }).on('click', () => pick(v.id)).addTo(g) })
+    rows.forEach((v, i) => { if (v.lat === null) return; const on = v.id === hot, box = document.createElement('span'); box.textContent = String(i + 1); box.style.cssText = `display:grid;place-items:center;width:${on ? 42 : 32}px;height:${on ? 42 : 32}px;border-radius:50%;background:${v.status === 'completed' ? '#3e5f57' : v.status === 'unsuccessful' ? '#9a3520' : colour};color:#fff;font-weight:800;border:3px solid #fff;box-shadow:0 4px 14px #0007;transition:all .2s`; L.marker([v.lat, v.lng], { icon: L.divIcon({ html: box, className: '', iconSize: [on ? 42 : 32, on ? 42 : 32] }), title: v.party, zIndexOffset: on ? 500 : 0 }).on('click', () => pick(v.id)).addTo(g) })
     const s = pts.map((v) => v.id).sort().join(); if (pts.length && s !== sig.current) { sig.current = s; map.current!.fitBounds(L.latLngBounds(pts.map((v) => [v.lat, v.lng])).pad(0.25), { maxZoom: 14 }) }
   }, [rows, hot, pick])
   const missing = rows.filter((v) => v.lat === null).length

@@ -12,6 +12,7 @@ from sqlalchemy import and_, asc, desc, event, func, inspect, or_, select, text 
 from sqlalchemy.orm import Session as Db, outerjoin
 
 from . import models as m
+from . import shared
 from .db import SessionLocal, now, settings
 from .export import table_file
 
@@ -337,7 +338,7 @@ def notify(ctx_or_db, title, body="", link=None, tone="info", users=(), perm=Non
 
 
 def email(db, company_id, to, subject, body):
-    if to:
+    if to and to.strip().lower() not in shared.ADDRESSES:
         db.add(m.OutboxMessage(company_id=company_id, to_address=to, subject=subject, body=body))
 
 

@@ -18,7 +18,7 @@
 
 ## Workspaces
 
-Every dashboard has a card on the home page and its own sign-in, in the same colour as the dashboard. Three colours are used: purple for the company and selling, mint for goods, peach for buying, money and people.
+The Dashboards page (`/dashboards`) shows all fifteen, five rows of three. Each has its own sign-in in the same colour as the dashboard: deep green for the company and selling, green for goods and service, bronze for buying, money and people.
 
 | Dashboard | What people do there |
 |---|---|
@@ -41,6 +41,8 @@ Every dashboard has a card on the home page and its own sign-in, in the same col
 Suppliers have a portal of their own as well. Every figure opens the records behind it. 93 reports download as PDF, Excel or CSV.
 
 **Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Only the Owner and System Administrator pages have a sign-up, and a new account there waits for approval.
+
+**Ready logins:** set `DEMO_PASSWORD` on the server to switch on one login for each dashboard, with an Autofill bar on its sign-in page. While it is set, anyone who opens the site can see these logins and enter as the owner. Remove it before real work: the logins stop at once.
 
 **AI:** the assistant, insight cards and AI calling are screens only. Nothing behind them is connected.
 
@@ -81,7 +83,7 @@ cd backend
 .venv\Scripts\python -m uvicorn app.main:app --port 8210
 ```
 
-Open http://localhost:8210. Choose a dashboard on the home page to sign in.
+Open http://localhost:8210. Choose **Dashboards** to sign in.
 
 While changing the frontend, also run `npm run dev` in `frontend` and open http://localhost:5210.
 
@@ -130,10 +132,17 @@ cd backend
 .venv\Scripts\python -m pytest
 ```
 
+To run only **DEMO**, every workflow from start to finish:
+
+```powershell
+.venv\Scripts\python -m pytest tests/test_demo.py -v
+```
+
 ## Documents
 
 | File | Contents |
 |---|---|
+| [MODULES.md](docs/MODULES.md) | The 31 modules and the workflows: built, partly, not built |
 | [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md) | The full prompt, to have a system like this built again |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Structure, module flow, wireframes, integration points |
 | [docs/DATABASE.md](docs/DATABASE.md) | Every table and column |

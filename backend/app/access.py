@@ -77,6 +77,7 @@ ROLES = {
     "treasury": ("Bank and Treasury Executive", "all", "/app/bank", [*BOOKS, "accounts.view", "report.accounts"]),
     "hr_manager": ("HR Manager", "all", "/app/hr", [*HR, "report.hr", "target.view"]),
     "hr_executive": ("HR Executive", "all", "/app/hr", ["hr.view", "hr.edit", "report.hr"]),
+    "performance_manager": ("Performance Manager", "all", "/app/performance", ["perf.view", "target.view"]),
     "production_manager": ("Production Manager", "all", "/app/make", [*MAKE, "product.view", "stock.view", "stock.cost", "pr.view", "pr.edit", "report.make", "report.inventory"]),
     "quality_inspector": ("Quality Inspector", "all", "/app/make", ["make.view", "make.edit", "product.view", "stock.view"]),
     "service_manager": ("Service Manager", "all", "/app/service", [*SERVE, "customer.view", "product.view", "stock.view", "report.make"]),

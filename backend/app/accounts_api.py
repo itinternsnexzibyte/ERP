@@ -12,6 +12,7 @@ from .core import C, D, J, ZERO, Ctx, ListQ, emit, expect, fail, listing, need, 
 from .ledger import AP, AR, DISC, INV, OWED, journal
 from .books import ADVANCE, money_account
 from .engine import make
+from .flows import tell
 from .purchase_api import post_supplier_invoice
 
 api = APIRouter(tags=["Accounts"])
@@ -93,6 +94,7 @@ def create_receipt(d: ReceiptIn, ctx: Ctx = need("receipt.post")):
     journal(ctx, ("receipt", r.id, r.no), f"receipt:{r.id}", [(money_account(ctx, d.account, d.method), d.amount, 0, None), (DISC, d.discount, 0, None), (AR, 0, total - rest, k.name), (ADVANCE, 0, rest, k.name)], f"Received from {k.name}", d.received_on)
     if rest:
         make(ctx, "advance", customer_id=k.id, on_date=d.received_on, amount=rest, left=rest, receipt_no=r.no)
+    tell(ctx, "receipt", k, r.no, d.amount, rest - total)
     X = m.CollectionFollowup
     for x in ctx.db.scalars(select(X).where(X.customer_id == k.id, X.status == "open", X.company_id == ctx.cid)):
         if x.invoice_id is None or ctx.db.get(SI, x.invoice_id).status == "paid":

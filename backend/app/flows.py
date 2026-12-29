@@ -232,6 +232,17 @@ def message_new(ctx, x):
         set_status(ctx, x, "blocked", why)
 
 
+def tell(ctx, event, k, no, amount, change, reason=""):
+    """After a posting, prepare the customer's WhatsApp message from the approved template. A person still sends it.
+    Without a template, a phone or the customer's consent nothing is prepared, and the posting itself is never held up."""
+    from .ledger import credit_state
+    t = next(iter(find(ctx, "template", R.status == "approved", R.data["event"].astext == event, limit=1)), None)
+    if not t or not k.phone or may_message(ctx, k.id, k.phone):
+        return
+    before = credit_state(ctx, k)["outstanding"] - change
+    make(ctx, "message", customer_id=k.id, template=t.id, body=fill_text(ctx, t.data["body"], k, number=no, amount=f"{amount:,.2f}", previous=f"{before:,.2f}", reason=reason or ""))
+
+
 def message_retry(ctx, x, _):
     if why := may_message(ctx, x.customer_id, x.data["phone"]):
         fail(why)

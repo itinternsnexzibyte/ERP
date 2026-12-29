@@ -6,7 +6,7 @@ import { Loading } from './ui/kit'
 import { Shell, type Portal } from './shell/Shell'
 
 const pick = (load: () => Promise<any>, name: string) => lazy<ComponentType<any>>(() => load().then((m) => ({ default: m[name] })))
-const Landing = lazy(() => import('./pages/Landing')), auth = () => import('./pages/Auth')
+const Landing = lazy(() => import('./pages/Landing')), Dashboards = lazy(() => import('./pages/Landing').then((x) => ({ default: x.Dashboards }))), auth = () => import('./pages/Auth')
 const Login = pick(auth, 'Login'), Forgot = pick(auth, 'Forgot'), Reset = pick(auth, 'Reset'), SignUp = pick(auth, 'SignUp'), FirstPassword = pick(auth, 'FirstPassword')
 const Doc = lazy(() => import('./pages/Doc')), lists = () => import('./pages/lists'), dash = () => import('./pages/dashboards')
 const List = pick(lists, 'List')
@@ -26,7 +26,7 @@ const Assistant = pick(ai, 'Assistant'), AiCalls = pick(ai, 'AiCalls'), Register
 const BOARDS: [string, string][] = [['hr', 'hr'], ['performance', 'hr'], ['bank', 'bank'], ['make', 'make'], ['service', 'service'], ['marketing', 'marketing'], ['audit', 'audit'], ['system', 'admin']]
 const M = Object.fromEntries(['Approvals', 'Reports', 'Notifications', 'Account'].map((n) => [n, pick(misc, n)]))
 
-const Splash = () => <div className="grid h-full place-items-center" style={{ color: 'var(--sales)' }}><span className="animate-pulse"><Mark size={52} /></span></div>
+const Splash = () => <div className="grid h-full place-items-center" style={{ color: 'var(--tone)' }}><span className="animate-pulse"><Mark size={52} /></span></div>
 function Guard({ portal, children }: { portal?: Portal; children: ReactNode }) {
   const { me, loading } = useSession(), at = useLocation()
   if (loading) return <Splash />
@@ -45,6 +45,7 @@ export default function App() {
     <Suspense fallback={<Splash />}>
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/dashboards" element={<Dashboards />} />
         <Route path="/login" element={<Login />} />
         <Route path="/enter/:door/login" element={<Keyed2 of={Login} />} />
         <Route path="/enter/:door/signup" element={<Keyed2 of={SignUp} />} />

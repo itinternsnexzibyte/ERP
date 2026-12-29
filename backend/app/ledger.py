@@ -80,6 +80,8 @@ def make_invoice(ctx, order, pack, quantities, eway_no=None):
     ctx.db.flush()
     journal(ctx, ("invoice", inv.id, inv.no), f"invoice:{inv.id}", [(AR, inv.total, 0, customer.name), (SALES, 0, sub, None), (OUT_TAX, 0, tax, None)], f"Sales invoice {inv.no}")
     emit(ctx.db, ctx.cid, "invoice", inv.id)
+    from .flows import tell
+    tell(ctx, "invoice", customer, inv.no, inv.total, inv.total)
     if ctx.setting("einvoice"):
         from .engine import make
         make(ctx, "einvoice", customer_id=customer.id, amount=inv.total, title=f"IRN for {inv.no}", dedupe_on=inv.id).invoice_id = inv.id

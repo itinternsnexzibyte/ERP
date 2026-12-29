@@ -32,7 +32,7 @@ function Palette({ open, close, items }: { open: boolean; close: () => void; ite
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-[80] grid place-items-start justify-center px-3 pt-[11vh]">
-          <motion.div className="absolute inset-0 bg-[#120d1f]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={close} />
+          <motion.div className="absolute inset-0 bg-[#12211d]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={close} />
           <motion.div role="dialog" aria-modal="true" aria-label="Search" initial={{ opacity: 0, y: -26, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -14, scale: 0.97 }} transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="relative w-[min(94vw,620px)] overflow-hidden rounded-3xl" style={{ background: 'var(--raise)', boxShadow: 'var(--shadow-lg)' }}>
             <div className="flex items-center gap-3 px-5"><Search size={20} className="faint" /><input ref={box} className="h-16 flex-1 bg-transparent text-[17px] outline-none" placeholder={me?.supplier_id || me?.customer_id ? 'Go to a screen' : 'Find a customer, order, product or screen'} aria-label="Search" value={q} onChange={(e) => { setQ(e.target.value); setHot(0) }}
               onKeyDown={(e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowDown') { e.preventDefault(); setHot((h) => Math.min(h + 1, all.length - 1)) } if (e.key === 'ArrowUp') { e.preventDefault(); setHot((h) => Math.max(h - 1, 0)) } if (e.key === 'Enter' && all[hot]) go(all[hot].link) }} /><span className="kbd">Esc</span></div>
@@ -61,7 +61,7 @@ function Bells({ portal }: { portal?: Portal }) {
     <div ref={box} className="relative">
       <button className="icon-btn relative" onClick={() => set(!open)} aria-label={`Notifications, ${me.unread} unread`} aria-expanded={open}>
         <motion.span key={me.unread} animate={me.unread ? { rotate: [0, -16, 13, -8, 0] } : undefined} transition={{ duration: 0.55 }}><Bell size={19} /></motion.span>
-        {me.unread > 0 && <motion.span key={`n${me.unread}`} initial={{ scale: 0 }} animate={{ scale: 1 }} className="num absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold text-white" style={{ background: '#86280c' }}>{me.unread > 99 ? '99+' : me.unread}</motion.span>}
+        {me.unread > 0 && <motion.span key={`n${me.unread}`} initial={{ scale: 0 }} animate={{ scale: 1 }} className="num absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold text-white" style={{ background: '#9a3520' }}>{me.unread > 99 ? '99+' : me.unread}</motion.span>}
       </button>
       <AnimatePresence>
         {open && (
@@ -113,26 +113,26 @@ export function Shell({ portal }: { portal?: Portal }) {
 
   const link = (x: Item) => (
     <NavLink key={x.to} to={x.to} end={x.end} className="nav-item">
-      <><span className="relative"><Icon name={x.icon} size={17} /></span><span className="relative flex-1 truncate">{x.label}</span>{x.badge && me.approvals > 0 && <span className="num relative rounded-full bg-white px-2 text-[12px] font-bold" style={{ color: '#2a2438' }}>{me.approvals}</span>}</>
+      <><span className="relative"><Icon name={x.icon} size={17} /></span><span className="relative flex-1 truncate">{x.label}</span>{x.badge && me.approvals > 0 && <span className="num relative rounded-full bg-white px-2 text-[12px] font-bold" style={{ color: '#1e3a34' }}>{me.approvals}</span>}</>
     </NavLink>
   )
   const side = (
     <div className="flex h-full" data-line={line}>
       {spaces.length > 1 && (
-        <div className="flex w-[66px] shrink-0 flex-col items-center gap-1 overflow-y-auto py-4 no-bar" style={{ background: 'var(--card)', borderRight: '1px solid var(--rule)' }}>
+        <div className="flex w-[66px] shrink-0 flex-col items-center gap-1 overflow-y-auto py-4 no-bar" style={{ background: 'var(--sunk)', borderRight: '1px solid var(--rule)' }}>
           <button onClick={() => nav('/app')} className="mb-3 shrink-0" style={{ color: 'var(--tone)' }} aria-label="Home"><Mark size={34} /></button>
           {spaces.map((s) => { const on = s.key === line; const home = s.groups.flatMap((g) => g[1]).find((x) => ok(x.need))!.to
-            return <button key={s.key} data-line={s.key} onClick={() => nav(home)} title={s.label} aria-label={s.label} aria-current={on || undefined} className="group relative grid size-10 shrink-0 place-items-center rounded-xl transition-colors hover:bg-(--line)" style={on ? { background: 'var(--line)', color: 'var(--on-line)' } : { color: 'var(--tone)' }}>
+            return <button key={s.key} data-line={s.key} onClick={() => nav(home)} title={s.label} aria-label={s.label} aria-current={on || undefined} className="group relative grid size-10 shrink-0 place-items-center rounded-xl transition-colors hover:bg-(--deep)" style={on ? { background: 'var(--line)', color: 'var(--on-line)' } : { color: 'var(--tone)' }}>
               <Icon name={s.icon} size={20} />
             </button> })}
         </div>
       )}
-      <nav aria-label="Main" className="flex w-[222px] flex-1 flex-col overflow-y-auto px-3 py-4 no-bar" style={{ background: 'var(--deep)', color: 'var(--on-deep)' }}>
-        <div className="mb-3 px-2"><span className="display block text-[18px]">{space?.label}</span><span className="block truncate text-[13px] opacity-70">{portal ? me.name : me.company.name}</span></div>
+      <nav aria-label="Main" className="flex w-[222px] flex-1 flex-col overflow-y-auto px-3 py-4 no-bar" style={{ background: 'var(--side)', color: 'var(--on-side)' }}>
+        <div className="mb-3 px-2"><span className="display block text-[18px]">{space?.label}</span><span className="block truncate text-[13px] opacity-95">{portal ? me.name : me.company.name}</span></div>
         <div>
-            {space?.groups.map(([g, items]) => { const seen = items.filter((x) => ok(x.need)); return seen.length > 0 && <div key={g} className="mb-2.5">{g && <p className="px-3 pt-1.5 pb-1 text-[12.5px] font-semibold opacity-70">{g}</p>}{seen.map(link)}</div> })}
+            {space?.groups.map(([g, items]) => { const seen = items.filter((x) => ok(x.need)); return seen.length > 0 && <div key={g} className="mb-2.5">{g && <p className="px-3 pt-1.5 pb-1 text-[12.5px] font-semibold opacity-95">{g}</p>}{seen.map(link)}</div> })}
         </div>
-        <div className="mt-auto border-t border-black/10 pt-3">{!portal && SHARED.filter((x) => ok(x.need)).map(link)}</div>
+        <div className="mt-auto border-t border-white/25 pt-3">{!portal && SHARED.filter((x) => ok(x.need)).map(link)}</div>
       </nav>
     </div>
   )
@@ -140,7 +140,7 @@ export function Shell({ portal }: { portal?: Portal }) {
     <div className="flex h-full" data-line={line}>
       <aside className="no-print hidden lg:block">{side}</aside>
       <AnimatePresence>
-        {menu && <div className="fixed inset-0 z-[60] lg:hidden"><motion.div className="absolute inset-0 bg-[#120d1f]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMenu(false)} /><motion.div className="absolute inset-y-0 left-0" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 360, damping: 38 }}>{side}<button className="absolute top-4 -right-12 grid size-10 place-items-center rounded-full bg-white text-black" onClick={() => setMenu(false)} aria-label="Close menu"><X size={20} /></button></motion.div></div>}
+        {menu && <div className="fixed inset-0 z-[60] lg:hidden"><motion.div className="absolute inset-0 bg-[#12211d]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMenu(false)} /><motion.div className="absolute inset-y-0 left-0" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 360, damping: 38 }}>{side}<button className="absolute top-4 -right-12 grid size-10 place-items-center rounded-full bg-white text-black" onClick={() => setMenu(false)} aria-label="Close menu"><X size={20} /></button></motion.div></div>}
       </AnimatePresence>
       <div className="flex flex-1 flex-col overflow-hidden">
         <header className="no-print flex h-[60px] shrink-0 items-center gap-2 border-b px-3 rule sm:px-6" style={{ background: 'var(--card)' }}>

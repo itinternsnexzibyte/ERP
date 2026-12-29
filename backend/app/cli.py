@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from . import models as m
 from . import neon
+from . import shared
 from .admin_api import ph
 from .catalogue import load
 from .db import BACKEND, SessionLocal, settings
@@ -75,6 +76,7 @@ def main():
             add_user(db, new_company(db, code, name, state), who, mail, "owner", pw)
             if neon.on():
                 print(f"\nNow open {settings.public_url}/login and choose your password for {mail}.\n")
+        shared.sync(db)
         db.commit()
     print("Done.")
 

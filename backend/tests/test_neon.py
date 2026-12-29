@@ -109,3 +109,47 @@ def test_someone_who_signs_up_waits_for_a_role(w, keys, monkeypatch):
 def test_neon_cookies_are_read():
     r = httpx.Response(200, headers=[("set-cookie", "__Secure-neon-auth.session_token=ab.c%2Bd%3D; Max-Age=60; Path=/; HttpOnly; Secure; SameSite=None; Partitioned"), ("set-cookie", "gone=; Max-Age=0")])
     assert neon.cookies_of(r) == {"__Secure-neon-auth.session_token": "ab.c%2Bd%3D"}
+
+
+def test_ready_logins_open_their_dashboards_only_while_switched_on(w, monkeypatch):
+    from sqlalchemy import select
+
+    from app import models as m
+    from app import shared
+    from app.access import DOORS
+    from app.core import email
+    from app.db import SessionLocal, settings
+
+    def start(password):
+        monkeypatch.setattr(settings, "demo_password", password)
+        with SessionLocal() as db:
+            shared.sync(db)
+            db.commit()
+
+    def enter(door, password="Show@123"):
+        c = TestClient(app, headers={"x-erp": "1"})
+        return c, c.post("/api/auth/login", json={"email": shared.LOGINS[door][0], "password": password, "door": door})
+    monkeypatch.setattr(neon, "sign_in", lambda *a: pytest.fail("shared logins never reach Neon"))
+    assert enter("owner")[1].status_code == 401 and set(shared.LOGINS) == set(DOORS) - {"supplier"}
+    start("Show@123")
+    start("Show@123")  # every start repeats it
+    monkeypatch.setattr(neon, "URL", HOST + "/neondb/auth")
+    c = TestClient(app, headers={"x-erp": "1"})
+    assert c.get("/api/auth/config").json()["logins"]["hr"] == {"email": "hr@company.com", "password": "Show@123"}
+    for door in shared.LOGINS:
+        _, page, need = DOORS[door]
+        r = enter(door)[1]
+        assert r.status_code == 200 and need in r.json()["permissions"], (door, r.text)
+        assert r.json()["home"] in (page, "/app/warehouse"), (door, r.json()["home"])
+        assert enter(door, "wrong")[1].status_code == 401
+    boss = enter("owner")[0]
+    assert boss.post("/api/auth/password", json={"current": "Show@123", "new": "Another-pass-1"}).status_code == 422 or boss.post("/api/auth/password", json={"current": "Show@123", "new": "Another-pass-1"}).status_code == 400
+    assert c.post("/api/auth/forgot", json={"email": "owner@company.com"}).status_code >= 400
+    with SessionLocal() as db:
+        email(db, w.a, "owner@company.com", "x", "x")
+        db.flush()
+        assert not db.scalar(select(m.OutboxMessage.id).where(m.OutboxMessage.to_address == "owner@company.com"))
+    monkeypatch.setattr(neon, "URL", "")
+    start("")
+    assert boss.get("/api/auth/me").status_code == 401 and enter("owner")[1].status_code == 401
+    assert c.get("/api/auth/config").json()["logins"] == {}

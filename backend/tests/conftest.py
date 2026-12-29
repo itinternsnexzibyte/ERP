@@ -65,8 +65,10 @@ class World:
     pass
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def w():
+    """Two empty companies with one person in each role. Every file starts from a fresh database."""
+    engine.dispose()
     with engine.begin() as c:
         c.execute(text("drop schema public cascade; create schema public"))
     root = pathlib.Path(__file__).resolve().parent.parent

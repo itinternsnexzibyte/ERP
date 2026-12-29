@@ -1,16 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, WandSparkles } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
 import { DOOR, inside, SIGN_UP } from '@/lib/doors'
-import { useNeon, useSession } from '@/lib/session'
-import { Icon } from '@/ui/icons'
+import { useNeon, useReady, useSession } from '@/lib/session'
 import { problem, useToast, Btn } from '@/ui/kit'
 import { CoPowered, Logo } from '@/ui/logo'
+import { Room } from '@/ui/rooms'
 
-const STAFF = ['Enquiry', 'Quotation', 'Sales order', 'Purchase', 'Goods receipt', 'Dispatch', 'Paid']
+const STAFF = ['Sales', 'Stock', 'Purchase', 'Accounts', 'People']
 /** Each dashboard has its own address for signing in and signing up. Without one, the general page is used. */
 const way = (door: string | undefined, to: 'login' | 'signup') => (door ? `/enter/${door}/${to}` : `/${to}`)
 const useDoor = () => { const { door } = useParams(); return door && DOOR[door] ? door : undefined }
@@ -19,21 +19,16 @@ function Frame({ children, door }: { children: ReactNode; door?: string }) {
   const d = door ? DOOR[door] : null, stops = d ? inside(d.key) : STAFF
   return (
     <div className="grid min-h-full lg:grid-cols-[1.08fr_1fr]" data-line={d?.line ?? 'sales'}>
-      <div className="relative hidden overflow-hidden text-[#2a2438] lg:block" style={{ background: 'var(--line)' }}>
-        <svg className="absolute inset-0 size-full" preserveAspectRatio="xMidYMid slice" viewBox="0 0 700 900" aria-hidden><path d="M-40 640 H210 L420 430 V-40" fill="none" stroke="#fff" strokeOpacity=".34" strokeWidth="96" strokeLinejoin="round" /><path d="M-40 800 H330 L620 510 V-40" fill="none" stroke="#fff" strokeOpacity=".3" strokeWidth="96" strokeLinejoin="round" /><path d="M760 760 H520 L330 950" fill="none" stroke="#fff" strokeOpacity=".26" strokeWidth="96" strokeLinejoin="round" /></svg>
-        <div className="relative flex h-full flex-col p-12">
-          <Link to="/" className="self-start"><Logo size={34} /></Link>
-          <div className="my-auto grid grid-cols-[1fr_auto] items-center gap-8">
-            <div>{d && <span className="mb-5 grid size-14 place-items-center rounded-2xl bg-white/60"><Icon name={d.icon} size={28} /></span>}<p className="display max-w-[12ch] text-[clamp(36px,3.9vw,58px)] leading-[1.04]">{d ? d.name : 'Pick up where the last team left off.'}</p>{d && <p className="mt-4 max-w-[34ch] text-[17px] opacity-85">{d.text}.</p>}</div>
-            <ol className="relative w-[216px] py-2">
-              <span className="absolute top-5 bottom-5 left-[9px] w-1 rounded bg-white" />
-              {stops.map((a) => <li key={a} className="relative flex items-center gap-4 py-[11px]"><span className="size-[22px] rounded-full border-4 border-white" style={{ background: '#2a2438' }} /><b className="leading-tight">{a}</b></li>)}
-            </ol>
-          </div>
+      <div data-theme="light" className="relative hidden overflow-hidden lg:block"><div data-line={d?.line ?? 'sales'} className="flex h-full flex-col text-white" style={{ background: 'var(--line)' }}>
+        <div className="p-12 pb-0"><Link to="/"><Logo size={34} /></Link></div>
+        <div className="my-auto px-12 py-8">
+          <p className="display max-w-[12ch] text-[clamp(40px,4.7vw,72px)] leading-none">{d ? d.name : 'Good to see you.'}</p>
+          <ul className="mt-6 flex max-w-[520px] flex-wrap gap-x-6 gap-y-1.5 text-[17px] font-medium">{stops.map((a) => <li key={a}>{a}</li>)}</ul>
         </div>
-      </div>
+        <Room k={d?.key ?? 'owner'} fit="xMidYMax meet" className="block h-auto max-h-[52vh] w-full shrink-0 overflow-visible" />
+      </div></div>
       <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12" style={{ background: 'var(--card)' }}>
-        <div className="flex items-center justify-between"><Link to="/" className="lg:invisible"><Logo /></Link><Link to="/" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></div>
+        <div className="flex items-center justify-between"><Link to="/" className="lg:invisible"><Logo /></Link><Link to="/dashboards" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></div>
         <div className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</div>
         <CoPowered className="soft mt-6 justify-center" />
       </div>
@@ -125,7 +120,7 @@ export function SignUp() {
 /** Sign in. People the administrator added never sign up: the first time they choose a password and confirm a code. */
 export function Login() {
   const door = useDoor(), { me, can } = useSession(), client = useQueryClient()
-  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [need, setNeed] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), [sp] = useSearchParams(), enter = useEnter(), neon = useNeon()
+  const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [need, setNeed] = useState(''), [err, setErr] = useState<ApiError | null>(null), [busy, setBusy] = useState(false), [sp] = useSearchParams(), enter = useEnter(), neon = useNeon(), ready = useReady(door)
   if (me && !busy) {
     const d = door ? DOOR[door] : null
     if (!d) return <Navigate to={me.home} replace />
@@ -144,13 +139,17 @@ export function Login() {
     <Frame door={door}>
       {neon && !first && door && SIGN_UP.includes(door) && <Tabs at="in" door={door} />}
       <Head door={door} title={first ? 'Welcome' : 'Sign in'}>{first ? 'Your administrator has already added you. Choose your password now; you use it from here on.' : neon ? door && SIGN_UP.includes(door) ? 'Use your e-mail and password.' : 'Use the e-mail address your administrator added. The first time, type the password you want to use.' : 'Use the account your administrator gave you.'}</Head>
+      {ready && !first && <button type="button" onClick={() => { setErr(null); setEmail(ready.email); setPassword(ready.password) }} className="mb-6 flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left transition-shadow hover:shadow-md" style={{ background: 'var(--deep)' }}>
+        <span className="min-w-0 flex-1"><b className="block break-all">{ready.email}</b><span className="soft block text-[14px]">Password: {ready.password}</span></span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold" style={{ background: 'var(--line)', color: 'var(--on-line)' }}><WandSparkles size={16} aria-hidden />Autofill</span>
+      </button>}
       <form onSubmit={send} className="grid gap-4">
         {err && !first && <Wrong key={Date.now()}>{problem(err)}{at !== undefined && <Link className="ml-1 underline" to={way(at || undefined, 'login')}>Go to the right page</Link>}</Wrong>}
         <Text label="E-mail" type="email" value={email} onChange={setEmail} auto="username" />
         <Text label={first ? 'New password' : 'Password'} type="password" value={password} onChange={setPassword} auto={first ? 'new-password' : 'current-password'} hint={first ? RULE : undefined} />
         <button className="btn btn-primary btn-lg mt-2 w-full" disabled={busy} data-state={busy ? 'loading' : ''}>{busy ? 'Signing in' : first ? 'Save and send me a code' : 'Sign in'}</button>
       </form>
-      {!first && <div className="mt-6 flex flex-wrap justify-between gap-3"><Link className="linkish" to={`/forgot${door ? `?door=${door}` : ''}`}>Forgot password?</Link><Link className="soft hover:underline" to="/#dashboards">Choose another dashboard</Link></div>}
+      {!first && <div className="mt-6 flex flex-wrap justify-between gap-3"><Link className="linkish" to={`/forgot${door ? `?door=${door}` : ''}`}>Forgot password?</Link><Link className="soft hover:underline" to="/dashboards">Choose another dashboard</Link></div>}
     </Frame>
   )
 }

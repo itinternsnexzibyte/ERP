@@ -2,7 +2,7 @@
 
 ## Built
 
-- [x] Landing page, a card and sign-in for each dashboard, sign-up for owner and administrator only, three colours, password reset, sessions, optional sign-in through Neon Auth
+- [x] Landing page, a Dashboards page with a sign-in for each, sign-up for owner and administrator only, optional ready logins with autofill, password reset, sessions, optional sign-in through Neon Auth
 - [x] Owner page with company setup steps, companies, roles, permissions, teams, approval limits, delegation, audit trail
 - [x] **Sales:** leads, import, assignment, follow-ups, customers, pipeline board, quotations, orders, price lists, targets, incentives, collections
 - [x] **Field sales:** day plan, map, check-in and check-out with location, visit results
@@ -20,7 +20,7 @@
 These have their screens and records. The outside part is done by hand or by file until an account is supplied.
 
 - [ ] GST portal: e-invoice, e-way bill and return numbers are typed in
-- [ ] WhatsApp: messages are prepared and open in WhatsApp for a person to send
+- [ ] WhatsApp: messages for invoices, receipts, notes and statements are prepared and open in WhatsApp for a person to send
 - [ ] Banks and card machines: statements are imported from Excel or CSV
 - [ ] Marketplaces and advertising channels: orders, spend and leads are imported or typed. A website form can post leads with an access key.
 - [ ] Telephone and AI: calls are logged by hand; the AI screens have nothing behind them

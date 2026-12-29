@@ -7,6 +7,7 @@ Automated tests are in `backend/tests` and use their own database. They create w
 | Scenario | Expected |
 |---|---|
 | Shortage to payment, whole chain | Stock, reservations and accounts agree at every step |
+| DEMO: every workflow, in `tests/test_demo.py` | Each runs from first step to last |
 | Two orders want the last unit at once | One gets it, the other waits |
 | Receipt posted twice at once | Counted once |
 | Receipt above the ordered quantity | Refused |

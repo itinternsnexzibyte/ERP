@@ -63,6 +63,8 @@ def make_bill(ctx, k, amount, tax_rate, memo, kind="service", account=SERVICE):
     ctx.db.flush()
     journal(ctx, ("invoice", i.id, i.no), f"invoice:{i.id}", [(AR, i.total, 0, k.name), (account, 0, amount, None), (OUT_TAX, 0, tax, None)], memo)
     emit(ctx.db, ctx.cid, "invoice", i.id)
+    from .flows import tell
+    tell(ctx, "note" if kind == "debit_note" else "invoice", k, i.no, i.total, i.total, memo)
     return i
 
 
@@ -127,6 +129,8 @@ def note_post(ctx, x, _):
         x.invoice_id = i.id
         set_status(ctx, i, "paid" if i.total == i.paid + i.credited else "part_paid", x.no)
         journal(ctx, ref(x), f"note:{x.id}", [(RET, amount, 0, None), (OUT_TAX, tax, 0, None), (AR, 0, amount + tax, k.name)], f"Credit note {x.no}: {x.data.get('reason')}")
+        from .flows import tell
+        tell(ctx, "note", k, x.no, amount + tax, -(amount + tax), x.data.get("reason"))
     elif kind == "customer_debit":
         x.invoice_id = make_bill(ctx, customer(ctx, x), amount, rate, f"Debit note {x.no}: {x.data.get('reason')}", "debit_note", OTHER).id
     else:

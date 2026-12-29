@@ -19,7 +19,7 @@ export function baseMap(el: HTMLElement, onBlocked: (bad: boolean) => void, opti
 export const MapNote = ({ children }: { children: React.ReactNode }) => <p role="status" className="absolute inset-x-3 bottom-8 z-[500] rounded-xl px-4 py-3 text-[14px] font-medium" style={{ background: 'var(--raise)', boxShadow: 'var(--shadow-lg)' }}>{children}</p>
 export const BLOCKED = 'The map pictures could not be loaded. Your network may be blocking openstreetmap.org. Try another network.'
 
-const dot = () => { const s = document.createElement('span'); s.style.cssText = 'display:block;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#8f79dc;border:4px solid #fff;box-shadow:0 4px 14px #0007'; return L.divIcon({ html: s, className: '', iconSize: [26, 26], iconAnchor: [13, 31] }) }
+const dot = () => { const s = document.createElement('span'); s.style.cssText = 'display:block;width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#1e3a34;border:4px solid #fff;box-shadow:0 4px 14px #0007'; return L.divIcon({ html: s, className: '', iconSize: [26, 26], iconAnchor: [13, 31] }) }
 
 /** Tap the map to say where a place is. */
 export default function PlacePicker({ lat, lng, onChange }: { lat: number | null; lng: number | null; onChange: (p: { lat: number | null; lng: number | null }) => void }) {

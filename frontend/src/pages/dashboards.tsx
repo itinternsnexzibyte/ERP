@@ -27,8 +27,7 @@ export function Kpis({ items, lead = 1 }: { items: any[]; lead?: number }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[330px_minmax(0,1fr)]">
       {head.map((k) => (
-        <Rise key={k.key}><button onClick={() => k.link && go(k.link)} className="group relative flex h-full min-h-[168px] w-full flex-col justify-between overflow-hidden rounded-[20px] p-5 text-left text-(--on-deep)" style={{ background: 'var(--deep)' }}>
-          <svg className="absolute inset-0 size-full" viewBox="0 0 330 170" preserveAspectRatio="xMaxYMid slice" aria-hidden><path d="M150 200 V120 L250 20 V-30" fill="none" stroke="var(--line)" strokeWidth="34" strokeLinejoin="round" /><path d="M215 200 V150 L320 45 V-30" fill="none" stroke="var(--line)" strokeOpacity=".45" strokeWidth="34" strokeLinejoin="round" /></svg>
+        <Rise key={k.key}><button onClick={() => k.link && go(k.link)} className="group relative flex h-full min-h-[168px] w-full flex-col justify-between overflow-hidden rounded-[20px] p-5 text-left text-(--on-line)" style={{ background: 'var(--line)' }}>
           <span className="relative flex items-center gap-2 text-[15px] font-semibold"><Icon name={k.icon} size={19} />{k.label}</span>
           <span className="relative"><span className="display block text-[42px]" title={k.kind === 'money' ? money(k.value) : undefined}>{k.value === null || k.value === undefined ? 'None' : <Count value={Number(k.value)} format={show(k)} />}</span><Delta k={k} light /></span>
         </button></Rise>
@@ -93,7 +92,7 @@ export function Owner() {
       <G>
         <ChartCard title="Sales and purchases by month" data={live(both)} cols={[['sales', 'Sales', money], ['purchases', 'Purchases', money]]} className="lg:col-span-2" i={3}><Legend items={[['Sales', 'var(--sales-tone)'], ['Purchases', 'var(--purchase-tone)']]} /><Trend data={live(both)} keys={[['sales', 'var(--sales-tone)', 'Sales'], ['purchases', 'var(--purchase-tone)', 'Purchases']]} /></ChartCard>
         <Panel title="Your approval is needed" i={4}><Items icon="badge-check" to="/app/approvals" empty="Nothing is waiting for you." rows={d.approvals.slice(0, 6).map((a: any) => ({ id: a.id, a: a.title, b: `${a.doc_no}, ${ago(a.created_at)}`, c: a.amount ? rs(a.amount) : '', link: doc(a.doc_type, a.doc_id) }))} /></Panel>
-        <ChartCard title="Customers owe, by age in days" data={d.ageing} cols={val} i={5}><Columns data={d.ageing} color={(i) => `color-mix(in oklab, var(--purchase) ${100 - i * 16}%, #a8552a)`} /></ChartCard>
+        <ChartCard title="Customers owe, by age in days" data={d.ageing} cols={val} i={5}><Columns data={d.ageing} color={(i) => `color-mix(in oklab, var(--purchase) ${100 - i * 16}%, var(--bad))`} /></ChartCard>
         <ChartCard title="Stock value by warehouse" data={d.warehouses} cols={val} i={6}><Bars data={d.warehouses} color="var(--inventory)" /><ul className="mt-5 grid gap-2 border-t pt-4 rule">{d.stock.map((s: any) => <li key={s.key}><Link to={s.link} className="flex justify-between hover:underline"><span className="soft">{s.label}</span><b className="num">{s.kind === 'money' ? rs(s.value) : n(s.value)}</b></Link></li>)}</ul></ChartCard>
         <Panel title="Latest activity" i={7}><Feed rows={d.feed} /></Panel>
         <ChartCard title="Purchases by department" data={d.departments} cols={val} i={8}><Bars data={d.departments} color="var(--purchase)" /></ChartCard>
@@ -157,7 +156,7 @@ export function Inventory() {
       <G>
         <ChartCard title="Units in and out, last 30 days" data={d.flow} cols={[['inward', 'In', n], ['outward', 'Out', n]]} className="lg:col-span-2" i={2}><Legend items={[['In', 'var(--inventory)'], ['Out', 'var(--purchase)']]} /><Trend data={d.flow} keys={[['inward', 'var(--inventory)', 'in'], ['outward', 'var(--purchase)', 'out']]} fmt={(v) => short(v, false)} /></ChartCard>
         <Panel title="Below the reorder level" i={3} side={<span className="tag tag-warn">{d.reorder_count}</span>}><Items to="/app/purchase/reorder" empty="Every product is above its level." rows={d.reorder.map((x: any) => ({ id: `${x.product_id}-${x.warehouse_id ?? x.warehouse}`, a: x.name, b: `${n(x.free)} free, level ${n(x.reorder_level)}`, c: `Buy ${n(x.suggested)}`, link: '/app/purchase/reorder' }))} /></Panel>
-        <ChartCard title="Stock by warehouse" data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} cols={[['free', 'Free', n], ['reserved', 'Reserved', n], ['blocked', 'Blocked', n], ['damaged', 'Damaged', n]]} i={4}><Stacked data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} parts={[['free', 'Free', 'var(--inventory)'], ['reserved', 'Reserved', 'var(--sales)'], ['blocked', 'Blocked', 'var(--purchase)'], ['damaged', 'Damaged', 'color-mix(in oklab, var(--purchase) 62%, var(--ink))']]} /></ChartCard>
+        <ChartCard title="Stock by warehouse" data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} cols={[['free', 'Free', n], ['reserved', 'Reserved', n], ['blocked', 'Blocked', n], ['damaged', 'Damaged', n]]} i={4}><Stacked data={d.warehouses.map((w: any) => ({ ...w, link: `/app/inventory/stock?warehouse_id=${w.id}` }))} parts={[['free', 'Free', 'var(--inventory)'], ['reserved', 'Reserved', 'var(--c5)'], ['blocked', 'Blocked', 'var(--stone)'], ['damaged', 'Damaged', 'var(--bad)']]} /></ChartCard>
         <ChartCard title={d.category_kind === 'money' ? 'Stock value by category' : 'Units by category'} data={d.categories} cols={d.category_kind === 'money' ? val : cnt} i={5}><Bars data={d.categories} fmt={d.category_kind === 'money' ? rs : n} /></ChartCard>
         <ChartCard title="Fastest movers" data={d.fast} cols={cnt} i={6}><Bars data={d.fast.map((x: any) => ({ ...x, link: `/app/inventory/products/${x.id}` }))} fmt={n} /></ChartCard>
         <Panel title="Arriving next" i={7}><Items to="/app/inventory/expected" empty="No open orders on the way." rows={d.coming.map((x: any) => ({ id: x.id, a: x.supplier, b: `${x.no}, due ${shortDay(x.due)}`, s: x.status, link: doc('po', x.id) }))} /></Panel>
@@ -225,7 +224,7 @@ export function Accounts() {
     <Page title="Accounts overview" actions={<GoBtn to="/app/accounts/receive" need="receipt.post">Record a receipt</GoBtn>}>
       <Kpis items={d.kpis} />
       <G cols="lg:grid-cols-2">
-        <ChartCard title="Customers owe, by age in days" data={d.ageing} cols={val} i={2}><Columns data={d.ageing} color={(i) => `color-mix(in oklab, var(--purchase) ${100 - i * 16}%, #a8552a)`} /></ChartCard>
+        <ChartCard title="Customers owe, by age in days" data={d.ageing} cols={val} i={2}><Columns data={d.ageing} color={(i) => `color-mix(in oklab, var(--purchase) ${100 - i * 16}%, var(--bad))`} /></ChartCard>
         <ChartCard title="Money received and paid" data={live(flow)} cols={[['receipts', 'Received', money], ['payments', 'Paid', money]]} i={3}><Legend items={[['Received', 'var(--inventory)'], ['Paid', 'var(--purchase)']]} /><Trend data={live(flow)} keys={[['receipts', 'var(--inventory)', 'Received'], ['payments', 'var(--purchase)', 'Paid']]} /></ChartCard>
       </G>
     </Page>

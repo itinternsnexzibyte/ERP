@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session as Db
 
 from . import models as m
 from . import neon
+from . import shared
 from . import engine
 from .access import DOORS, PERMISSIONS, SIGN_UP, opens
 from .core import C, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
@@ -125,12 +126,17 @@ def neon_user(db, address, password, door=None):
 @api.get("/auth/config", tags=["Sign-in"])
 def config():
     """Tells the sign-in page which way of signing in is used."""
-    return {"neon": neon.on()}
+    return {"neon": neon.on(), "logins": shared.for_pages()}
 
 
 def neon_only():
     if not neon.on():
         fail("Not found", 404)
+
+
+def not_shared(address):
+    if shared.is_shared(address):
+        fail("This is a shared login. Its password is on the sign-in page and cannot be changed here.")
 
 
 @api.post("/auth/join", tags=["Sign-in"])
@@ -141,6 +147,7 @@ def join(request: Request, address: str = Body(alias="email"), password: str = B
         fail("Sign-up is only for the owner and the administrator. If your e-mail address was added, sign in directly.", 403)
     limit(f"join:{request.client.host if request.client else '?'}", 10, 300)
     address = address.strip().lower()
+    not_shared(address)
     limit(f"mail:{address}", 10, 300)
     if len(address) > 160 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address):
         fail("Enter a full e-mail address.")
@@ -153,6 +160,7 @@ def join(request: Request, address: str = Body(alias="email"), password: str = B
 def new_code(request: Request, address: str = Body(embed=True, alias="email")):
     neon_only()
     limit(f"code:{request.client.host if request.client else '?'}", 5, 300)
+    not_shared(address)
     neon.send_code(address.strip().lower())
     return {"message": "If that address has an account, a new code is on its way."}
 
@@ -171,6 +179,11 @@ def login(request: Request, response: Response, email: str = Body(), password: s
     limit(f"ip:{ip}", 30, 60)
     door = door if door in DOORS else None
     kind = door if door in ("dealer", "supplier") else "supplier" if portal else "staff"
+    if shared.is_shared(email):
+        user = db.scalar(select(U).where(U.email == email.strip().lower(), U.active))
+        if not user or not shared.fits(password):
+            fail("The e-mail or password is not right.", 401)
+        return enter(db, response, request, user, kind)
     if neon.on():
         return enter(db, response, request, neon_user(db, email.strip().lower(), password, door), kind)
     user = db.scalar(select(U).where(U.email == email.strip().lower()).with_for_update())
@@ -180,7 +193,7 @@ def login(request: Request, response: Response, email: str = Body(), password: s
     try:
         ph.verify(user.password_hash if user else DUMMY, password)
         ok = bool(user and user.active)
-    except Argon2Error:
+    except (Argon2Error, ValueError):
         ok = False
     if not ok:
         if user:
@@ -239,6 +252,7 @@ def switch(id: int, ctx: Ctx = need()):
 @api.post("/auth/password", tags=["Sign-in"])
 def change_password(current: str = Body(), new: str = Body(), ctx: Ctx = need()):
     limit(f"pw:{ctx.uid}", 10, 300)
+    not_shared(ctx.user.email)
     if neon.on():
         strong(new)
         neon.change(ctx.user.email, current, new)
@@ -257,6 +271,7 @@ def change_password(current: str = Body(), new: str = Body(), ctx: Ctx = need())
 def forgot(request: Request, address: str = Body(embed=True, alias="email"), db: Db = Depends(get_db, scope="function")):
     """The answer is the same whether or not the address exists."""
     limit(f"forgot:{request.client.host if request.client else '?'}", 5, 300)
+    not_shared(address)
     user = db.scalar(select(U).where(U.email == address.strip().lower(), U.active))
     if neon.on():
         if user:
@@ -273,6 +288,7 @@ def forgot(request: Request, address: str = Body(embed=True, alias="email"), db:
 def reset(request: Request, token: str = Body(), password: str = Body(), address: str = Body("", alias="email"), db: Db = Depends(get_db, scope="function")):
     """`token` comes from the e-mailed link, or is the e-mailed code when Neon Auth is used."""
     limit(f"reset:{request.client.host if request.client else '?'}", 10, 300)
+    not_shared(address)
     if neon.on():
         strong(password)
         neon.reset(address.strip().lower(), token.strip(), password)

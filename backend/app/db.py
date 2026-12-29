@@ -32,6 +32,7 @@ class settings:
     smtp_user = os.environ.get("SMTP_USER", "")
     smtp_password = os.environ.get("SMTP_PASSWORD", "")
     smtp_from = os.environ.get("SMTP_FROM", "")
+    demo_password = os.environ.get("DEMO_PASSWORD", "").strip()  # see shared.py
     max_upload_mb = int(os.environ.get("MAX_UPLOAD_MB", "15"))
 
 
