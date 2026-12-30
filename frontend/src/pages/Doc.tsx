@@ -9,6 +9,7 @@ import { tidy, useDesk } from '@/lib/own'
 import { useMe } from '@/lib/session'
 import { FormSheet } from '@/ui/form'
 import { Avatar, Btn, cx, Failed, Flag, Loading, Panel, problem, Rise, Tag, useToast } from '@/ui/kit'
+import { Sign } from '@/ui/sign'
 import { Cell, Rows } from '@/ui/table'
 import { Icon } from '@/ui/icons'
 import { RegisterForm } from './Register'
@@ -90,6 +91,7 @@ export default function Doc({ portal }: { portal?: boolean }) {
         <div className="min-w-[240px] flex-1"><div className="flex flex-wrap items-center gap-3"><h1>{d.title}</h1><motion.span key={d.status} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 420, damping: 20 }}><Tag v={d.status} /></motion.span></div><p className="soft num mt-0.5 font-medium">{d.no}</p></div>
         <div className="no-print flex flex-wrap items-center gap-2">
           {d.pdf && <><Btn onClick={() => download(d.pdf)} title="Download as PDF" aria-label="Download as PDF"><Download size={16} /></Btn><Btn onClick={() => print()} title="Print" aria-label="Print"><Printer size={16} /></Btn></>}
+          {!portal && (type === 'estimate' || type === 'quotation') && ['draft', 'approved', 'sent', 'accepted'].includes(d.status) && <Sign entity={type} id={Number(id)} who={d.title} />}
           <Actions actions={d.actions.filter(Boolean)} reload={refetch} />
         </div>
       </header>

@@ -22,7 +22,7 @@ AI is frontend only, as agreed: the screens exist and nothing is connected behin
 | M14 | TDS, income tax, auditor | Built | Returns are filed by a person |
 | M15 | HR and payroll | Built | The field code goes by e-mail or is shown in the app. By SMS it needs an SMS provider |
 | M16 | Performance, targets, incentives | Built | |
-| M17 | Field sales on a phone | Built | Without internet: orders, quotations, visits, follow-ups and leads. An order written without internet arrives as a draft |
+| M17 | Field sales on a phone | Built | Without internet: orders, estimates, quotations, visits, follow-ups and leads. An order written without internet arrives as a draft |
 | M18 | Dealer portal | Built | |
 | M19 | Social media and marketing | Partly | Direct link to Facebook, Instagram and YouTube |
 | M20 | WhatsApp | Partly | Sending by itself. Messages are prepared, a person sends them |

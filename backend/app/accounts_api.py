@@ -1,5 +1,5 @@
 """Accounts desk: receipts, supplier payments, payables, journals. Records money that moved at the bank; it never moves money."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -25,7 +25,7 @@ def invoices(q: ListQ = Depends(), ctx: Ctx = need("accounts.view", "order.view"
     sold = lambda w: select(X.id).where(X.invoice_id == SI.id, w).correlate(SI).exists()
     return listing(ctx, q, "Sales invoices", [C("id", "", SI.id, show=False), C("no", "Invoice", SI.no, "doc:invoice"), C("customer", "Customer", K.name), C("order", "Order", O.no), C("invoice_on", "Date", SI.invoice_on, "date"), C("due_on", "Due", SI.due_on, "date"), C("subtotal", "Before tax", SI.subtotal, "money", total=True), C("total", "Total", SI.total, "money", total=True),
                    C("balance", "Balance", OWED, "money", total=True), C("status", "Status", SI.status, "status")], J(SI, (K, K.id == SI.customer_id), (O, O.id == SI.order_id)), [SI.company_id == ctx.cid, *ctx.mine(SI.owner_id)], [SI.no, K.name, O.no],
-                   {"status": SI.status, "customer_id": SI.customer_id, "owner_id": SI.owner_id, "product_id": lambda v: sold(X.product_id == int(v)), "segment_id": lambda v: sold(X.product_id.in_(select(m.Product.id).where(m.Product.category_id == int(v)))), "unpaid": lambda v: OWED > 0, "overdue": lambda v: (OWED > 0) & (SI.due_on < date.today())}, SI.invoice_on)
+                   {"status": SI.status, "customer_id": SI.customer_id, "owner_id": SI.owner_id, "product_id": lambda v: sold(X.product_id == int(v)), "segment_id": lambda v: sold(X.product_id.in_(select(m.Product.id).where(m.Product.category_id == int(v)))), "unpaid": lambda v: OWED > 0, "past_credit": lambda v: (OWED > 0) & (SI.invoice_on < date.today() - timedelta(days=int(ctx.setting("credit_block_days") or 0))), "overdue": lambda v: (OWED > 0) & (SI.due_on < date.today())}, SI.invoice_on)
 
 
 class Alloc(BaseModel):

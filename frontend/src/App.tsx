@@ -82,6 +82,7 @@ export default function App() {
           <Route path="sales/visits" element={<S.Visits />} />
           <Route path="sales/targets" element={<S.Targets />} />
           <Route path="sales/quotations/:id/edit" element={<Keyed of={Builder} kind="quotation" />} />
+          <Route path="sales/estimates/:id/edit" element={<Keyed of={Builder} kind="estimate" />} />
           <Route path="sales/orders/:id/edit" element={<Keyed of={Builder} kind="order" />} />
           <Route path="inventory" element={<H.Inventory />} />
           <Route path="inventory/receive" element={<H.Receive />} />

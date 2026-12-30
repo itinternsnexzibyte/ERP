@@ -1,4 +1,4 @@
-import { jobOf, keep, kept, learn, overlay, pocket, post, sendWaiting, setDown, settled, wait, waiting } from './offline'
+import { checkWipe, device, jobOf, keep, kept, learn, overlay, pocket, post, sendWaiting, setDown, settled, wait, waiting } from './offline'
 
 export class ApiError extends Error {
   status: number
@@ -18,9 +18,9 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   const job = !form && !reads && (!method || method === 'POST') ? jobOf(path, body) : undefined
   if (job && waiting()) { await sendWaiting(); if (waiting()) return (await wait(job)) as T } // keep the order in which things were done
   try {
-    r = job ? await post(job, false) : await fetch('/api' + path, {
+    r = job ? await post(job) : await fetch('/api' + path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
-      headers: { 'x-erp': '1', ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-erp': '1', ...(path === '/auth/login' ? { 'x-device': device() } : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) },
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     })
     setDown(false)
@@ -33,6 +33,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   }
   const data = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : await r.text()
   if (!r.ok) {
+    if (r.status === 401 || (r.status === 403 && data?.need === 'wiped')) checkWipe()
     if (r.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('signed-out'))
     throw new ApiError(r.status, typeof data === 'string' ? { message: `The server answered with an error (${r.status}).` } : data)
   }

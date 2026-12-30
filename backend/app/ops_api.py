@@ -18,6 +18,7 @@ from .core import Ctx, digest, emit, fail, need, now
 from .db import Base, SessionLocal, settings
 from .engine import LINKS, R, REG, find, make
 from .export import attach, table_file
+from .mobile import this_phone
 
 api = APIRouter()
 STARTED = time.time()
@@ -196,7 +197,7 @@ def punch(place: str = Form(), lat: float | None = Form(None), lng: float | None
     x = next(iter(find(ctx, "attendance", R.user_id == ctx.uid, R.on_date == t.date(), limit=1)), None)
     if x and x.data.get("out_at"):
         fail("You have already marked in and out today.", 409)
-    prove = place == "field" or proof(ctx)
+    prove, phone = place == "field" or proof(ctx), this_phone(ctx)
     if prove and (lat is None or not photo):
         fail("A photo and your location are needed.")
     if prove and ctx.setting("field_code"):
@@ -218,11 +219,11 @@ def punch(place: str = Form(), lat: float | None = Form(None), lng: float | None
             h, mi = map(int, shift.data["starts"].split(":"))
             late = t.hour * 60 + t.minute - h * 60 - mi - int(shift.data.get("grace") or 0)
             flag = f"Late by {late} min" if late > 0 else flag
-        x = make(ctx, "attendance", user_id=ctx.uid, on_date=t.date(), place=place, in_at=clock, note=note or None, flag=flag or None, lat=lat, lng=lng, accuracy=accuracy)
+        x = make(ctx, "attendance", user_id=ctx.uid, on_date=t.date(), place=place, in_at=clock, note=note or None, flag=flag or None, lat=lat, lng=lng, accuracy=accuracy, device=phone.no if phone else None)
         done = "in"
     else:
         h, mi = map(int, x.data["in_at"].split(":"))
-        x.data = {**x.data, "out_at": clock, "hours": round((t.hour * 60 + t.minute - h * 60 - mi) / 60, 2), "out_lat": lat, "out_lng": lng}
+        x.data = {**x.data, "out_at": clock, "hours": round((t.hour * 60 + t.minute - h * 60 - mi) / 60, 2), "out_lat": lat, "out_lng": lng, "out_device": phone.no if phone else None}
         done = "out"
         emit(ctx.db, ctx.cid, "attendance", x.id)
     if photo and photo.filename:

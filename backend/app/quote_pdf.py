@@ -8,7 +8,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Image, KeepTogether, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .pdf import INK, LINE, LOGO, SOFT, TINT, P
+from .pdf import INK, LINE, LOGO, SOFT, TINT, P, signature
 
 NAVY = colors.HexColor("#1b2a4a")
 STATES = {"01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam",
@@ -123,7 +123,7 @@ def foot_note(text):
     return type("Foot", (Pages,), {"note": text.encode("cp1252", "replace").decode("cp1252")})
 
 
-def quotation_pdf(company, x, customer, seller, products, units, photos):
+def quotation_pdf(company, x, customer, seller, products, units, photos, signed=None):
     buf, W = io.BytesIO(), 180 * mm
     no = x.no + (f" Rev {x.revision}" if x.revision else "")
     draft = x.status in ("draft", "pending_approval", "rejected")
@@ -185,7 +185,7 @@ def quotation_pdf(company, x, customer, seller, products, units, photos):
         if text:
             out += [Spacer(1, 4 * mm), KeepTogether([heading(title), Spacer(1, 1.2 * mm), P(text, 8.5)])]
     sign = [("LINEABOVE", (0, 1), (0, 1), .6, INK), ("LINEABOVE", (2, 1), (2, 1), .6, INK), *FLAT, ("TOPPADDING", (0, 1), (-1, 1), 3)]
-    out += [Spacer(1, 5 * mm), KeepTogether([P("We look forward to receiving your order.", 9), Spacer(1, 5 * mm), Table([[P("Accepted by the customer", 8.5, bold=True), "", P(f"For {company.name}", 8.5, bold=True)], [P("Name, signature, date and stamp", 8, SOFT), "", P("Authorised signatory", 8, SOFT)]], colWidths=[W * .4, W * .2, W * .4], rowHeights=[20 * mm, None], style=sign)])]
+    out += [Spacer(1, 5 * mm), KeepTogether([P("We look forward to receiving your order.", 9), Spacer(1, 5 * mm), Table([[[P("Accepted by the customer", 8.5, bold=True), *([signature(signed[0], height=13 * mm)] if signed else [])], "", P(f"For {company.name}", 8.5, bold=True)], [P(f"Signed on {signed[1]:%d %B %Y}" if signed else "Name, signature, date and stamp", 8, SOFT), "", P("Authorised signatory", 8, SOFT)]], colWidths=[W * .4, W * .2, W * .4], rowHeights=[20 * mm, None], style=sign)])]
     foot = f"{company.name}  |  Quotation {no}" + ("  |  DEMO, NOT VALID" if company.is_demo else "")
     doc.build(out, canvasmaker=foot_note(foot))
     return buf.getvalue()

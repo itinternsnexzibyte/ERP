@@ -3,7 +3,7 @@
 What a step does to stock or money lives in books.py and flows.py."""
 from datetime import date
 
-from . import books as b, flows as f, nostock as ns, workflow as w
+from . import books as b, flows as f, mobile as mo, nostock as ns, workflow as w
 from .core import col
 from .engine import ROWS, Module, Step, count, find, R
 
@@ -20,6 +20,7 @@ ROWS.update({
     "slab": ["from_amount!|From sales of|money", "pct!|Rebate %|percent"],
     "condition": ["field!|Look at", "is!|Is|select|equal,not_equal,at_least,at_most,contains,empty,filled", "value|Value"],
     "step": ["do!|Step|select|approval,task,tell,wait", "role|Role|role", "text|Task or message", "days|Days|number"],
+    "estimate": ["product_id!|Product|product", "description|Description", "qty!|Quantity|number", "unit_price|Rate|money", "discount_pct|Discount|percent", "tax_rate|GST|percent", "amount|Amount|money"],
     "score": ["topic!|Topic", "score!|Score out of 10|number", "comment|Comment"],
 })
 WHY = "reason!|Reason|textarea"
@@ -101,8 +102,9 @@ M("loan", "Loan or deposit", "Loans and deposits", "bank", "LN", "title!|Lender 
 # ---------------------------------------------------------------- people
 M("employee", "Employee", "Employees", "hr", "EM", "title!|Name", "code|Employee code", "user_id|ERP login|staff", "department|Department", "designation|Designation", "on_date!|Joined on|date", "phone|Phone", "email|E-mail", "basic|Basic pay a month|money", "hra|HRA|money", "allowance|Other allowances|money", "pf|PF applies|bool", "esi|ESI applies|bool", "pt|Professional tax a month|money", "tds|TDS a month|money", "pan|PAN", "uan|UAN", "bank_account|Bank account", "ifsc|IFSC", "emergency|Emergency contact",
   cols="title code department designation on_date phone", icon="id-card", steps=[Step("exit", "Leaving", "active", "exited", ask=["last_day_on!|Last day|date", WHY], tone="danger")], help="Pay and bank details are visible only to people with HR access.")
-M("attendance", "Attendance", "Attendance", "hr", "AT", "user_id!|Employee|staff", "on_date!|Day|date", "place!|Where|select|office,field,home", "in_at|In", "out_at|Out", "hours|Hours|number", "note|Note", "flag|Marked", start="pending", flow="pending approved", own=True, unique=lambda x: f"{x.user_id}:{x.on_date}", icon="fingerprint", editable="pending", cols="on_date user_id place in_at out_at hours flag",
-  steps=[Step("approve", "Approve", "pending rejected", "approved", perm="hr.approve", check=True, tone="primary", icon="check"), Step("reject", "Reject", "pending", "rejected", perm="hr.approve", check=True, ask=[WHY])])
+M("attendance", "Attendance", "Attendance", "hr", "AT", "user_id!|Employee|staff", "on_date!|Day|date", "place!|Where|select|office,field,home", "in_at|In", "out_at|Out", "hours|Hours|number", "note|Note", "flag|Marked", start="pending", flow="pending approved", own="see", unique=lambda x: f"{x.user_id}:{x.on_date}", icon="fingerprint", editable="pending", cols="on_date user_id place in_at out_at hours flag",
+  steps=[Step("approve", "Approve", "pending rejected", "approved", perm="hr.approve", check=True, tone="primary", icon="check"), Step("reject", "Reject", "pending", "rejected", perm="hr.approve", check=True, ask=[WHY]),
+         Step("fix", "Ask for a correction", "pending", perm="own", when=lambda c, x: x.user_id == c.uid, ask=["fix_in|Should be in at||For example 09:30", "fix_out|Should be out at||For example 18:30", "fix_why!|Why|textarea"], do=lambda c, x, g: mo.ask_correction(c, x, g))])
 M("leave", "Leave request", "Leave", "hr", "LV", "user_id!|Employee|staff", "type!|Type|select|casual,sick,earned,unpaid,compensatory", "on_date!|From|date", "due_on!|To|date", "title!|Reason", start="draft", flow="draft pending_approval approved", approve=("approved", "rejected"), editable="draft rejected", own=True, calc=lambda c, x: f.leave_days(c, x), icon="palmtree", cols="user_id type on_date due_on qty title", steps=[SUBMIT, Step("cancel", "Cancel", "draft pending_approval approved", "cancelled", perm="own", ask=[WHY], do=lambda c, x, g: f.unapprove(c, x))])
 M("shift", "Shift", "Shifts and rosters", "hr", "SF", "title!|Shift", "starts!|Starts||For example 09:30", "ends!|Ends||For example 18:30", "grace|Minutes allowed late|number", "user_id|For one person|staff||Leave empty for everyone.", steps=ON, icon="clock")
 M("holiday", "Holiday", "Holidays", "hr", "HO", "title!|Holiday", "on_date!|Date|date", "optional|Optional holiday|bool", steps=ON, shared="active", icon="party-popper", unique=lambda x: x.on_date.isoformat())
@@ -176,6 +178,15 @@ M("market_settlement", "Marketplace settlement", "Marketplace settlements", "mar
 
 # ---------------------------------------------------------------- sales and customer extras
 M("contract", "Contract", "Contracts", "sales", "CT", "title!|Name", "customer_id|Customer|customer", "supplier_id|Supplier|supplier", "on_date!|From|date", "due_on!|To|date", "amount|Value|money", "notice|Notice days|number", "user_id|Owner|staff", "terms|Main terms|textarea", start="draft", flow="draft active ended", steps=[Step("sign", "Signed", "draft", "active", ask=["signed_on!|Signed on|date"], tone="primary", icon="check"), Step("end", "Ended", "active", "ended", ask=[WHY])], icon="file-signature")
+M("estimate", "Estimate", "Estimates", "sales", "ES", "customer_id!|Customer|customer", "on_date|Date|date", "due_on|Valid until|date", "payment_terms|Payment terms", "delivery_terms|Delivery terms", "lines!|Items|rows:estimate", "amount|Total|money", "notes|Notes|textarea", start="draft", flow="draft converted", own="see", make=False, editable="none", view="sales.dashboard", edit="sales.dashboard", pdf=True, icon="calculator", cols="customer_id on_date due_on amount",
+  totals=lambda x: [dict(label="Goods", value=x.data.get("_goods")), dict(label="GST", value=x.data.get("_tax")), dict(label="Total", value=x.amount)],
+  steps=[Step("quote", "Make a quotation", "draft", "converted", perm="own", tone="primary", icon="file-text", do=lambda c, x, g: mo.to_quotation(c, x, g)), Step("cancel", "Cancel", "draft", "cancelled", perm="own", ask=[WHY], tone="danger")],
+  help="A first price for a customer, before a quotation. Its number stays connected to the quotation made from it.")
+M("share_log", "Shared paper", "Papers shared", "sales", "SL", "title|Paper", "customer_id|Customer|customer", "user_id|By|staff", "how|How|select|WhatsApp,Other app,Download", "at|At|datetime", start="shared", flow="shared", own="see", make=False, editable="none", view="sales.dashboard", edit="sales.dashboard", icon="share-2", help="Written by the system each time a quotation, order, invoice, estimate or ledger is downloaded or shared.")
+M("device", "Phone", "Phones and devices", "admin", "DV", "title|Device", "user_id|Person|staff", "last_at|Last sign-in|datetime", "emptied_at|Emptied at|datetime", start="active", flow="active", own="see", make=False, editable="none", view="user.manage", edit="user.manage", icon="smartphone",
+  steps=[Step("release", "Release", "active wiped", "released", confirm="The person is signed out on this device. The next phone they sign in with becomes theirs.", do=lambda c, x, g: mo.release(c, x, g)),
+         Step("wipe", "Sign out and wipe", "active released", "wiped", tone="danger", confirm="Everything the app keeps on this device is deleted, also work that was not sent yet. That cannot be brought back.", do=lambda c, x, g: mo.wipe(c, x, g))],
+  help="Each phone a field salesperson signed in with. Wiping deletes only what this app keeps on the phone, as soon as the phone is online.")
 M("scheme", "Scheme", "Schemes and rebates", "sales", "SE", "title!|Name", "customer_id|Only for|customer||Empty means every dealer.", "category|Customer type", "on_date!|From|date", "due_on!|To|date", "lines!|Slabs|rows:slab", "terms|Conditions|textarea", start="draft", flow="draft active ended", steps=[Step("start", "Start", "draft", "active", tone="primary", icon="check"), Step("end", "End", "active", "ended")], icon="gift", panels=lambda c, x: f.scheme_panel(c, x), help="The page of a running scheme shows what each customer has earned so far. Give the rebate with a credit note.")
 M("territory", "Territory", "Territories", "sales", "TY", "title!|Name", "cities|Cities or areas|textarea", "user_id|Salesperson|staff", "target|Monthly target|money", steps=ON, icon="map")
 M("route", "Route", "Visit routes", "sales", "RU", "title!|Name", "user_id!|Salesperson|staff", "weekday!|Day|select|Monday,Tuesday,Wednesday,Thursday,Friday,Saturday", "lines!|Stops|rows:stop", steps=ON, icon="route")

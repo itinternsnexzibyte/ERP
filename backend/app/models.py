@@ -81,6 +81,8 @@ class Session(Base):
     revoked_at = when()
     ip = text(60)
     agent = text(300)
+    device = text(64)  # the phone or browser, see mobile.py
+    __table_args__ = (Index("ix_sessions_device", "device"),)
 
 
 class PasswordReset(Base):

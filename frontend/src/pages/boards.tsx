@@ -115,6 +115,12 @@ export function OwnerDay() {
   )
 }
 
+/** The last days as they were marked. A wrong time is not typed over: a correction is asked for and decided by HR. */
+function MyDays() {
+  const nav = useNavigate(), { data } = useQuery({ queryKey: ['my-days'], queryFn: () => api('/m/attendance?mine=1&size=7&sort=-on_date') })
+  return <Panel title="My last days">{!data ? <Loading rows={3} /> : <Rows rows={data.items} empty="No day is marked yet." onRow={(r) => nav(`/app/doc/attendance/${r.id}`)} columns={data.columns.filter((x: any) => ['on_date', 'in_at', 'out_at', 'status'].includes(x.key))} />}<p className="soft px-[18px] pt-1 pb-4 text-[13.5px]">Open a day to ask for a correction while it waits for approval.</p></Panel>
+}
+
 /** Attendance for the signed-in person, and the requests that everyone may make. */
 export function Mine() {
   const { data: d, error, refetch } = useQuery({ queryKey: ['punch'], queryFn: () => api('/hr/today') }), field = useDesk().desk === 'field', list = useRegisters().filter((r) => r.mine && !field)
@@ -150,6 +156,7 @@ export function Mine() {
             <input className="input" placeholder="Note, if needed" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
             <Btn tone="primary" size="lg" busy={busy} onClick={mark}>{r ? 'Mark out' : 'Mark in'}</Btn></>}
         </div></Panel>
+        {field && <MyDays />}
         <div className="grid gap-3 sm:grid-cols-2">{list.map((x) => <Tile key={x.key} to={`/app/m/${x.key}`} icon={x.icon} title={x.many} text={x.help} />)}{!list.length && !field && <Empty title="Nothing here yet" />}</div>
       </div>
     </Page>

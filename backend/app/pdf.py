@@ -61,7 +61,15 @@ def footer(text):
     return draw
 
 
-def document_pdf(company, d, party=None):
+def signature(data, width=46 * mm, height=18 * mm):
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image
+    w, h = ImageReader(io.BytesIO(data)).getSize()
+    k = min(width / w, height / h)
+    return Image(io.BytesIO(data), w * k, h * k, hAlign="LEFT")
+
+
+def document_pdf(company, d, party=None, signed=None):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=17 * mm, title=d["no"], author=company.name)
     W = doc.width
@@ -86,6 +94,10 @@ def document_pdf(company, d, party=None):
         out += [Spacer(1, 3 * mm), KeepTogether(Table(rows, colWidths=[38 * mm, 34 * mm], hAlign="RIGHT", style=[("LINEABOVE", (0, -1), (-1, -1), .8, INK), ("TOPPADDING", (0, 0), (-1, -1), 2.5)]))]
     if d["type"] in ("quotation", "invoice", "po", "dispatch", "grn"):
         out += [Spacer(1, 16 * mm), KeepTogether(Table([["", [P("Authorised signature", 8, SOFT, align=2), P(f"For {company.name}", 8, SOFT, align=2)]]], colWidths=[W * .6, W * .4]))]
+    if signed:
+        out += [Spacer(1, 6 * mm), KeepTogether([P("Signed by the customer", 8, SOFT), signature(signed[0]), P(f"{signed[1]:%d %B %Y}", 8, SOFT)])]
+    if d["type"] == "estimate":
+        out += [Spacer(1, 5 * mm), P("This is an estimate, not a quotation or an order. Prices are confirmed in the quotation.", 8, SOFT)]
     note = f"{company.name} | {name} {d['no']}" + (" | DEMO COMPANY, NOT A VALID DOCUMENT" if company.is_demo else "")
     doc.build(out, onFirstPage=footer(note), onLaterPages=footer(note))
     return buf.getvalue()

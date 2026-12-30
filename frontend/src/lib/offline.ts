@@ -3,12 +3,12 @@ import { useSyncExternalStore } from 'react'
 /** Field work without internet.
  *  Pages a salesperson has opened are kept on the phone, and check-ins, check-outs, finished follow-ups, new leads, quotations and orders wait here until they can be sent.
  *  Everything kept belongs to one person and is wiped when they sign out. Waiting work stays, and only that person's next sign-in sends it. */
-export interface Job { id?: number; who: string; key: string; what: 'checkin' | 'checkout' | 'followup' | 'lead' | 'order' | 'quotation'; target: number | null; data: any; at: string; label: string; error?: string }
+export interface Job { id?: number; who: string; key: string; what: 'checkin' | 'checkout' | 'followup' | 'lead' | 'order' | 'quotation' | 'estimate'; target: number | null; data: any; at: string; label: string; error?: string }
 
 const KEEP = 7 * 864e5
-const READ = /^\/(auth\/me|lookups|registers|visits|activities|leads|customers|products|dashboards\/sales\/me|quotations|orders|targets|incentives|incentive-rules|sales\/(?:parties|stock|share|pocket)|hr\/today|notifications|docs\/(?:visit|quotation|order|invoice)|approvals)(?=$|[/?])/
-const JOBS: [RegExp, Job['what']][] = [[/^\/visits\/(\d+)\/checkin$/, 'checkin'], [/^\/visits\/(\d+)\/checkout$/, 'checkout'], [/^\/activities\/(\d+)\/complete$/, 'followup'], [/^\/leads$/, 'lead'], [/^\/orders$/, 'order'], [/^\/quotations$/, 'quotation']]
-const NAME = { checkin: 'Check in', checkout: 'Check out', followup: 'Follow-up done', lead: 'New lead', order: 'New order', quotation: 'New quotation' }
+const READ = /^\/(auth\/me|lookups|registers|visits|activities|leads|customers|products|dashboards\/sales\/me|quotations|orders|targets|incentives|incentive-rules|sales\/(?:parties|stock|share|shared|pocket|me\/performance)|hr\/today|notifications|docs\/(?:visit|estimate|quotation|order|invoice)|approvals)(?=$|[/?])/
+const JOBS: [RegExp, Job['what']][] = [[/^\/visits\/(\d+)\/checkin$/, 'checkin'], [/^\/visits\/(\d+)\/checkout$/, 'checkout'], [/^\/activities\/(\d+)\/complete$/, 'followup'], [/^\/leads$/, 'lead'], [/^\/orders$/, 'order'], [/^\/quotations$/, 'quotation'], [/^\/estimates$/, 'estimate']]
+const NAME = { checkin: 'Check in', checkout: 'Check out', followup: 'Follow-up done', lead: 'New lead', order: 'New order', quotation: 'New quotation', estimate: 'New estimate' }
 /** People who visit customers, and everyone whose dashboard is the mobile one. */
 export const roams = (me: any) => !!me && !me.supplier_id && !me.customer_id && (me.permissions.includes('visit.edit') || me.home.startsWith('/app/sales/me'))
 
@@ -52,6 +52,18 @@ async function settle(me: any) {
   } catch { /* private window: the app works as before, without the offline part */ }
 }
 export async function forget() { who = ''; box = []; tell(); try { await run('pages', 'readwrite', (s) => s.clear()) } catch { /* nothing was kept */ } }
+
+/** This phone, as the server knows it. Made once; it says nothing about the person or the phone. */
+export const device = () => { let d = localStorage.getItem('device'); if (!d) { d = [...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('device', d) } return d }
+/** After being signed out by the server: was this phone blocked? Then everything the app keeps here is deleted, waiting work too. */
+export async function checkWipe() {
+  const d = localStorage.getItem('device')
+  if (!d) return
+  const ask = (done: boolean) => fetch('/api/auth/device', { method: 'POST', headers: { 'x-erp': '1', 'x-device': d, 'content-type': 'application/json' }, body: JSON.stringify({ done }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  if (!(await ask(false))?.wipe) return
+  who = ''; box = []; tell()
+  try { await run('pages', 'readwrite', (s) => s.clear()); await run('jobs', 'readwrite', (s) => s.clear()); await ask(true) } catch { /* tried again at the next sign-in */ }
+}
 
 export async function keep(path: string, data: any) {
   if (!who || !READ.test(path) || path === '/auth/me') return
@@ -107,7 +119,7 @@ export function jobOf(path: string, body: any): Job | undefined {
   if (!who) return
   for (const [re, what] of JOBS) {
     const m = re.exec(path)
-    if (m) { const target = m[1] ? +m[1] : null; return { who, key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, what, target, data: body ?? {}, at: new Date().toISOString(), label: what === 'lead' ? body?.name ?? '' : what === 'order' || what === 'quotation' ? seen.get(`k${body?.customer_id}`) ?? '' : seen.get(`${what === 'followup' ? 'a' : 'v'}${target}`) ?? '' } }
+    if (m) { const target = m[1] ? +m[1] : null; return { who, key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, what, target, data: body ?? {}, at: new Date().toISOString(), label: what === 'lead' ? body?.name ?? '' : what === 'order' || what === 'quotation' || what === 'estimate' ? seen.get(`k${body?.customer_id}`) ?? '' : seen.get(`${what === 'followup' ? 'a' : 'v'}${target}`) ?? '' } }
   }
 }
 export async function wait(j: Job) {
@@ -116,7 +128,9 @@ export async function wait(j: Job) {
 }
 export async function drop(j: Job) { await run('jobs', 'readwrite', (s) => s.delete(j.id!)); await loadJobs() }
 
-export const post = (j: Job, waited: boolean) => fetch('/api/sync', { method: 'POST', headers: { 'x-erp': '1', 'content-type': 'application/json' }, signal: AbortSignal.timeout?.(25000), body: JSON.stringify({ key: j.key, what: j.what, id: j.target, data: j.data, at: j.at, label: j.label.slice(0, 200), waited }) })
+const send = (path: string, body: any) => fetch(path, { method: 'POST', headers: { 'x-erp': '1', 'content-type': 'application/json' }, signal: AbortSignal.timeout?.(25000), body: JSON.stringify(body) })
+const plain = (j: Job, waited: boolean) => ({ key: j.key, what: j.what, id: j.target, data: j.data, at: j.at, label: j.label.slice(0, 200), waited })
+export const post = (j: Job) => send('/api/sync', plain(j, false))
 
 /** Send what waits, oldest first. One tab at a time; the server refuses to do the same piece twice. */
 export async function sendWaiting(): Promise<{ sent: number; kept: number }> {
@@ -128,9 +142,14 @@ export async function sendWaiting(): Promise<{ sent: number; kept: number }> {
     try {
       for (const j of box.filter((x) => !x.error)) {
         if (who !== mine) break
-        const r = await post(j, true)
+        const r = await send('/api/sync/drafts', { drafts: [plain(j, true)] })
         setDown(false)
-        if (r.ok) { const d = await r.json(); d.conflict ? out.kept++ : out.sent++; await run('jobs', 'readwrite', (s) => s.delete(j.id!)); continue }
+        if (r.ok) {
+          const d = (await r.json()).items[0]
+          if (d.state === 'busy') break // the same piece is arriving from another tab
+          if (d.state === 'refused') { await run('jobs', 'readwrite', (s) => s.put({ ...j, error: d.message })); out.kept++; continue }
+          d.state === 'conflict' ? out.kept++ : out.sent++; await run('jobs', 'readwrite', (s) => s.delete(j.id!)); continue
+        }
         if ([401, 408, 409, 425, 429].includes(r.status) || r.status >= 500) break // later
         const d = await r.json().catch(() => ({})); await run('jobs', 'readwrite', (s) => s.put({ ...j, error: d.message ?? `The server answered ${r.status}.` })); out.kept++
       }

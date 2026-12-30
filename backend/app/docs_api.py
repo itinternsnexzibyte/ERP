@@ -1,18 +1,23 @@
 """Detail view of every document: facts, lines, related records, history, and the actions this user may take now."""
+import io
+import logging
 from datetime import date
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, HTTPException
 from sqlalchemy import select
 
 from . import engine, models as m, photos, stock
 from .core import DOCS, ZERO, Ctx, F, act, col, decide, document, expect, fact, fail, link_to, listing, names, need, ListQ, C, J, may_decide, D
+from .db import settings
 from .inventory_api import gate
 from .ledger import credit_state
+from .mobile import estimate_of, may_hand_out, shared_paper
 from .nostock import tickets
 from .portal_api import me, my_po, my_rfq
 from fastapi import Depends
 
 api = APIRouter(tags=["Documents"])
+log = logging.getLogger("erp.pdf")
 VIEW = {"visit": ["visit.view"], "quotation": ["quotation.view"], "order": ["order.view"], "invoice": ["order.view", "accounts.view", "invoice.post"], "sales_return": ["return.edit", "stock.view", "accounts.view"],
         "incentive": ["target.view"], "grn": ["grn.edit", "stock.view", "po.view"], "pick": ["pick.do", "stock.view"], "pack": ["pick.do", "dispatch.do", "invoice.post"], "dispatch": ["dispatch.do", "stock.view", "order.view"],
         "transfer": ["transfer.edit", "stock.view"], "adjustment": ["adjust.edit", "stock.view"], "count": ["count.edit", "stock.view"], "requisition": ["pr.view"], "rfq": ["rfq.view"], "po": ["po.view"],
@@ -94,7 +99,7 @@ def quotation(ctx, x):
         act(ctx, "decline", "Customer declined", f"/quotations/{x.id}/decline", s == "sent", "quotation.edit", "danger", REASON),
         act(ctx, "convert", "Create sales order", f"/quotations/{x.id}/convert", s == "accepted", "order.edit", "primary", [F("warehouse_id", "Send from", "select", options=whs, required=True), F("deliver_by", "Deliver by", "date"), F("delivery_address", "Delivery address", "textarea", value=next((a.line for a in k.addresses if a.kind == "shipping"), None)), F("customer_ref", "Customer's order number")], icon="shopping-cart"),
         act(ctx, "revise", "Revise", f"/quotations/{x.id}/revise", s in ("approved", "sent", "rejected", "expired"), "quotation.edit", icon="copy")],
-        [*[link_to(t, "No-stock ticket") for t in waiting], *[link_to(q, f"Revision {q.revision}") for q in sibs], *[link_to(o, "Sales order") for o in find(ctx, m.SalesOrder, m.SalesOrder.quotation_id == x.id)]], sums(x), pdf=True, flags=[dict(tone="warn", text="The validity date has passed. Revise it to continue.") if old else None])
+        [*[link_to(t, "No-stock ticket") for t in waiting], *[link_to(q, f"Revision {q.revision}") for q in sibs], *[link_to(e, "Estimate") for e in estimate_of(ctx, x.id, *[q.id for q in sibs])], *[link_to(o, "Sales order") for o in find(ctx, m.SalesOrder, m.SalesOrder.quotation_id == x.id)]], sums(x), pdf=True, flags=[dict(tone="warn", text="The validity date has passed. Revise it to continue.") if old else None])
 
 
 @builds("order")
@@ -474,13 +479,47 @@ def portal_view(kind: str, id: int, ctx: Ctx = need("portal.use")):
 
 
 @api.get("/pdf/{kind}/{id}")
-def pdf(kind: str, id: int, ctx: Ctx = need()):
+def pdf(kind: str, id: int, via: str | None = None, ctx: Ctx = need()):
+    """The paper as a PDF. With via, a phone says how it goes to the customer."""
+    try:
+        out = make_pdf(ctx, kind, id)
+    except HTTPException:
+        raise
+    except Exception:
+        log.exception("PDF of %s %s failed", kind, id)
+        fail("The PDF could not be made. Please try again.", 503)
+    x = ctx.get(DOCS[kind], id)
+    shared_paper(ctx, kind, id, f"{kind.capitalize()} {x.no}", getattr(x, "customer_id", None), via)
+    return out
+
+
+def signature_on(ctx, kind, id):
+    """What the customer signed on the phone, if it is there."""
+    A = m.Attachment
+    a = ctx.db.scalar(select(A).where(A.company_id == ctx.cid, A.entity == kind, A.entity_id == id, A.kind == "Signature").order_by(A.id.desc()).limit(1))
+    path = settings.storage / a.path if a else None
+    if not path or not path.is_file():
+        return None
+    data = path.read_bytes()
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as pic:
+            pic.load()
+    except Exception:
+        log.warning("The signature on %s %s is not a readable picture", kind, id)
+        return None  # a damaged picture must not hold back the paper
+    return data, a.created_at
+
+
+def make_pdf(ctx, kind, id):
     from .export import attach
     from .pdf import document_pdf
     d = portal_doc(ctx, kind, id) if ctx.supplier_id else build(ctx, kind, id)
     if not d["pdf"]:
         fail("There is no PDF for this document.", 404)
     x = ctx.get(DOCS[kind], id)
+    if kind == "estimate":
+        may_hand_out(ctx, x)
     party = None
     if kind in engine.REG:
         party = ctx.db.get(m.Customer, x.customer_id) if x.customer_id else ctx.db.get(m.Supplier, x.supplier_id) if x.supplier_id else None
@@ -499,8 +538,8 @@ def pdf(kind: str, id: int, ctx: Ctx = need()):
         units = dict(ctx.db.execute(select(m.ProductUnit.id, m.ProductUnit.code)).all())
         H = m.ProductPhoto
         pics = dict(ctx.db.execute(select(H.product_id, H.data).where(H.product_id.in_([i.product_id for i in x.items]))).all())
-        return attach(quotation_pdf(ctx.company, x, party, ctx.db.get(m.User, x.owner_id), prods(ctx, x.items), units, pics), f"{name}.pdf", "application/pdf")
-    return attach(document_pdf(ctx.company, d, party), f"{name}.pdf", "application/pdf")
+        return attach(quotation_pdf(ctx.company, x, party, ctx.db.get(m.User, x.owner_id), prods(ctx, x.items), units, pics, signature_on(ctx, kind, id)), f"{name}.pdf", "application/pdf")
+    return attach(document_pdf(ctx.company, d, party, signature_on(ctx, kind, id) if kind == "estimate" else None), f"{name}.pdf", "application/pdf")
 
 
 # ---------------------------------------------------------------- approval centre

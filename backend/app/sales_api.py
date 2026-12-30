@@ -1298,7 +1298,9 @@ def targets(period: str = "current", ctx: Ctx = need("target.view")):
     where, today, ids = [T.company_id == ctx.cid], date.today(), ctx.team_ids()
     if period == "current":
         where += [T.starts_on <= today, T.ends_on >= today]
-    if ids is not None:
+    if ctx.role.home.startswith("/app/sales/me"):  # D4 is about the person; team figures stay with the Sales Manager
+        where.append(T.user_id == ctx.uid)
+    elif ids is not None:
         where.append(or_(T.user_id.in_(ids), T.team_id == ctx.profile.team_id))
     rows = ctx.db.execute(select(T, m.User.name, m.Team.name, m.Product.name, m.ProductCategory.name).outerjoin(m.User, m.User.id == T.user_id).outerjoin(m.Team, m.Team.id == T.team_id)
                           .outerjoin(m.Product, m.Product.id == T.product_id).outerjoin(m.ProductCategory, m.ProductCategory.id == T.category_id).where(*where).order_by(T.starts_on.desc(), T.id).limit(200)).all()

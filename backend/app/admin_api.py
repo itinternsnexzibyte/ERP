@@ -21,7 +21,7 @@ from . import neon
 from . import shared
 from . import engine
 from .access import DOORS, PERMISSIONS, SIGN_UP, opens
-from .core import C, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
+from .core import C, CHOICES, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
 from .db import settings
 from .docs_api import BUILD, VIEW
 
@@ -50,9 +50,9 @@ def strong(pw):
 
 
 # ---------------------------------------------------------------- sign-in
-def open_session(db, response, request, user, company_id):
+def open_session(db, response, request, user, company_id, device=None):
     token = secrets.token_urlsafe(32)
-    db.add(m.Session(token_hash=digest(token), user_id=user.id, company_id=company_id, expires_at=now() + timedelta(hours=settings.session_hours), ip=request.client.host if request.client else None, agent=(request.headers.get("user-agent") or "")[:300]))
+    db.add(m.Session(device=device, token_hash=digest(token), user_id=user.id, company_id=company_id, expires_at=now() + timedelta(hours=settings.session_hours), ip=request.client.host if request.client else None, agent=(request.headers.get("user-agent") or "")[:300]))
     response.set_cookie("erp_session", token, httponly=True, samesite="lax", secure=settings.https, path="/", max_age=7 * 86400)
 
 
@@ -214,9 +214,12 @@ def enter(db, response, request, user, kind):
     is_ = "supplier" if places[0].supplier_id else "dealer" if places[0].customer_id else "staff"
     if is_ != kind:
         fail(f"This is {'an employee' if is_ == 'staff' else f'a {is_}'} login. Use the {'employee' if is_ == 'staff' else is_} sign-in page.", 403, other=True, kind=is_)
+    from .mobile import sign_in_from
+    ctx = build_ctx(db, user.id, places[0].company_id)
+    device = sign_in_from(ctx, request)
     user.failed_logins, user.locked_until, user.last_login_at = 0, None, now()
-    open_session(db, response, request, user, places[0].company_id)
-    return who(build_ctx(db, user.id, places[0].company_id))
+    open_session(db, response, request, user, places[0].company_id, device)
+    return who(ctx)
 
 
 def who(ctx):
@@ -628,7 +631,7 @@ PRINTED = ("bank_details", "quotation_terms")  # free text for the quotation, ke
 def get_settings(ctx: Ctx = need("settings.manage")):
     c = ctx.company
     R, names = m.ApprovalRule, dict(ctx.db.execute(select(m.Role.id, m.Role.name)).all())
-    return {"company": {k: getattr(c, k) for k in ("name", "gstin", "state_code", "address", "phone", "email")} | {k: c.settings.get(k) for k in PRINTED}, "settings": [dict(key=k, label=v[1], help=v[2], kind=v[3], value=ctx.setting(k), default=v[0]) for k, v in SETTINGS.items()],
+    return {"company": {k: getattr(c, k) for k in ("name", "gstin", "state_code", "address", "phone", "email")} | {k: c.settings.get(k) for k in PRINTED}, "settings": [dict(key=k, label=v[1], help=v[2], kind=v[3], value=ctx.setting(k), default=v[0], options=[dict(value=a, label=b) for a, b in CHOICES.get(k, {}).items()]) for k, v in SETTINGS.items()],
             "rules": [dict(id=r.id, doc_type=r.doc_type, level=r.level, min_value=r.min_value, role=names[r.role_id], role_id=r.role_id) for r in ctx.db.scalars(select(R).where(R.company_id == ctx.cid, R.active).order_by(R.doc_type, R.level))],
             "delegations": [dict(id=g.id, from_user=ctx.db.get(U, g.from_user_id).name, to_user=ctx.db.get(U, g.to_user_id).name, starts_on=g.starts_on, ends_on=g.ends_on, reason=g.reason) for g in ctx.db.scalars(select(m.ApprovalDelegation).where(m.ApprovalDelegation.company_id == ctx.cid, m.ApprovalDelegation.ends_on >= date.today()))], "email_ready": bool(settings.smtp_host)}
 
@@ -641,6 +644,10 @@ def put_settings(values: dict = Body({}), company: dict = Body({}), ctx: Ctx = n
             fail("Unknown setting.")
         if SETTINGS[k][3] == "bool":
             new[k] = bool(v)
+        elif k in CHOICES:
+            if v not in CHOICES[k]:
+                fail(f"{SETTINGS[k][1]}: choose one of the list.")
+            new[k] = v
         else:
             try:
                 new[k] = float(v)

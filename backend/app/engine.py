@@ -397,7 +397,11 @@ def detail(ctx, x):
         panels += [p for p in s.panels(ctx, x) if p]
     kids = db.scalars(select(R).where(R.company_id == ctx.cid, R.parent_id == x.id).order_by(R.id.desc()).limit(30)).all()
     related = [dict(type=k.kind, id=k.id, no=k.no, status=k.status, label=REG[k.kind].one) for k in kids if k.kind in REG and ctx.can(REG[k.kind].view, REG[k.kind].edit)]
-    acts = [act(ctx, "edit", "Edit", f"edit:{x.kind}/{x.id}", x.status in s.editable and (ctx.can(s.edit) or (s.own and x.created_by == ctx.uid)), icon="settings")]
+    acts = [act(ctx, "edit", "Edit", f"edit:{x.kind}/{x.id}", x.status in s.editable and (ctx.can(s.edit) or (s.own is True and x.created_by == ctx.uid)), icon="settings")]
+    if x.kind == "estimate":
+        acts.append(act(ctx, "edit", "Edit", f"goto:/app/sales/estimates/{x.id}/edit", x.status == "draft", "quotation.edit"))
+        if q := db.get(m.Quotation, x.data.get("_quotation") or 0):
+            related.append(dict(type="quotation", id=q.id, no=q.no, status=q.status, label="Quotation"))
     for t in s.steps:
         if x.status in t.frm and allowed(ctx, s, t, x) and ready(ctx, t, x):
             acts.append(act(ctx, t.key, t.label, f"/m/{x.kind}/{x.id}/do/{t.key}", True, None, t.tone, [f.form(ctx, x.data.get(f.name)) for f in t.ask], t.confirm, t.icon))

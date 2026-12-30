@@ -77,6 +77,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/auth/password` | Change Password |
 | POST | `/api/auth/forgot` | The answer is the same whether or not the address exists. |
 | POST | `/api/auth/reset` | `token` comes from the e-mailed link, or is the e-mailed code when Neon Auth is used. |
+| POST | `/api/auth/device` | A phone that was signed out asks whether it must also delete what it keeps, and reports back when it has. Needs no sign-in and says nothing else. |
 
 ## boards
 
@@ -125,7 +126,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/dashboards/purchase` | Purchase |
 | GET | `/api/dashboards/inventory` | Inventory |
-| GET | `/api/dashboards/sales` | Sales |
+| GET | `/api/dashboards/sales` | Each widget is read on its own, so one that fails is reported in `failed` and the others still answer. |
 | GET | `/api/dashboards/sales/me` | Mine |
 | GET | `/api/dashboards/accounts` | Accounts |
 | GET | `/api/dashboards/owner` | The whole business on one page: demand, stock, purchasing and money. |
@@ -175,6 +176,14 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/docs/{kind}/{id}` | View |
+
+## estimates
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/estimates` | A first price for a customer. It reserves nothing, raises nothing, and becomes a quotation when the customer wants one. |
+| GET | `/api/estimates/{id}` | What the form needs to change an estimate. |
+| PUT | `/api/estimates/{id}` | Change Estimate |
 
 ## expected-receipts
 
@@ -370,7 +379,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/pdf/{kind}/{id}` | Pdf |
+| GET | `/api/pdf/{kind}/{id}` | The paper as a PDF. With via, a phone says how it goes to the customer. |
 
 ## pick
 
@@ -549,12 +558,14 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/sales/dealer-orders` | Dealer Desk |
 | GET | `/api/sales/prices` | Prices |
 | GET | `/api/sales/prices/{id}` | Price History |
-| POST | `/api/sales/conflicts/{id}` | M29: the person whose offline work clashed says what was kept. |
 | GET | `/api/sales/parties` | M07: what each customer or dealer owes, by age. A salesperson sees their own customers only. |
 | GET | `/api/sales/pocket` | M17 and M29: what a phone keeps to write an order without internet. One's own customers with their credit, and every product with its price and free stock. |
 | GET | `/api/sales/stock` | M10 and M04: what can be promised now, and the price to quote. To read only. |
 | GET | `/api/sales/stock/{id}` | Sku |
 | GET | `/api/sales/share` | M06 and M17: papers of this salesperson that can be handed to the customer. |
+| GET | `/api/sales/shared` | The papers this person downloaded or sent, newest first. |
+| GET | `/api/sales/me/performance` | Today, this month and this financial year: what this person did, and the targets set for exactly such a period. |
+| POST | `/api/sales/conflicts/{id}` | M29: the person whose offline work clashed decides. The draft as it was typed stays on the record, whatever is chosen. |
 
 ## sales-returns
 
@@ -615,6 +626,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/sync` | One piece of field work, done exactly once however often the phone sends it. Work that waited keeps the time it was done. |
+| POST | `/api/sync/drafts` | Drafts that waited on a phone, oldest first. Each is answered on its own: sent, conflict, again (it was already here), busy (send it later) or refused. |
+| GET | `/api/sync/drafts` | M29: what arrived from this person's phone lately, and what became of it. |
 
 ## system
 

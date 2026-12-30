@@ -30,7 +30,7 @@ def page(w, **kw):
 
 
 def test_d3_has_the_nine_widgets_and_nothing_else(w):
-    assert set(page(w)) - {"from", "to", "groups"} == {"funnel", "follow", "quotes", "orders", "stock", "credit", "team", "dealers", "prices"}
+    assert set(page(w)) - {"from", "to", "groups", "failed"} == {"funnel", "follow", "quotes", "orders", "stock", "credit", "team", "dealers", "prices"}
     for path in ("/dashboards/sales", "/sales/backorders", "/sales/team", "/sales/dealer-orders", "/sales/prices"):
         w.sales_executive.call("GET", path, 403)
 
@@ -92,6 +92,79 @@ def test_d3_team_dealers_and_prices(w):  # M16, M18, M04
     x = w.sales_manager.get("/sales/prices", search="SF-4")["items"][0]
     assert float(x["price"]) == 1000 and x["last"] is None and float(x["margin"]) == 40
     assert w.sales_manager.get(f"/sales/prices/{pid}")["items"] == []
+
+
+def test_d3_one_broken_widget_leaves_the_others(w, monkeypatch):
+    from app import sales_desk
+    from sqlalchemy import text
+    monkeypatch.setattr(sales_desk, "credit_gate", lambda ctx: ctx.db.execute(text("select 1/0")))  # the database itself refuses
+    d = page(w)
+    assert d["failed"] == ["credit"] and d["credit"] is None and d["prices"] is not None and len(d["funnel"]) == 6 and d["team"] and d["dealers"]
+    monkeypatch.undo()
+    assert page(w)["failed"] == [] and page(w)["credit"]
+
+
+def test_d3_checks_what_is_asked(w):
+    for path in ("/dashboards/sales", "/sales/team", "/sales/dealer-orders"):
+        w.sales_manager.call("GET", path + "?period=nonsense", 422)
+    for path in ("/sales/backorders?page=0", "/sales/backorders?size=9999", "/sales/dealer-orders?page=x", "/dashboards/sales?source_id=abc"):
+        w.sales_manager.call("GET", path, 422)
+
+
+def test_d3_other_company_sees_nothing(w):
+    d = w.beta.get("/dashboards/sales")
+    assert not any(x["value"] for x in [*d["funnel"], *d["quotes"]["items"], *d["orders"]]) and not d["team"]["people"] and not d["credit"]["customers"] and not d["dealers"]["all"]
+    assert not w.beta.get("/sales/backorders")["total"] and not w.beta.get("/sales/dealer-orders")["items"]
+
+
+def test_d3_long_lists_are_counted_whole(w):  # M10, M18
+    pid, k = w.product("SF-20"), w.customer(category="Dealer")
+    for _ in range(4):
+        w.order(pid, 1, cust=k)
+    s = w.sales_manager
+    for path, more in (("/sales/backorders", {}), ("/sales/dealer-orders", {"waiting": 1})):
+        a, b = s.get(path, size=2, **more), s.get(path, size=2, page=2, **more)
+        assert a["total"] >= 4 and len(a["items"]) == len(b["items"]) == 2 and not {x["id"] for x in a["items"]} & {x["id"] for x in b["items"]}
+    assert page(w)["stock"]["count"] == s.get("/sales/backorders")["total"] and page(w)["dealers"]["waiting"] == s.get("/sales/dealer-orders", waiting=1)["total"]
+    assert all(not x["request"] for x in s.get("/sales/backorders", unasked=1)["items"])
+
+
+def test_d3_customer_opens_the_overdue_invoices(w):  # M07
+    from app import models as m
+    from app.db import SessionLocal
+    k, me = w.customer(), w.sales_executive.me["id"]
+    with SessionLocal() as db:
+        for no, days, paid in (("OLD-1", 60, 0), ("NEW-1", 2, 0), ("PAID-1", 60, 100)):
+            on = date.today() - timedelta(days=days)
+            db.add(m.SalesInvoice(company_id=w.a, no=no, customer_id=k, owner_id=me, invoice_on=on, due_on=on, subtotal=100, total=100, paid=paid, status="posted"))
+        db.commit()
+    x = next(x for x in page(w)["credit"]["customers"] if x["id"] == k)
+    path, _, query = x["link"].removeprefix("/app/sales").partition("?")
+    assert x["state"] == "blocked" and float(x["release"]) == 100
+    assert [i["no"] for i in w.sales_manager.get(path, **dict(parse_qsl(query)))["items"]] == ["OLD-1"]
+
+
+def test_d3_time_to_fill_waits_for_the_client(w):  # M18
+    from app import models as m
+    from app.db import SessionLocal
+    pid, k, s = w.product("SF-21"), w.customer(category="Dealer"), w.sales_manager
+    o = w.order(pid, 1, cust=k)
+    t = datetime.now().astimezone()
+    with SessionLocal() as db:
+        x = db.get(m.SalesOrder, o)
+        x.status, x.created_at, x.confirmed_at = "completed", t - timedelta(hours=10), t - timedelta(hours=8)
+        db.add_all([m.StatusHistory(company_id=w.a, doc_type="order", doc_id=o, to_status=v, at=t - timedelta(hours=h)) for v, h in (("dispatched", 4), ("completed", 1))])
+        db.commit()
+    row = lambda: next(x for x in s.get("/sales/dealer-orders")["items"] if x["id"] == o)
+    assert page(w)["dealers"]["rule"] == "" and page(w)["dealers"]["hours"] is None and row()["hours"] is None
+    w.owner.call("PUT", "/admin/settings", 400, json={"values": {"dealer_fill_rule": "whatever"}})
+    s.call("PUT", "/admin/settings", 403, json={"values": {"dealer_fill_rule": "received_dispatched"}})
+    try:
+        for rule, want in (("received_dispatched", 6), ("confirmed_dispatched", 4), ("received_delivered", 9)):
+            w.owner.call("PUT", "/admin/settings", json={"values": {"dealer_fill_rule": rule}})
+            assert abs(row()["hours"] - want) < 0.2 and (t.hour < 11 or abs(page(w)["dealers"]["hours"] - want) < 0.2), rule
+    finally:
+        w.owner.call("PUT", "/admin/settings", json={"values": {"dealer_fill_rule": ""}})
 
 
 def test_d3_target_by_segment_and_product(w):  # M16

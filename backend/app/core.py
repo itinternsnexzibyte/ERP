@@ -234,6 +234,7 @@ def need(*perms):
 
 
 # ---------------------------------------------------------------- company settings
+CHOICES = {"dealer_fill_rule": {"": "Not decided yet", "received_dispatched": "From received to fully dispatched", "confirmed_dispatched": "From confirmed to fully dispatched", "received_delivered": "From received to delivered"}}
 # key: (default, label, help, kind)
 SETTINGS = {
     "credit_block_days": (30, "Block new orders when an invoice is this many days past its date", "Client rule. Set 0 to switch the block off.", "number"),
@@ -248,6 +249,7 @@ SETTINGS = {
     "match_tax_amount": (1, "Invoice tax and charges tolerance, amount", "", "number"),
     "followup_escalate_hours": (24, "Escalate a follow-up after this many hours overdue", "", "number"),
     "lead_sla_hours": (4, "First contact with a high-priority lead, in hours", "", "number"),
+    "dealer_fill_rule": ("", "How the time to fill a dealer order is counted", "Not decided until the client confirms it. No time is shown until then.", "choice"),
     "visit_radius_m": (300, "Distance from the customer that counts as on site, in metres", "Further away is allowed but marked.", "number"),
     "expiry_alert_days": (45, "Warn this many days before a batch expires", "", "number"),
     "interest_pct": (0, "Yearly interest on late payments, %", "0 means no interest is worked out.", "number"),
@@ -255,6 +257,7 @@ SETTINGS = {
     "einvoice": (False, "E-invoice number (IRN) needed before goods leave", "Switch this on if your turnover needs e-invoicing.", "bool"),
     "mis_hour": (21, "Hour of the day when the owner's daily report is made", "0 to 23, Indian time.", "number"),
     "attendance_hour": (10, "Attendance must be approved before this hour", "Client rule: before 10:00. After it, managers are alerted.", "number"),
+    "device_binding": (False, "Field sales staff can use one phone only", "The first phone they sign in with becomes theirs. An administrator releases it before another one works.", "bool"),
     "field_code": (True, "One-time code needed to mark attendance in the field", "It goes to the person's e-mail when e-mail is connected, and is shown in the app until then.", "bool"),
     "office_lat": (0, "Office latitude", "Set both to check that people are at the office when they mark attendance.", "number"),
     "office_lng": (0, "Office longitude", "", "number"),
