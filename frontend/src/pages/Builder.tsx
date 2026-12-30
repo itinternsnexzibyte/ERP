@@ -4,7 +4,9 @@ import { ArrowLeft, Plus, ScanBarcode, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '@/lib/api'
-import { money, plus, qty, shortDay } from '@/lib/format'
+import { moment, money, plus, qty, shortDay } from '@/lib/format'
+import { useOffline } from '@/lib/offline'
+import { useDesk } from '@/lib/own'
 import { useLookups } from '@/lib/session'
 import { Field, pack, Picker, useDebounced, type FieldDef } from '@/ui/form'
 import { Btn, Failed, Flag, Loading, Panel, problem, useToast } from '@/ui/kit'
@@ -30,7 +32,7 @@ const StockList = ({ title, tone, rows, empty }: { title: string; tone: 'good' |
 )
 /** Builder for every document with product lines. Prices, free stock, credit and past rates come from the server while you type. */
 export default function Builder({ kind }: { kind: Kind }) {
-  const { id = 'new' } = useParams(), [sp] = useSearchParams(), fresh = id === 'new', K = KIND[kind], look = useLookups(), nav = useNavigate(), client = useQueryClient(), toast = useToast()
+  const { id = 'new' } = useParams(), [sp] = useSearchParams(), fresh = id === 'new', K = KIND[kind], look = useLookups(), nav = useNavigate(), client = useQueryClient(), toast = useToast(), quick = useDesk().desk === 'field' && kind === 'order', { down } = useOffline()
   const sup = useQuery({ queryKey: ['pick', 'supplier', ''], queryFn: () => api('/pick/supplier?q='), enabled: kind === 'rfq' })
   const l = useMemo(() => ({ ...look, suppliers: sup.data?.items ?? [] }), [look, sup.data]), fields = useMemo(() => K.fields(l), [K, l]), ready = !!look.all_warehouses
   const old = useQuery({ queryKey: ['doc', kind, id], queryFn: () => api(`/docs/${kind}/${id}`), enabled: !fresh })
@@ -45,7 +47,7 @@ export default function Builder({ kind }: { kind: Kind }) {
   const set = (k: number, p: Partial<Line>) => setLines((x) => x.map((i) => (i.key === k ? { ...i, ...p } : i)))
   const filled = lines.filter((i) => i.product_id)
   const ask = useDebounced(JSON.stringify({ customer_id: v?.customer_id ?? null, warehouse_id: v?.warehouse_id ?? null, lines: filled.filter((i) => Number(i.qty) > 0).map((i) => ({ product_id: i.product_id, qty: i.qty })) }), 300)
-  const check = useQuery({ queryKey: ['price', ask], queryFn: () => api('/price-check', JSON.parse(ask)), enabled: !!K.sale && JSON.parse(ask).lines.length > 0, placeholderData: (p: any) => p }).data
+  const check = useQuery({ queryKey: ['price', ask, down], queryFn: () => api('/price-check', JSON.parse(ask)), enabled: !!K.sale && (JSON.parse(ask).lines.length > 0 || !!JSON.parse(ask).customer_id), placeholderData: (p: any) => p }).data
   const guide = useQuery({ queryKey: ['guide', v?.supplier_id, v?.warehouse_id, filled.map((i) => i.product_id).join()], enabled: !!K.buy && filled.length > 0, placeholderData: (p: any) => p, queryFn: () => Promise.all(filled.map((i) => api(`/price-guide?product_id=${i.product_id}${v?.supplier_id ? `&supplier_id=${v.supplier_id}` : ''}${v?.warehouse_id ? `&warehouse_id=${v.warehouse_id}` : ''}`))) }).data as any[] | undefined
   const fact = (i: Line) => (K.sale ? check?.lines.find((x: any) => x.product_id === i.product_id) : guide?.find((x) => x.product_id === i.product_id))
   // One product may stand on two lines, so its stock is shared out over all of them.
@@ -57,6 +59,7 @@ export default function Builder({ kind }: { kind: Kind }) {
   if (old.error) return <Failed error={old.error} />
   if (!v) return <Loading rows={9} />
   if (!fresh && !old.data?.edit) return <Failed error={null} />
+  const show = (f: FieldDef) => <Field key={f.name} f={f} value={v[f.name]} error={bad[f.name]} onChange={(x) => setV((o: any) => ({ ...o, [f.name]: x }))} />
   const save = async (then?: string) => {
     const miss = Object.fromEntries(fields.filter((f) => f.required && (v[f.name] === null || v[f.name] === '' || v[f.name]?.length === 0)).map((f) => [f.name, 'This is needed.']))
     setBad(miss); setErr('')
@@ -66,20 +69,24 @@ export default function Builder({ kind }: { kind: Kind }) {
     const items = filled.map((i) => ({ product_id: i.product_id, qty: i.qty, ...(K.priced ? { unit_price: K.sale ? i.unit_price : price(i), discount_pct: i.discount_pct ?? 0, ...(K.buy ? { tax_rate: tax(i) } : {}) } : {}) }))
     try {
       const r = await api(K.path + (fresh ? '' : `/${id}`), { ...pack(fields, v), ...(kind === 'quotation' && sp.get('opportunity_id') ? { opportunity_id: Number(sp.get('opportunity_id')) } : old.data?.edit?.opportunity_id ? { opportunity_id: old.data.edit.opportunity_id } : {}), items }, fresh ? 'POST' : 'PUT'), rid = r.id ?? id
+      if (r.queued) { toast(r.message); client.invalidateQueries(); return nav('/app/sales/me', { replace: true }) }
       if (then) await api(`${K.path}/${rid}/${then}`, {}).catch((e) => toast(`Saved as a draft. ${problem(e)}`, 'bad'))
       if (r.tickets?.length) toast(`Inventory has been told: ${r.tickets.map((t: any) => t.no).join(', ')}`)
       client.invalidateQueries(); nav(`/app/doc/${kind}/${rid}`, { replace: true })
     } catch (e: any) { setErr(problem(e)); setBad(e.data?.fields ?? {}) }
   }
+  const credit = K.sale && v.customer_id && check?.credit && <Panel title="Customer credit"><div className="grid gap-1.5 px-[18px] pb-4">{check.credit.blocked && <Flag tone="bad">Past the credit rule. The order will need release.</Flag>}<p className="flex justify-between"><span className="soft">Owes now</span><b className="num">{money(check.credit.outstanding)}</b></p><p className="flex justify-between"><span className="soft">Overdue</span><b className="num">{money(check.credit.overdue)}</b></p>{check.credit.limit > 0 && <p className="flex justify-between"><span className="soft">Credit left</span><b className="num">{money(check.credit.available)}</b></p>}</div></Panel>
   const next = { quotation: ['submit', 'Save and submit'], order: ['confirm', 'Save and confirm'], requisition: ['submit', 'Save and submit'], rfq: ['send', 'Save and send'], po: ['submit', 'Save and submit'] }[kind]
   return (
     <div className="mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-7">
       <button className="soft mb-2 inline-flex items-center gap-1.5 font-medium hover:text-(--ink)" onClick={() => nav(-1)}><ArrowLeft size={16} />Back</button>
-      <h1 className="mb-5">{fresh ? `New ${K.title}` : `Edit ${old.data.no}`}</h1>
+      <h1 className="mb-5">{fresh ? (quick ? 'Quick order' : `New ${K.title}`) : `Edit ${old.data.no}`}</h1>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_330px]">
         <div className="grid gap-4">
           {err && <Flag tone="bad">{err}</Flag>}
-          <Panel><div className="grid grid-cols-2 gap-4 p-5">{fields.map((f) => <Field key={f.name} f={f} value={v[f.name]} error={bad[f.name]} onChange={(x) => setV((o: any) => ({ ...o, [f.name]: x }))} />)}</div></Panel>
+          {K.sale && fresh && down && <Flag tone="warn">No internet. {check?.at ? `Prices, stock and credit are from ${moment(check.at)}. ` : ''}Your {kind} is kept on this phone and sent as a draft when the internet is back. You confirm it then.</Flag>}
+          <Panel><div className="grid grid-cols-2 gap-4 p-5">{fields.filter((f) => !quick || f.required).map(show)}</div>{quick && <details className="border-t px-5 py-3.5 rule"><summary className="linkish cursor-pointer">Delivery, terms and notes</summary><div className="grid grid-cols-2 gap-4 pt-4 pb-1">{fields.filter((f) => !f.required).map(show)}</div></details>}</Panel>
+          {credit && <div className="xl:hidden">{credit}</div>}
           <Panel title="Products" side={<div className="relative w-full sm:w-60"><ScanBarcode size={16} className="faint absolute top-1/2 left-3 -translate-y-1/2" /><input className="input input-sm !pl-9" placeholder="Scan or type a barcode" aria-label="Scan a barcode" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); scan() } }} /></div>} i={1}>
             <ul className="px-[18px] pb-4">
               <AnimatePresence initial={false}>
@@ -114,7 +121,7 @@ export default function Builder({ kind }: { kind: Kind }) {
             <StockList title="Out of stock" tone="bad" empty="Nothing is missing." rows={stock.filter((x) => x.miss > 0).map((x) => ({ id: x.id, name: x.name, n: x.miss }))} />
             {kind === 'quotation' && stock.some((x) => x.miss > 0) && <p className="soft text-[13.5px]">When you save, a ticket goes to Inventory for what is missing.</p>}
           </div></Panel>}
-          {K.sale && v.customer_id && check?.credit && <Panel title="Customer credit"><div className="grid gap-1.5 px-[18px] pb-4">{check.credit.blocked && <Flag tone="bad">Past the credit rule. The order will need release.</Flag>}<p className="flex justify-between"><span className="soft">Owes now</span><b className="num">{money(check.credit.outstanding)}</b></p><p className="flex justify-between"><span className="soft">Overdue</span><b className="num">{money(check.credit.overdue)}</b></p>{check.credit.limit > 0 && <p className="flex justify-between"><span className="soft">Credit left</span><b className="num">{money(check.credit.available)}</b></p>}</div></Panel>}
+          {credit && <div className="hidden xl:block">{credit}</div>}
         </aside>
       </div>
     </div>

@@ -17,7 +17,7 @@ import { DEALER, PORTAL, SHARED, SHORT, spaceOf, type Item } from './nav'
 
 export type Portal = 'supplier' | 'dealer'
 
-const TAB: Record<string, string> = { '/app/sales/orders/new/edit': 'Order', '/app/sales/share': 'Share', '/app/sales/targets': 'Targets' }
+const TAB: Record<string, string> = { '/app/sales/me': 'Home', '/app/sales/customers': 'Customer', '/app/mine': 'Attend', '/app/sales/orders/new/edit': 'Order', '/app/sales/share': 'Share', '/app/sales/targets': 'Targets' }
 
 function useTheme() {
   const [t, set] = useState(document.documentElement.dataset.theme!)

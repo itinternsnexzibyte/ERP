@@ -225,6 +225,34 @@ def test_d4_customers_ledger_stock_and_papers(w):  # M07, M11, M10, M04, M06
     assert name not in [x["customer"] for x in w.seller2.get("/sales/share", kind="order")["items"]]
 
 
+def test_d4_three_alerts(w):  # M05, M06, M07
+    from app import jobs, models as m
+    from app.db import SessionLocal
+    s, k = w.sales_executive, w.customer()
+    name = s.get(f"/customers/{k}")["name"]
+    heard = lambda who, title: sum(n["title"] == title for n in who.get("/notifications", size=100)["items"])
+    s.post("/activities", kind="call", subject="Ring about the panels", customer_id=k, due_at=(datetime.now().astimezone() - timedelta(minutes=5)).isoformat())
+    pid = w.product("SF-10")
+    w.stock(pid, 5)
+    wh = s.get("/lookups")["all_warehouses"][0]["value"]
+    o = s.post("/orders", customer_id=k, warehouse_id=wh, items=[dict(product_id=pid, qty=1, discount_pct=60)])
+    s.post(f"/orders/{o['id']}/confirm")
+    assert s.doc("order", o["id"])["status"] == "pending_approval"
+    while s.doc("order", o["id"])["status"] == "pending_approval":  # a big discount needs more than one person
+        w.owner.approve("order", o["id"])
+    assert s.doc("order", o["id"])["status"] == "confirmed"
+    with SessionLocal() as db:
+        old, k2 = date.today() - timedelta(days=60), w.customer()
+        db.add(m.SalesInvoice(company_id=w.a, no="LATE-2", customer_id=k2, owner_id=s.me["id"], invoice_on=old, due_on=old, subtotal=700, total=700, status="posted"))
+        db.commit()
+    jobs.run_sweep()
+    jobs.run_sweep()
+    assert heard(s, "Due now: Ring about the panels") == 1
+    assert heard(s, f"{o['no']} approved") == 1
+    late = f"Credit block: {s.get(f'/customers/{k2}')['name']}"
+    assert heard(s, late) == 1 and not heard(w.seller2, late)
+
+
 # ---------------------------------------------------------------- the pipeline board
 def deal_of(s, title):
     d = s.get("/opportunities/board")

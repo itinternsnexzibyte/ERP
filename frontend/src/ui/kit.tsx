@@ -83,7 +83,7 @@ export function Empty({ title, children, icon }: { title: string; children?: Rea
 }
 export const Failed = ({ error, retry }: { error: unknown; retry?: () => void }) => <Empty title={error instanceof ApiError && error.status === 404 ? 'Not found' : error instanceof ApiError && error.status === 403 ? 'Not available to your role' : 'This did not load'} icon="triangle-alert">{problem(error)}{retry && <div className="mt-3"><Btn onClick={retry} icon="refresh-cw">Try again</Btn></div>}</Empty>
 export const Flag = ({ tone, children }: { tone: string; children: ReactNode }) => (
-  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="flex items-center gap-3 overflow-hidden rounded-xl px-4 py-2.5 font-semibold" style={{ background: `var(--${tone}-bg)`, color: `var(--${tone})` }}><Icon name={tone === 'good' ? 'badge-check' : tone === 'info' ? 'bell' : 'triangle-alert'} />{children}</motion.div>
+  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="flex items-center gap-3 overflow-hidden rounded-xl px-4 py-2.5 font-semibold [&>svg]:shrink-0" style={{ background: `var(--${tone}-bg)`, color: `var(--${tone})` }}><Icon name={tone === 'good' ? 'badge-check' : tone === 'info' ? 'bell' : 'triangle-alert'} />{children}</motion.div>
 )
 
 export function Tabs({ value, onChange, items }: { value: string; onChange: (v: string) => void; items: { key: string; label: string; count?: number }[] }) {

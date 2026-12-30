@@ -22,7 +22,7 @@ AI is frontend only, as agreed: the screens exist and nothing is connected behin
 | M14 | TDS, income tax, auditor | Built | Returns are filed by a person |
 | M15 | HR and payroll | Built | The field code goes by e-mail or is shown in the app. By SMS it needs an SMS provider |
 | M16 | Performance, targets, incentives | Built | |
-| M17 | Field sales on a phone | Built | Without internet: visits, follow-ups and leads. New orders need internet |
+| M17 | Field sales on a phone | Built | Without internet: orders, quotations, visits, follow-ups and leads. An order written without internet arrives as a draft |
 | M18 | Dealer portal | Built | |
 | M19 | Social media and marketing | Partly | Direct link to Facebook, Instagram and YouTube |
 | M20 | WhatsApp | Partly | Sending by itself. Messages are prepared, a person sends them |
@@ -100,7 +100,7 @@ Each block reads only the modules named beside it.
 |---|---|
 | Lead to cash; procure to pay | Passes |
 | W-1, W-9 Shortage to purchase, backorders | Passes |
-| W-2 Attendance and approval | Passes, with a one-time code for field staff |
+| W-2 Attendance and approval | Passes. Field and office sales staff prove every mark with photo, location and one-time code |
 | W-3 Tax invoice and e-way bill before dispatch | Passes, number typed in |
 | W-4 Cash discount and credit block | Passes |
 | W-5, W-6, W-10 WhatsApp notes, statements, invoices, receipts | Passes, a person sends |

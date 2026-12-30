@@ -1,4 +1,4 @@
-import { jobOf, keep, kept, learn, overlay, post, sendWaiting, setDown, settled, wait, waiting } from './offline'
+import { jobOf, keep, kept, learn, overlay, pocket, post, sendWaiting, setDown, settled, wait, waiting } from './offline'
 
 export class ApiError extends Error {
   status: number
@@ -27,7 +27,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   } catch {
     setDown(true)
     if (job) return (await wait(job)) as T
-    const old = reads ? await kept(path) : undefined
+    const old = (reads ? await kept(path) : undefined) ?? (reads || path === '/price-check' ? await pocket(path, body) : undefined)
     if (old) { learn(path, old); if (path !== '/auth/me') await settled(); return overlay(path, old) }
     throw new ApiError(0, { message: navigator.onLine ? 'The server is not answering. Please try again.' : 'You are offline. Nothing was sent.' })
   }

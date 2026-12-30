@@ -108,11 +108,43 @@ def do_lead(ctx, id, d, at):
     return sales.create_lead(sales.LeadIn(**d), ctx)
 
 
-CAN = {"checkin": ("visit.edit", do_checkin, "Check in"), "checkout": ("visit.edit", do_checkout, "Check out"), "followup": ("activity.edit", do_followup, "Follow-up done"), "lead": ("lead.edit", do_lead, "New lead")}
+def do_order(ctx, id, d, at):
+    return written(ctx, "order", "Sales order", sales.create_order(sales.OrderIn(**d), ctx), at)
+
+
+def do_quotation(ctx, id, d, at):
+    return written(ctx, "quotation", "Quotation", sales.create_quote(sales.QuoteIn(**d), ctx), at)
+
+
+def written(ctx, kind, name, r, at):
+    """Written without internet, so nobody has seen today's price, stock and credit yet. It stays a draft until its writer confirms it."""
+    if at:
+        notify(ctx, f"{name} {r['no']} was saved from your phone", "It is a draft. Check price, stock and credit, then confirm it." if kind == "order" else "It is a draft. Check the prices, then submit it.", f"/app/doc/{kind}/{r['id']}", users=[ctx.uid])
+    return r
+
+
+def typed(ctx, data):
+    """What the person typed, in words, for work that could not be applied."""
+    def name(M, id):
+        x = ctx.db.get(M, id) if isinstance(id, int) else None
+        return x.name if x and getattr(x, "company_id", ctx.cid) == ctx.cid else "Unknown"
+    out = []
+    for k, v in data.items():
+        if v in (None, "", False) or k in ("force", "accuracy"):
+            continue
+        if k == "items" and isinstance(v, list):
+            v = "".join(f"\n  {i.get('qty')} x {name(m.Product, i.get('product_id'))}" + (f" at {i['unit_price']}" if i.get("unit_price") is not None else "") for i in v if isinstance(i, dict))
+        elif k in ("customer_id", "warehouse_id"):
+            k, v = k[:-3], name(m.Customer if k == "customer_id" else m.Warehouse, v)
+        out.append(f"{k.replace('_', ' ').capitalize()}: {v}")
+    return "\n".join(out)
+
+
+CAN = {"order": ("order.edit", do_order, "New order"), "quotation": ("quotation.edit", do_quotation, "New quotation"), "checkin": ("visit.edit", do_checkin, "Check in"), "checkout": ("visit.edit", do_checkout, "Check out"), "followup": ("activity.edit", do_followup, "Follow-up done"), "lead": ("lead.edit", do_lead, "New lead")}
 
 
 @api.post("/sync")
-def sync(key: str = Body(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9-]+$"), what: Literal["checkin", "checkout", "followup", "lead"] = Body(), id: int | None = Body(None), data: dict = Body({}),
+def sync(key: str = Body(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9-]+$"), what: Literal["checkin", "checkout", "followup", "lead", "order", "quotation"] = Body(), id: int | None = Body(None), data: dict = Body({}),
          at: datetime | None = Body(None), label: str = Body("", max_length=200), waited: bool = Body(False), ctx: Ctx = need()):
     """One piece of field work, done exactly once however often the phone sends it. Work that waited keeps the time it was done.
     If it can no longer be applied, what the person typed is kept under 'Offline changes to sort out'."""
@@ -146,8 +178,8 @@ def sync(key: str = Body(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9-]+$
         except (HTTPException, ValidationError) as e:
             db.info["flows"] = flows
             why = e.detail.get("message") if isinstance(e, HTTPException) and isinstance(e.detail, dict) else "Something in it was not valid."
-            typed = "\n".join(f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in data.items() if v not in (None, "", False) and k not in ("force", "accuracy"))
-            c = make(ctx, "conflict", title=f"{name}: {label}".strip(": ")[:300], user_id=ctx.uid, about=f"{why}\nDone at {when:%d %b %Y %H:%M}\n{typed}"[:4000] if when else f"{why}\n{typed}"[:4000])
+            said = typed(ctx, data)
+            c = make(ctx, "conflict", title=f"{name}: {label}".strip(": ")[:300], user_id=ctx.uid, about=f"{why}\nDone at {when:%d %b %Y %H:%M}\n{said}"[:4000] if when else f"{why}\n{said}"[:4000])
             notify(ctx, f"Could not be sent: {c.title}", why, f"/app/doc/conflict/{c.id}", "bad", users=[ctx.uid])
             out = {"conflict": c.id, "message": why}
     seen.data = {"answer": jsonable_encoder(out)}

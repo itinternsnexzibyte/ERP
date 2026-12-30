@@ -111,9 +111,10 @@ def test_expense_needs_approval_and_payment(w):
 def test_payroll_from_attendance_to_payslip(w):
     uid = w.sales_executive.me["id"]
     new(w, "employee", title="Test Person", user_id=uid, on_date="2020-01-01", basic=20000, hra=5000, pf=True)
-    r = w.sales_executive.call("POST", "/hr/punch", data=dict(place="home"))
-    w.sales_executive.call("POST", "/hr/punch", data=dict(place="home"))
-    w.sales_executive.call("POST", "/hr/punch", 409, data=dict(place="home"))
+    from tests.test_field import mark
+    r = mark(w.sales_executive)
+    mark(w.sales_executive)
+    mark(w.sales_executive, want=409)
     w.seller2.call("POST", "/hr/punch", 400, data=dict(place="field"))
     p = new(w, "payroll", on_date=T)
     do(w, "payroll", p, "submit", want=400)

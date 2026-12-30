@@ -44,11 +44,17 @@ def sweep(ctx):
     for l in db.scalars(select(L).where(L.company_id == cid, L.priority == "high", L.first_contact_at.is_(None), L.status.in_(("new", "assigned")), L.created_at < sla)):
         notify(ctx, f"High-priority lead not contacted: {l.name}", l.interest or "", f"/app/sales/leads/{l.id}", "bad", users=[l.owner_id, manager_of(db, cid, l.owner_id)], perm="sales.dashboard", dedupe=f"sla:{l.id}")
     block, SO, SI = int(ctx.setting("credit_block_days") or 0), m.SalesOrder, m.SalesInvoice
+    told = set()
     if block:  # confirmed earlier, and the customer has become overdue since. An order released with a reason stays quiet
         left = SI.total - SI.paid - SI.credited
         for o, name, late in db.execute(select(SO, m.Customer.name, func.sum(left)).join(m.Customer, m.Customer.id == SO.customer_id).join(SI, (SI.customer_id == SO.customer_id) & (SI.company_id == SO.company_id))
                                         .where(SO.company_id == cid, SO.status.in_(stock.OPEN_ORDER), SO.credit_override_by.is_(None), left > 0, SI.invoice_on < today - timedelta(days=block)).group_by(SO.id, m.Customer.name)).all():
             notify(ctx, f"Credit block: {o.no}", f"The order is confirmed, but {name} now has {late:,.2f} older than {block} days. Collect that amount first.", f"/app/doc/order/{o.id}", "bad", users=[o.owner_id], perm="sales.dashboard", dedupe=f"credit-late:{o.id}")
+            told.add((o.customer_id, o.owner_id))
+        # The salesperson hears it for a customer without an order too, before promising anything
+        for k, late, first in db.execute(select(m.Customer, func.sum(left), func.min(SI.id)).join(SI, SI.customer_id == m.Customer.id).where(SI.company_id == cid, m.Customer.company_id == cid, m.Customer.active, m.Customer.owner_id.is_not(None), left > 0, SI.invoice_on < today - timedelta(days=block)).group_by(m.Customer.id)).all():
+            if (k.id, k.owner_id) not in told:
+                notify(ctx, f"Credit block: {k.name}", f"{late:,.2f} is older than {block} days. New orders are held until it is paid.", f"/app/sales/customers/{k.id}?tab=ledger", "bad", users=[k.owner_id], dedupe=f"credit-customer:{k.id}:{first}")
     for x in db.scalars(select(X).where(X.company_id == cid, X.status == "open", func.least(X.promise_on, X.next_on) <= today)):
         k = db.get(m.Customer, x.customer_id)
         notify(ctx, f"Collect from {k.name}", x.notes or "", "/app/sales/collections", "warn", users=[x.owner_id], dedupe=f"collect:{x.id}:{today}")

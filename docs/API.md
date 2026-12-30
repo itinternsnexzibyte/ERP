@@ -227,7 +227,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | POST | `/api/hr/punch/code` | Send Code |
 | GET | `/api/hr/today` | Punch State |
-| POST | `/api/hr/punch` | In the first time, out the second. In the field a photo, a location and a one-time code are needed; at the office the distance is checked. |
+| POST | `/api/hr/punch` | In the first time, out the second. In the field, and for field and office sales staff everywhere, a photo, a location and a one-time code are needed; at the office the distance is checked. |
 
 ## incentive-rules
 
@@ -551,6 +551,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/sales/prices/{id}` | Price History |
 | POST | `/api/sales/conflicts/{id}` | M29: the person whose offline work clashed says what was kept. |
 | GET | `/api/sales/parties` | M07: what each customer or dealer owes, by age. A salesperson sees their own customers only. |
+| GET | `/api/sales/pocket` | M17 and M29: what a phone keeps to write an order without internet. One's own customers with their credit, and every product with its price and free stock. |
 | GET | `/api/sales/stock` | M10 and M04: what can be promised now, and the price to quote. To read only. |
 | GET | `/api/sales/stock/{id}` | Sku |
 | GET | `/api/sales/share` | M06 and M17: papers of this salesperson that can be handed to the customer. |

@@ -12,6 +12,11 @@ def punch(who, code, want=200):
     return who.call("POST", "/hr/punch", want, data=dict(place="field", lat=17.4, lng=78.4, accuracy=10, **({"code": code} if code else {})), files={"photo": PIC})
 
 
+def mark(who, place="home", want=200):
+    """A mark with everything it can ask for."""
+    return who.call("POST", "/hr/punch", want, data=dict(place=place, lat=17.4, lng=78.4, accuracy=10, code=who.post("/hr/punch/code")["code"]), files={"photo": PIC})
+
+
 def test_field_attendance_needs_a_code(w):
     who = w.sales_executive
     assert who.get("/hr/today")["code"] is True
@@ -58,6 +63,41 @@ def test_visit_done_without_internet(w):
     assert x["status"] == "completed" and 29 <= float(x["minutes"]) <= 31
     assert len(w.owner.get("/m/offline_work")["items"]) == 2
     assert who.get("/m/offline_work")["items"] and not w.seller2.get("/m/offline_work")["items"]
+
+
+def test_mobile_staff_prove_every_mark(w):  # M15, M17
+    """Home or office is no way around the photo, the location and the code. Other staff are not asked."""
+    who = w.seller2
+    assert who.get("/hr/today")["proof"] is True and w.accountant.get("/hr/today")["proof"] is False
+    c = who.post("/hr/punch/code")["code"]
+    for place in ("home", "office", "field"):
+        who.call("POST", "/hr/punch", 400, data=dict(place=place))
+        who.call("POST", "/hr/punch", 400, data=dict(place=place, lat=17.4, lng=78.4, code=c))  # no photo
+        who.call("POST", "/hr/punch", 400, data=dict(place=place, code=c), files={"photo": PIC})  # no location
+        who.call("POST", "/hr/punch", 400, data=dict(place=place, lat=17.4, lng=78.4), files={"photo": PIC})  # no code
+
+
+def test_order_and_quotation_written_without_internet(w):  # M17, M29, M06
+    who, pid, k = w.sales_executive, w.product("OFF-1", list_price=10), w.customer()
+    w.stock(pid, 6)
+    d = who.get("/sales/pocket")
+    p, c = next(x for x in d["products"] if x["id"] == pid), next(x for x in d["customers"] if x["id"] == k)
+    assert sum(map(float, p["free"].values())) == 6 and float(p["price"]) == 10 and "cost" not in str(p) and float(c["owed"]) == 0
+    assert k not in [x["id"] for x in w.seller2.get("/sales/pocket")["customers"]]
+    w.storekeeper.call("GET", "/sales/pocket", 403)
+    wh, key = next(iter(p["free"])), str(uuid.uuid4())
+    o = send(who, "order", key=key, customer_id=k, warehouse_id=int(wh), items=[dict(product_id=pid, qty=2)])
+    assert send(who, "order", key=key, customer_id=k, warehouse_id=int(wh), items=[dict(product_id=pid, qty=2)])["id"] == o["id"]  # sent twice, one order
+    x = who.doc("order", o["id"])
+    assert x["status"] == "draft" and any(o["no"] in i["title"] for i in who.get("/notifications", size=100)["items"])
+    q = send(who, "quotation", customer_id=k, items=[dict(product_id=pid, qty=1)])
+    assert who.doc("quotation", q["id"])["status"] == "draft"
+    who.post(f"/orders/{o['id']}/confirm")
+    r = send(who, "order", customer_id=k, warehouse_id=999999, items=[dict(product_id=pid, qty=3)])
+    about = str(who.doc("conflict", r["conflict"]))
+    assert "3 x " in about and who.get(f"/customers/{k}")["name"] in about
+    assert send(w.seller2, "order", customer_id=k, warehouse_id=int(wh), items=[dict(product_id=pid, qty=1)])["conflict"]  # not their customer
+    w.accountant.post("/sync", dict(key=str(uuid.uuid4()), what="order", data={}), 403)
 
 
 def test_offline_change_that_no_longer_fits_is_kept(w):

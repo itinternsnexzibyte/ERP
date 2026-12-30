@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from 'react'
 
 /** Field work without internet.
- *  Pages a salesperson has opened are kept on the phone, and check-ins, check-outs, finished follow-ups and new leads wait here until they can be sent.
+ *  Pages a salesperson has opened are kept on the phone, and check-ins, check-outs, finished follow-ups, new leads, quotations and orders wait here until they can be sent.
  *  Everything kept belongs to one person and is wiped when they sign out. Waiting work stays, and only that person's next sign-in sends it. */
-export interface Job { id?: number; who: string; key: string; what: 'checkin' | 'checkout' | 'followup' | 'lead'; target: number | null; data: any; at: string; label: string; error?: string }
+export interface Job { id?: number; who: string; key: string; what: 'checkin' | 'checkout' | 'followup' | 'lead' | 'order' | 'quotation'; target: number | null; data: any; at: string; label: string; error?: string }
 
 const KEEP = 7 * 864e5
-const READ = /^\/(auth\/me|lookups|registers|visits|activities|leads|customers|products|dashboards\/sales\/me|sales\/(?:parties|stock)|hr\/today|notifications|docs\/visit|approvals)(?=$|[/?])/
-const JOBS: [RegExp, Job['what']][] = [[/^\/visits\/(\d+)\/checkin$/, 'checkin'], [/^\/visits\/(\d+)\/checkout$/, 'checkout'], [/^\/activities\/(\d+)\/complete$/, 'followup'], [/^\/leads$/, 'lead']]
-const NAME = { checkin: 'Check in', checkout: 'Check out', followup: 'Follow-up done', lead: 'New lead' }
+const READ = /^\/(auth\/me|lookups|registers|visits|activities|leads|customers|products|dashboards\/sales\/me|quotations|orders|targets|incentives|incentive-rules|sales\/(?:parties|stock|share|pocket)|hr\/today|notifications|docs\/(?:visit|quotation|order|invoice)|approvals)(?=$|[/?])/
+const JOBS: [RegExp, Job['what']][] = [[/^\/visits\/(\d+)\/checkin$/, 'checkin'], [/^\/visits\/(\d+)\/checkout$/, 'checkout'], [/^\/activities\/(\d+)\/complete$/, 'followup'], [/^\/leads$/, 'lead'], [/^\/orders$/, 'order'], [/^\/quotations$/, 'quotation']]
+const NAME = { checkin: 'Check in', checkout: 'Check out', followup: 'Follow-up done', lead: 'New lead', order: 'New order', quotation: 'New quotation' }
+/** People who visit customers, and everyone whose dashboard is the mobile one. */
+export const roams = (me: any) => !!me && !me.supplier_id && !me.customer_id && (me.permissions.includes('visit.edit') || me.home.startsWith('/app/sales/me'))
 
 let who = '', down = false, box: Job[] = [], snap = { down, waiting: box, busy: false }, busy = false
 const seen = new Map<string, string>(), ears = new Set<() => void>()
@@ -36,7 +38,7 @@ export const settled = () => ready
 /** Called whenever the signed-in person changes. Only people who do field visits keep anything. */
 export const offlineFor = (me: any) => (ready = settle(me))
 async function settle(me: any) {
-  const next = me && !me.supplier_id && !me.customer_id && me.permissions.includes('visit.edit') ? `${me.id}:${me.company.id}` : ''
+  const next = roams(me) ? `${me.id}:${me.company.id}` : ''
   if (next === who) return
   who = next
   try {
@@ -61,6 +63,28 @@ export async function kept(path: string) {
   if (x && Date.now() - x.at < KEEP) return x.data
 }
 
+/** Lists and prices for writing an order without internet, answered from the copy fetched last. */
+export async function pocket(path: string, body?: any) {
+  const [route, query] = path.split('?')
+  if (!['/pick/product', '/pick/customer', '/price-check', '/sales/stock', '/sales/parties'].includes(route)) return
+  const p = await kept('/sales/pocket')
+  if (!p) return
+  learn('/sales/pocket', p)
+  const s = new URLSearchParams(query), id = Number(s.get('id')), words = (s.get('q') ?? s.get('search') ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+  const hit = (...t: (string | null)[]) => words.every((w) => t.some((x) => x?.toLowerCase().includes(w))), sum = (x: any) => Object.values(x.free).reduce((a: number, v) => a + Number(v), 0)
+  const products = p.products.filter((x: any) => (id ? x.id === id : hit(x.name, x.sku))), customers = p.customers.filter((x: any) => (id ? x.id === id : hit(x.name, x.code, x.phone, x.city)))
+  if (route === '/pick/product') return { items: products.slice(0, 20).map((x: any) => ({ value: x.id, label: x.name, hint: x.sku })) }
+  if (route === '/pick/customer') return { items: customers.slice(0, 20).map((x: any) => ({ value: x.id, label: x.name, hint: x.code })) }
+  if (route === '/sales/stock') return { items: products.slice(0, 8).map((x: any) => ({ ...x, free: sum(x), price: Number(x.price) || null })) }
+  if (route === '/sales/parties') return { items: customers.slice(0, 8) }
+  const k = p.customers.find((x: any) => x.id === body?.customer_id), wh = body?.warehouse_id
+  return {
+    at: p.at,
+    lines: (body?.lines ?? []).flatMap((l: any) => { const x = p.products.find((y: any) => y.id === l.product_id); if (!x) return []; const free = wh ? Number(x.free[wh] ?? 0) : sum(x); return [{ ...x, product_id: x.id, free, elsewhere: sum(x) - free, incoming: 0, alternatives: [] }] }),
+    credit: k ? { outstanding: k.owed, overdue: k.overdue, blocked: Number(k.overdue) > 0, limit: Number(k.limit), available: Number(k.limit) - Number(k.owed) - Number(k.open_orders) } : null,
+  }
+}
+
 /** Show waiting work as done, so that nobody checks in twice. */
 export function overlay(path: string, data: any) {
   if (!box.length || !data) return data
@@ -73,6 +97,8 @@ export function overlay(path: string, data: any) {
 }
 /** Remember names, so that a waiting line says "Check in: Sri Lakshmi Stores" and not a number. */
 export function learn(path: string, data: any) {
+  if (/^\/pick\/customer/.test(path)) for (const k of data?.items ?? []) seen.set(`k${k.value}`, k.label)
+  if (path === '/sales/pocket') for (const k of data?.customers ?? []) seen.set(`k${k.id}`, k.name)
   if (/^\/(visits|dashboards\/sales\/me)(\?|$)/.test(path)) for (const v of data?.items ?? data?.visits ?? []) if (v?.party) seen.set(`v${v.id}`, v.party)
   if (/^\/dashboards\/sales\/me/.test(path)) for (const t of data?.todo ?? []) seen.set(`a${t.id}`, t.party ?? t.subject)
 }
@@ -81,7 +107,7 @@ export function jobOf(path: string, body: any): Job | undefined {
   if (!who) return
   for (const [re, what] of JOBS) {
     const m = re.exec(path)
-    if (m) { const target = m[1] ? +m[1] : null; return { who, key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, what, target, data: body ?? {}, at: new Date().toISOString(), label: what === 'lead' ? body?.name ?? '' : seen.get(`${what === 'followup' ? 'a' : 'v'}${target}`) ?? '' } }
+    if (m) { const target = m[1] ? +m[1] : null; return { who, key: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, what, target, data: body ?? {}, at: new Date().toISOString(), label: what === 'lead' ? body?.name ?? '' : what === 'order' || what === 'quotation' ? seen.get(`k${body?.customer_id}`) ?? '' : seen.get(`${what === 'followup' ? 'a' : 'v'}${target}`) ?? '' } }
   }
 }
 export async function wait(j: Job) {

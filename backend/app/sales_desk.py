@@ -260,6 +260,24 @@ def parties(search: str = "", ctx: Ctx = need("customer.view")):
                                                                       .where(K.company_id == ctx.cid, K.active, *words, *ctx.mine(K.owner_id, K.created_by)).order_by(func.coalesce(owed.c.owed, 0).desc(), K.name).limit(8))]}
 
 
+@api.get("/sales/pocket")
+def pocket(ctx: Ctx = need("order.edit", "quotation.edit")):
+    """M17 and M29: what a phone keeps to write an order without internet. One's own customers with their credit, and every product with its price and free stock."""
+    db, t, X, Y = ctx.db, date.today(), m.PriceList, m.PriceListItem
+    ctx.require("customer.view")
+    price = dict(db.execute(select(Y.product_id, Y.price).distinct(Y.product_id).join(X, X.id == Y.price_list_id).where(X.company_id == ctx.cid, X.active, X.customer_category.is_(None), Y.min_qty <= 1, or_(X.starts_on.is_(None), X.starts_on <= t), or_(X.ends_on.is_(None), X.ends_on >= t)).order_by(Y.product_id, Y.min_qty.desc())).all())
+    free = {}
+    for pid, wid, n in db.execute(select(B.product_id, B.warehouse_id, B.on_hand - B.reserved - B.blocked).join(W, W.id == B.warehouse_id).where(B.company_id == ctx.cid, W.active)):
+        free.setdefault(pid, {})[wid] = n
+    days = int(ctx.setting("credit_block_days") or 0)
+    owed = select(I.customer_id, total(OWED).label("owed"), total(OWED, I.invoice_on < t - timedelta(days=days)).label("late")).where(I.company_id == ctx.cid, OWED > 0).group_by(I.customer_id).subquery()
+    going = select(O.customer_id, total(O.total).label("going")).where(O.company_id == ctx.cid, O.status.in_(("confirmed", "processing"))).group_by(O.customer_id).subquery()
+    who = db.execute(select(K.id, K.name, K.code, K.phone, K.city, K.credit_limit, func.coalesce(owed.c.owed, 0), func.coalesce(owed.c.late, 0), func.coalesce(going.c.going, 0)).outerjoin(owed, owed.c.customer_id == K.id).outerjoin(going, going.c.customer_id == K.id)
+                     .where(K.company_id == ctx.cid, K.active, *ctx.mine(K.owner_id, K.created_by)).order_by(K.name).limit(2000)).all()
+    return {"at": now(), "customers": [dict(id=i, name=n, code=c, phone=ph, city=ci, limit=li, owed=o, overdue=la if days else 0, open_orders=g) for i, n, c, ph, ci, li, o, la, g in who],
+            "products": [dict(id=p.id, name=p.name, sku=p.sku, price=price.get(p.id, p.list_price), tax_rate=p.tax_rate, max_discount=p.max_discount, free=free.get(p.id, {})) for p in db.scalars(select(P).where(P.active).order_by(P.name).limit(3000))]}
+
+
 def party(ctx, id):
     k = ctx.get(K, id)
     ctx.check_owner(k.owner_id, k.created_by)
