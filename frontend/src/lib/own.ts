@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { deskAt, SHORT, SPACES, spaceOf, type Item, type Space } from '../shell/nav'
+import { has } from '../shell/sections'
 import { api } from './api'
 import { useSession, type Me } from './session'
 
@@ -43,6 +44,7 @@ export function useDesk() {
   const own = useCallback((link: string): string | null => {
     const cut = link.search(/[?#]/), path = (cut < 0 ? link : link.slice(0, cut)).replace(/\/$/, ''), rest = cut < 0 ? '' : link.slice(cut), [, root, area, list, id] = path.split('/')
     if (!desk || all || root !== 'app' || !area) return link
+    if (has(desk, path)) return link  // it is in this dashboard's own sidebar
     if (area === 'mine' && !STAFF.includes(desk)) return null
     const short = SHORT[desk]
     if (short) {
@@ -72,8 +74,9 @@ export function tidy(x: any, own: (l: string) => string | null): any {
 }
 
 /** The reports that belong to a dashboard. The owner and the auditor read them all. */
+const WORKSHOP = /^(service|job|warranty|amc|labour|parts|repeat|technician|request|claim|estimate)/
 const REPORTS: Record<string, (r: { area: string; key: string }) => boolean> = {
   accounts: (r) => r.area === 'accounts', bank: (r) => r.area === 'bank' || ['bank_book', 'cash_book', 'cash_flow', 'payable_ageing'].includes(r.key),
-  make: (r) => r.area === 'make' && !/^(service|job|warranty|amc)/.test(r.key), service: (r) => /^(service|job|warranty|amc)/.test(r.key),
+  make: (r) => r.area === 'make' && !WORKSHOP.test(r.key), service: (r) => WORKSHOP.test(r.key), performance: (r) => r.area === 'perf',
 }
 export const reportFits = (desk: string) => (desk === 'owner' || desk === 'admin' || desk === 'audit' ? () => true : REPORTS[desk] ?? ((r: { area: string; key: string }) => r.area === desk))

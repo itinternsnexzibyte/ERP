@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { motion } from 'motion/react'
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import { useContext, useMemo, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, qs } from '@/lib/api'
 import { ago, money, qty, short, words } from '@/lib/format'
@@ -9,7 +9,7 @@ import { tidy, useDesk } from '@/lib/own'
 import { useMe } from '@/lib/session'
 import { Bars, ChartCard, Columns, Legend, Trend } from '@/ui/charts'
 import { Icon } from '@/ui/icons'
-import { Avatar, Btn, Count, cx, Failed, Loading, Page, Panel, Rise, Segmented, Tag } from '@/ui/kit'
+import { Avatar, Btn, Count, cx, Failed, Loading, Only, Page, Panel, Rise, Segmented, Tag } from '@/ui/kit'
 import { FormBtn, GoBtn } from './lists'
 
 const rs = (v: any) => short(v), n = (v: any) => qty(v)
@@ -25,7 +25,8 @@ const show = (k: any) => (k.kind === 'money' ? rs : n)
 
 /** Figures at the top. The first carries the page; each one opens exactly the records behind it. */
 export function Kpis({ items, lead = 1 }: { items: any[]; lead?: number }) {
-  const go = useNavigate(), head = items.slice(0, lead), rest = items.slice(lead)
+  const only = useContext(Only), go = useNavigate(), head = items.slice(0, lead), rest = items.slice(lead)
+  if (only) return null
   return (
     <div className="grid gap-4 xl:grid-cols-[330px_minmax(0,1fr)]">
       {head.map((k) => (
@@ -72,7 +73,7 @@ export const Note = ({ children }: { children: ReactNode }) => <p className="sof
 /** Two or three figures side by side at the top of a panel. */
 export const Facts = ({ rows }: { rows: [string, ReactNode, string?][] }) => <dl className="grid auto-cols-fr grid-flow-col gap-2 px-[18px] pt-1 pb-3">{rows.map(([a, b, tone]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px] leading-tight">{a}</dt><dd className="display num mt-1 text-[21px]" style={tone ? { color: `var(--${tone})` } : undefined}>{b}</dd></div>)}</dl>
 /** A strip of small figures. Each one opens the records behind it. */
-export const Strip = ({ items }: { items: any[] }) => <div className="card mb-4 grid grid-cols-2 overflow-hidden sm:grid-cols-3 xl:grid-cols-6">{items.map((k) => { const v = <><span className="soft block text-[12.5px]">{k.label}</span><b className="display num text-[21px]" title={k.kind === 'money' ? money(k.value) : undefined}>{k.value === null || k.value === undefined ? 'None yet' : k.kind === 'pct' ? `${n(k.value)}%` : show(k)(k.value)}</b></>; return k.link ? <Link key={k.key} to={k.link} className="px-4 py-3 hover:bg-(--mute-bg)" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>{v}</Link> : <div key={k.key} className="px-4 py-3" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>{v}</div> })}</div>
+export const Strip = ({ items }: { items: any[] }) => useContext(Only) ? null : <div className="card mb-4 grid grid-cols-2 overflow-hidden sm:grid-cols-3 xl:grid-cols-6">{items.map((k) => { const v = <><span className="soft block text-[12.5px]">{k.label}</span><b className="display num text-[21px]" title={k.kind === 'money' ? money(k.value) : undefined}>{k.value === null || k.value === undefined ? 'None yet' : k.kind === 'pct' ? `${n(k.value)}%` : show(k)(k.value)}</b></>; return k.link ? <Link key={k.key} to={k.link} className="px-4 py-3 hover:bg-(--mute-bg)" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>{v}</Link> : <div key={k.key} className="px-4 py-3" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>{v}</div> })}</div>
 export const Wait = ({ q }: { q: any }) => (q.error ? <Failed error={q.error} retry={q.refetch} /> : <Loading rows={10} />)
 export const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' }
 

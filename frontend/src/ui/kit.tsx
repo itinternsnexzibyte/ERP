@@ -157,13 +157,18 @@ export function Sheet({ open, onClose, title, sub, children, wide, footer }: { o
 /** A figure. It is shown at once and never counts up, so nobody reads a number that is not real. */
 export const Count = ({ value, format }: { value: number; format: (n: number) => string }) => <span className="num">{format(value)}</span>
 export const Rise = ({ children, className }: { children: ReactNode; i?: number; className?: string }) => <div className={className}>{children}</div>
+/** An item of the sidebar may show one panel of a dashboard as its own page: only that panel, under the name of the item. */
+export const Only = createContext<{ panel: string; label: string } | null>(null)
 export function Panel({ title, side, children, className, i }: { title?: ReactNode; side?: ReactNode; children: ReactNode; className?: string; i?: number }) {
+  const only = useContext(Only)
+  if (only && title) return String(title).startsWith(only.panel) ? <Only.Provider value={null}><div className="only-hit card">{side && <div className="flex justify-end gap-2 px-[18px] pt-3">{side}</div>}<div className="pt-3">{children}</div></div></Only.Provider> : null
   return <Rise i={i} className={cx('card flex flex-col', className)}>{title && <div className="panel-head"><h2 className="flex-1">{title}</h2>{side}</div>}{children}</Rise>
 }
 export function Page({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  const only = useContext(Only)
   return (
-    <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-7 sm:py-7">
-      <header className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-3"><div className="min-w-[200px] flex-1"><h1>{title}</h1>{sub && <div className="soft mt-1">{sub}</div>}</div>{actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}</header>
+    <div className={cx('mx-auto w-full max-w-[1480px]', only && 'only-page', 'px-4 py-5 sm:px-7 sm:py-7')}>
+      <header className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-3"><div className="min-w-[200px] flex-1"><h1>{only?.label ?? title}</h1>{sub && !only && <div className="soft mt-1">{sub}</div>}</div>{actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}</header>
       {children}
     </div>
   )

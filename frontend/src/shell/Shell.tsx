@@ -1,19 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, UserRound, X } from 'lucide-react'
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Bell, Bot, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun, UserRound, X } from 'lucide-react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api, qs } from '@/lib/api'
 import { ago } from '@/lib/format'
 import { useMe, useSession } from '@/lib/session'
 import { useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
-import { Avatar, Loading, problem, useToast } from '@/ui/kit'
-import { CoPowered, Mark } from '@/ui/logo'
+import { Avatar, Loading, Only, problem, useToast } from '@/ui/kit'
+import { CoPowered } from '@/ui/logo'
 import { useDesk } from '@/lib/own'
 import { forget, waiting } from '@/lib/offline'
 import { OfflineBar } from './Offline'
-import { DEALER, PORTAL, SHARED, SHORT, spaceOf, type Item } from './nav'
+import { SHARED, SHORT, spaceOf, type Item } from './nav'
+import { DESKS, has } from './sections'
+import { Side, useSections } from './Side'
 
 export type Portal = 'supplier' | 'dealer'
 
@@ -81,7 +83,7 @@ function Bells({ portal }: { portal?: Portal }) {
   )
 }
 
-function Profile({ portal }: { portal?: Portal }) {
+function Profile({ portal, helper }: { portal?: Portal; helper?: boolean }) {
   const me = useMe(), [open, set] = useState(false), box = useRef<HTMLDivElement>(null), client = useQueryClient(), nav = useNavigate(), toast = useToast()
   useEffect(() => { const f = (e: PointerEvent) => !box.current?.contains(e.target as Node) && set(false); addEventListener('pointerdown', f); return () => removeEventListener('pointerdown', f) }, [])
   const out = async () => { const n = waiting(); if (n && !confirm(`${n} ${n === 1 ? 'piece' : 'pieces'} of your work still ${n === 1 ? 'waits' : 'wait'} on this phone. It is sent when you sign in here again. Sign out now?`)) return; try { await api('/auth/logout', {}) } catch (e: any) { if (!e.status) localStorage.setItem('leave', '1') } finally { await forget(); client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' }); client.setQueryData(['me'], null); nav(portal ? `/enter/${portal}/login` : '/login') } }
@@ -94,7 +96,7 @@ function Profile({ portal }: { portal?: Portal }) {
           <motion.div initial={{ opacity: 0, y: -8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="card absolute right-0 z-50 mt-2 w-72 origin-top-right p-2" style={{ background: 'var(--raise)', boxShadow: 'var(--shadow-lg)' }}>
             <div className="flex items-center gap-3 px-3 py-2.5"><Avatar name={me.name} size={42} /><div><b className="block">{me.name}</b><span className="soft text-[13px]">{me.role}</span></div></div>
             {me.companies.length > 1 && <div className="border-t py-1 rule"><p className="label px-3 pt-2 pb-1">Company</p>{me.companies.map((c) => <button key={c.id} onClick={() => c.id !== me.company.id && move(c.id)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-(--mute-bg)"><span className="flex-1">{c.name}</span>{c.id === me.company.id && <Icon name="check" size={16} />}</button>)}</div>}
-            <div className="border-t pt-1 rule"><button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-(--mute-bg)" onClick={() => { set(false); nav(`/${portal ?? 'app'}/account`) }}><UserRound size={17} />{portal ? 'Password' : 'Password and stand-in'}</button><button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-(--mute-bg)" onClick={out}><LogOut size={17} />Sign out</button></div>
+            <div className="border-t pt-1 rule">{helper && <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-(--mute-bg)" onClick={() => { set(false); nav('/app/assistant') }}><Bot size={17} />Assistant</button>}<button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-(--mute-bg)" onClick={() => { set(false); nav(`/${portal ?? 'app'}/account`) }}><UserRound size={17} />{portal ? 'Password' : 'Password and stand-in'}</button><button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-(--mute-bg)" onClick={out}><LogOut size={17} />Sign out</button></div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -106,48 +108,29 @@ export function Shell({ portal }: { portal?: Portal }) {
   const { can } = useSession(), me = useMe(), at = useLocation(), nav = useNavigate()
   const [theme, flip] = useTheme(), [menu, setMenu] = useState(false), [find, setFind] = useState(false), kept = useRef('')
   const ok = (n?: string[]) => !n || !n.length || can(...n)
-  const { desk, spaces: mine, own } = useDesk(), shared = SHORT[desk] ? [] : SHARED.filter((x) => own(x.to)), spaces = portal ? [portal === 'dealer' ? DEALER : PORTAL] : mine
-  const found = spaceOf(at.pathname)
-  if (found && spaces.some((s) => s.key === found)) kept.current = found
-  const homeKey = spaceOf(me.home) ?? spaces[0]?.key
-  const line = kept.current || homeKey, space = spaces.find((s) => s.key === line) ?? spaces[0]
-  // Field sales shares the Sales pages but keeps the colour of its own card.
-  const wear = (k: string) => (k === 'sales' && desk === 'field' ? 'field' : k)
+  const { desk, own } = useDesk(), all = !portal && (desk === 'owner' || desk === 'admin'), shared = portal ? [] : SHARED.filter((x) => own(x.to))
+  // Each dashboard has its own sidebar. The owner and the administrator may walk into another one: its sidebar then stays until they leave it.
+  const path = at.pathname.replace(/(.)\/$/, '$1'), home = Object.values(DESKS).find((d) => d.home === path)?.key
+  if (!kept.current) kept.current = portal ?? (all ? sessionStorage.getItem('line') ?? desk : desk)
+  if (all && home) kept.current = home
+  else if (all && !has(kept.current, path) && !/^\/app\/(doc|m|reports)(\/|$)/.test(path)) kept.current = spaceOf(path) ?? kept.current
+  if (!DESKS[kept.current]) kept.current = desk
+  const line = kept.current, sections = useSections(line), only = sections.flatMap((s) => s.items).find((x) => x.only && x.to.split('?')[0] === path && x.to.endsWith(`?panel=${new URLSearchParams(at.search).get('panel')}`))
+  const one = useMemo(() => (only ? { panel: only.only!, label: only.label } : null), [only?.only, only?.label]) // eslint-disable-line
+  const [turn, setTurn] = useState(0), picked = () => { setMenu(false); setTurn((n) => n + 1) }
+  useEffect(() => { if (all) sessionStorage.setItem('line', line) }, [all, line])
   // A page of another dashboard does not open here: it leads to this one's own version, or home.
   const here = at.pathname + at.search, to = portal ? here : own(here)
   useEffect(() => { setMenu(false) }, [at.pathname])
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind((x) => !x) } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
-  const everything = [...spaces.flatMap((s) => s.groups.flatMap((g) => g[1])), ...(portal ? [] : shared)].filter((x) => ok(x.need)).filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
+  const everything: Item[] = [...sections.flatMap((s) => s.items.map((x) => ({ to: x.to, label: x.label, icon: s.icon }))), ...shared.filter((x) => ok(x.need) && x.to !== '/app/reports')].filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
 
   const bar = !portal && desk === 'field' ? SHORT.field.items.filter((x) => x.to !== '/app/sales/targets') : null  // the field works on a phone: six screens stay under the thumb, targets are in the menu
   if (to !== here) return <Navigate to={to ?? me.home} replace />
-  const link = (x: Item) => (
-    <NavLink key={x.to} to={x.to} end={x.end} className="nav-item">
-      <><span className="relative"><Icon name={x.icon} size={17} /></span><span className="relative flex-1">{x.label}</span>{x.badge && me.approvals > 0 && <span className="num relative rounded-full bg-white px-2 text-[12px] font-bold" style={{ color: '#081f5c' }}>{me.approvals}</span>}</>
-    </NavLink>
-  )
-  const side = (
-    <div className="flex h-full" data-line={wear(line)}>
-      {spaces.length > 1 && (
-        <div className="flex w-[66px] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r py-4 no-bar rule" style={{ background: 'var(--raise)' }}>
-          <button onClick={() => nav('/app')} className="mb-3 shrink-0" style={{ color: 'var(--tone)' }} aria-label="Home"><Mark size={34} /></button>
-          {spaces.map((s) => { const on = s.key === line; const home = s.groups.flatMap((g) => g[1]).find((x) => ok(x.need))!.to
-            return <button key={s.key} data-line={wear(s.key)} onClick={() => nav(home)} title={s.label} aria-label={s.label} aria-current={on || undefined} className="group relative grid size-10 shrink-0 place-items-center rounded-xl transition-colors hover:bg-(--deep)" style={on ? { background: 'var(--glass)', color: 'var(--on-line)' } : { color: 'var(--tone)' }}>
-              <Icon name={s.icon} size={20} />
-            </button> })}
-        </div>
-      )}
-      <nav aria-label="Main" className="flex w-[236px] flex-1 flex-col overflow-y-auto px-3 py-4 no-bar" style={{ background: 'var(--side)', color: 'var(--on-side)' }}>
-        <div className="mb-3 px-2"><span className="display block text-[18px]">{space?.label}</span><span className="block truncate text-[13px] opacity-95">{portal ? me.name : me.company.name}</span></div>
-        <div>
-            {space?.groups.map(([g, items]) => { const seen = items.filter((x) => ok(x.need)); return seen.length > 0 && <div key={g} className="mb-2.5">{g && <p className="px-3 pt-1.5 pb-1 text-[12.5px] font-semibold opacity-95">{g}</p>}{seen.map(link)}</div> })}
-        </div>
-        <div className="mt-auto border-t border-white/25 pt-3">{!portal && shared.filter((x) => ok(x.need)).map(link)}</div>
-      </nav>
-    </div>
-  )
+  const up = all && line !== desk ? { to: DESKS[desk].home, label: `Back to ${DESKS[desk].name}` } : null
+  const side = <div className="h-full" data-line={line}><Side key={line} desk={line} who={portal ? me.name : me.company.name} up={up} picked={picked} /></div>
   return (
-    <div className="flex h-full" data-line={wear(line)}>
+    <div className="flex h-full" data-line={line}>
       <aside className="no-print hidden lg:block">{side}</aside>
       <AnimatePresence>
         {menu && <div className="fixed inset-0 z-[60] lg:hidden"><motion.div className="absolute inset-0 bg-[#081f5c]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMenu(false)} /><motion.div className="absolute inset-y-0 left-0" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 360, damping: 38 }}>{side}<button className="absolute top-4 -right-12 grid size-10 place-items-center rounded-full bg-white text-black" onClick={() => setMenu(false)} aria-label="Close menu"><X size={20} /></button></motion.div></div>}
@@ -160,11 +143,12 @@ export function Shell({ portal }: { portal?: Portal }) {
           {me.company.demo && <span className="tag tag-warn hidden md:inline-flex">Demo company</span>}
           <button className="icon-btn" onClick={flip} aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}><AnimatePresence mode="wait" initial={false}><motion.span key={theme} initial={{ rotate: -90, scale: 0 }} animate={{ rotate: 0, scale: 1 }} exit={{ rotate: 90, scale: 0 }} transition={{ duration: 0.18 }}>{theme === 'dark' ? <Moon size={19} /> : <Sun size={19} />}</motion.span></AnimatePresence></button>
           {!portal && <OfflineBar />}
+          {!portal && own('/app/approvals') && <button className="icon-btn relative" onClick={() => nav('/app/approvals')} aria-label={`Approvals, ${me.approvals} waiting`} title="Approvals"><Icon name="stamp" size={19} />{me.approvals > 0 && <span className="num absolute top-0.5 right-0 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold text-white" style={{ background: '#a32f2a' }}>{me.approvals > 99 ? '99+' : me.approvals}</span>}</button>}
           <Bells portal={portal} />
-          <Profile portal={portal} />
+          <Profile portal={portal} helper={shared.some((x) => x.to === '/app/assistant')} />
         </header>
         <main className="relative flex-1 overflow-hidden">
-          <div key={at.pathname} className={`absolute inset-x-0 top-0 ${bar ? 'bottom-[62px] lg:bottom-0' : 'bottom-0'} overflow-y-auto overflow-x-hidden`}><div className="flex min-h-full flex-col"><div className="min-w-0 flex-1"><Suspense fallback={<Loading rows={8} />}><Outlet /></Suspense></div><footer className="no-print soft flex justify-center px-5 pt-4 pb-6"><CoPowered /></footer></div></div>
+          <div key={`${at.pathname}#${turn}`} className={`absolute inset-x-0 top-0 ${bar ? 'bottom-[62px] lg:bottom-0' : 'bottom-0'} overflow-y-auto overflow-x-hidden`}><div className="flex min-h-full flex-col"><div className="min-w-0 flex-1"><Suspense fallback={<Loading rows={8} />}>{one ? <div className="only"><Only.Provider value={one}><Outlet /></Only.Provider><p className="only-miss soft px-4 sm:px-7">Nothing to show here yet.</p></div> : <Outlet />}</Suspense></div><footer className="no-print soft flex justify-center px-5 pt-4 pb-6"><CoPowered /></footer></div></div>
           {bar && <nav aria-label="Main pages" className="no-print absolute inset-x-0 bottom-0 z-30 grid h-[62px] border-t rule lg:hidden" style={{ gridTemplateColumns: `repeat(${bar.length}, minmax(0, 1fr))`, background: 'var(--raise)' }}>{bar.map((x) => <NavLink key={x.to} to={x.to} end={x.end} className="grid content-center justify-items-center gap-1 text-[11px] font-semibold" style={({ isActive }) => ({ color: isActive ? 'var(--tone)' : 'var(--soft)' })}><Icon name={x.icon} size={20} /><span className="max-w-full truncate px-0.5">{TAB[x.to] ?? x.label}</span></NavLink>)}</nav>}
         </main>
       </div>

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, Camera, ChevronRight, Download, House, LocateFixed, MapPin } from 'lucide-react'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, download, qs } from '@/lib/api'
 import { DOORS } from '@/lib/doors'
@@ -10,7 +10,7 @@ import { useMe, useSession } from '@/lib/session'
 import { Bars, ChartCard, Trend } from '@/ui/charts'
 import { Icon } from '@/ui/icons'
 import { FormSheet } from '@/ui/form'
-import { Btn, cx, Empty, Failed, Flag, Loading, Page, Panel, problem, Segmented, useToast } from '@/ui/kit'
+import { Btn, cx, Empty, Failed, Flag, Loading, Only, Page, Panel, problem, Segmented, useToast } from '@/ui/kit'
 import { Cell, Rows } from '@/ui/table'
 import { AiCards } from './Assistant'
 import { Kpis, Targets } from './dashboards'
@@ -26,13 +26,15 @@ const Grid = ({ children }: { children: ReactNode }) => <div className="grid gap
 
 /** Under every dashboard: the modules that belong to it. */
 export function Modules({ area, ai = true }: { area: string; ai?: boolean }) {
-  const list = useRegisters().filter((r) => r.area === area && r.full)
+  const list = useRegisters().filter((r) => r.area === area && r.full), only = useContext(Only)
+  if (only) return null
   return <Wrap>{ai && <AiCards area={area} />}{list.length > 0 && <><h2 className="mt-7 mb-3">Modules</h2><Grid>{list.map((r) => <Tile key={r.key} to={`/app/m/${r.key}`} icon={r.icon} title={r.many} text={r.help} open={r.open} />)}</Grid></>}</Wrap>
 }
 
 /** The owner's way into the other fourteen dashboards. */
 export function AllBoards() {
-  const { can } = useSession(), mine = DOORS.filter((x) => x.key !== 'owner' && x.key !== 'dealer' && can(x.need))
+  const only = useContext(Only), { can } = useSession(), mine = DOORS.filter((x) => x.key !== 'owner' && x.key !== 'dealer' && can(x.need))
+  if (only) return null
   return <Wrap><AiCards area="owner" />{mine.length > 1 && <><h2 className="mt-7 mb-3">Dashboards</h2><Grid>{mine.map((x) => <div key={x.key} data-line={x.line} className="contents"><Tile to={x.home} icon={x.icon} title={x.name} text={x.text} /></div>)}</Grid></>}</Wrap>
 }
 
@@ -57,8 +59,8 @@ const EXTRA: Record<string, (ctx: { can: (...p: string[]) => boolean; owner: boo
 
 /** HR, performance, banking, manufacturing, service, marketing, audit and system: the server says what is on them. */
 export function Board({ of, area = of }: { of: string; area?: string }) {
-  const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', extra = Object.fromEntries([...sp].filter(([k]) => k !== 'period')), me = useMe(), { can } = useSession(), nav = useNavigate(), [sheet, open] = useState('')
-  const { own } = useDesk(), { data: raw, error, refetch } = useQuery({ queryKey: ['board', of, period, extra, me.company.id], queryFn: () => api(`/boards/${of}${qs({ period, ...extra })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
+  const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', extra = Object.fromEntries([...sp].filter(([k]) => k !== 'period' && k !== 'panel')), me = useMe(), { can } = useSession(), nav = useNavigate(), [sheet, open] = useState('')
+  const only = useContext(Only), { own } = useDesk(), { data: raw, error, refetch } = useQuery({ queryKey: ['board', of, period, extra, me.company.id], queryFn: () => api(`/boards/${of}${qs({ period, ...extra })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
   const d = useMemo(() => raw && tidy(raw, own), [raw, own])
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading rows={10} />
   const more = (p: any) => p.link && <Link to={p.link} className="linkish text-[13.5px]">See all</Link>
@@ -78,7 +80,7 @@ export function Board({ of, area = of }: { of: string; area?: string }) {
         </div>
       </Page>
       {of !== 'performance' && <Modules area={area} />}
-      {of === 'performance' && <Wrap><AiCards area="performance" /></Wrap>}
+      {of === 'performance' && !only && <Wrap><AiCards area="performance" /></Wrap>}
       {of === 'audit' && <PackSheet open={sheet === 'pack'} years={d.filters?.find((f: any) => f.key === 'year')?.options ?? []} close={() => open('')} />}
       {sheet === 'leads' && <ImportSheet path="/marketing/leads/import" title="Import leads" close={() => open('')} fields={[{ name: 'source', label: 'Where they came from', options: ['Facebook', 'Instagram', 'IndiaMART', 'JustDial', 'Website', 'Exhibition', 'Other'].map((x) => ({ value: x, label: x })) }, { name: 'campaign', label: 'Campaign number, if there is one' }]} />}
     </>

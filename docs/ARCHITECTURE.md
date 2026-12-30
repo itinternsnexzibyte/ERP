@@ -107,4 +107,6 @@ Document:
    History, messages               └────────────────┘
 ```
 
+Every dashboard has its own sidebar of sections that open and close. `frontend/src/shell/sections.ts` lists them, one line for each item: its name and the page, record list, report or dashboard panel it opens. `shell/Side.tsx` draws them and leaves out what a person may not open. The owner and the administrator see the sidebar of the dashboard they are in, with a link back to their own.
+
 On phones the menu becomes a bottom bar and table rows become cards.

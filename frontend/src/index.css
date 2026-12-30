@@ -160,3 +160,10 @@
 .no-bar { scrollbar-width: none } .no-bar::-webkit-scrollbar { display: none }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }
 @media print { .no-print { display: none !important } body { background: #fff; color: #000 } .card { box-shadow: none } }
+
+/* The items inside a section of the sidebar stand under its name. */
+.side-item { padding-left: 40px; font-size: 14px; }
+/* One panel of a dashboard as a page of its own takes the full width, and says so when there is nothing in it. */
+.only .grid:has(.only-hit) { display: block; margin-top: 0; }
+.only-miss { display: none; }
+.only:has(.only-page):not(:has(.only-hit)) .only-miss { display: block; }

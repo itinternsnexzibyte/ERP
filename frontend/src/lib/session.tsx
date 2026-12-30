@@ -22,12 +22,15 @@ const here = (me: Me | null) => {
 export const useSession = () => { const s = useContext(Ctx), me = here(s.me); return me === s.me ? s : { ...s, me, can: (...p: string[]) => p.some((x) => me!.permissions.includes(x)) } }
 export const useMe = () => here(useContext(Ctx).me)!
 
+/** Homes that have moved. */
+const HOME: Record<string, string> = { '/app/admin/users': '/app/system', '/app/warehouse': '/app/inventory', '/app/purchase/me': '/app/purchase' }
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient()
-  const { data, isLoading } = useQuery<Me | null>({
+  const { data: got, isLoading } = useQuery<Me | null>({
     queryKey: ['me'], staleTime: 60_000,
     queryFn: () => api<Me>('/auth/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
   })
+  const data = useMemo(() => got && { ...got, home: HOME[got.home] ?? got.home }, [got])
   // The dashboard someone signed in to is their home, as long as their role still opens it.
   const at = data ? localStorage.getItem('door') : null
   const me = useMemo(() => { const d = at ? DOOR[at] : null; return !data ? null : d && data.role_key !== 'owner' && !data.supplier_id && !data.customer_id && data.permissions.includes(d.need) && deskAt(d.home) !== deskAt(data.home) ? { ...data, home: d.home } : data }, [data, at])

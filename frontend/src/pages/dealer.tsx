@@ -1,13 +1,13 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Download, MessageCircle, Mic, Minus, Plus, Search, ShoppingCart } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, download, qs } from '@/lib/api'
 import { day, iso, moment, money, qty, words } from '@/lib/format'
 import { useMe } from '@/lib/session'
 import { FormSheet, useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
-import { Btn, Empty, Failed, Loading, Page, Panel, Segmented, Sheet, Tag, useToast } from '@/ui/kit'
+import { Btn, Empty, Failed, Loading, Only, Page, Panel, Segmented, Sheet, Tag, useToast } from '@/ui/kit'
 import { DataTable, Rows } from '@/ui/table'
 
 const use = (path: string) => useQuery({ queryKey: ['dealer', path], queryFn: () => api(`/dealer/${path}`) })
@@ -45,7 +45,7 @@ function Availability() {
     {!data ? <Loading rows={3} /> : !data.items.length ? <None>No product matches.</None> : <ul className="pb-2">{data.items.slice(0, 5).map((p: any) => <Line_ key={p.id} a={p.name} b={p.sku} side={<Tag v={p.stock === 'available' ? 'In stock' : 'On order'} tone={p.stock === 'available' ? 'good' : 'warn'} />} />)}</ul>}</>
 }
 
-const Alerts = ({ rows }: { rows: any[] }) => { const nav = useNavigate(); return rows?.length ? <ul className="mb-4 grid gap-2">{rows.map((x) => <li key={x.text}><button className="w-full rounded-2xl px-4 py-3 text-left font-medium hover:underline" style={{ background: `var(--${x.tone}-bg)`, color: `var(--${x.tone})` }} onClick={() => nav(x.link)}>{x.text}</button></li>)}</ul> : null }
+const Alerts = ({ rows }: { rows: any[] }) => { const nav = useNavigate(), only = useContext(Only); return !only && rows?.length ? <ul className="mb-4 grid gap-2">{rows.map((x) => <li key={x.text}><button className="w-full rounded-2xl px-4 py-3 text-left font-medium hover:underline" style={{ background: `var(--${x.tone}-bg)`, color: `var(--${x.tone})` }} onClick={() => nav(x.link)}>{x.text}</button></li>)}</ul> : null }
 /** What is late and what credit is left. A dealer without a limit is told so. */
 const Credit = ({ c }: { c: any }) => <dl className="grid grid-cols-2 gap-2 px-[18px] pb-2">{[['Overdue', money(c.overdue, false), Number(c.overdue) > 0 ? 'var(--bad)' : undefined], ['Credit left', c.available === null ? 'No limit set' : money(c.available, false), c.available !== null && Number(c.available) < 0 ? 'var(--bad)' : undefined]].map(([a, b, color]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px]">{a}</dt><dd className="num mt-0.5 font-bold" style={{ color }}>{b}</dd></div>)}</dl>
 
