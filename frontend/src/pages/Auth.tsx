@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'motion/react'
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Home } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
@@ -21,14 +21,14 @@ function Frame({ children, door }: { children: ReactNode; door?: string }) {
     <div className="plain grid min-h-full lg:grid-cols-2" data-line={d?.line ?? 'owner'}>
       <div data-theme="light" className="hidden lg:block"><div data-line={d?.line ?? 'owner'} className="sheet flex h-full flex-col px-14 py-11">
         <Waves className="!h-[30%]" />
-        <Link to="/" className="self-start"><Logo size={32} /></Link>
+        <span className="self-start"><Logo size={32} /></span>
         <div className="my-auto py-10">
           <p className="display max-w-[11ch] text-[clamp(42px,4.8vw,68px)] leading-[1.05]">{d ? d.name : 'Good to see you.'}</p>
           <ul className="mt-8 max-w-[400px] text-[17px]">{stops.map((a) => <li key={a} className="border-t py-3" style={{ borderColor: 'color-mix(in srgb, currentColor 24%, transparent)' }}>{a}</li>)}</ul>
         </div>
       </div></div>
       <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12" style={{ background: 'var(--card)' }}>
-        <div className="flex items-center justify-between"><Link to="/" className="lg:invisible"><Logo /></Link><Link to="/dashboards" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></div>
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3"><span className="lg:invisible"><Logo /></span><nav className="flex items-center gap-5"><Link to="/" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><Home size={16} />Home</Link><Link to="/dashboards" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></nav></div>
         <div className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</div>
         <CoPowered className="soft mt-6 justify-center" />
       </div>

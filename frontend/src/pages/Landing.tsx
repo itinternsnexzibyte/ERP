@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Home } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { DOORS, SUPPLIER, type Door } from '@/lib/doors'
@@ -15,12 +15,13 @@ const big = '!text-[clamp(30px,3.9vw,50px)]'
 
 /** The frame both public pages share. They always wear the light palette. */
 function Site({ children, plain }: { children: ReactNode; plain?: boolean }) {
-  const { me } = useSession(), nav = useNavigate(), [top, set] = useState(true)
+  const { me } = useSession(), nav = useNavigate(), [top, set] = useState(true), page = useRef<HTMLDivElement>(null)
   return (
-    <div data-theme="light" data-line="owner" className="h-full overflow-y-auto" style={{ background: plain ? '#eef3fb' : 'var(--sky)', color: 'var(--ink)' }} onScroll={(e) => set(e.currentTarget.scrollTop < 40)}>
+    <div ref={page} data-theme="light" data-line="owner" className="h-full overflow-y-auto" style={{ background: plain ? '#eef3fb' : 'var(--sky)', color: 'var(--ink)' }} onScroll={(e) => set(e.currentTarget.scrollTop < 40)}>
       <header className={cx('sticky top-0 z-40 transition-shadow duration-300', !top && 'frost shadow-[0_1px_0_var(--rule-strong)]')}>
-        <div className={`${wide} flex h-[72px] items-center gap-4`}>
-          <Link to="/" className="truncate"><Logo size={32} /></Link><span className="flex-1" />
+        <div className={`${wide} flex h-[72px] items-center gap-2 sm:gap-4`}>
+          <span className="min-w-0 max-sm:leading-tight max-sm:[&_svg]:shrink-0 max-sm:[&>span]:!text-[15px]"><Logo size={32} /></span><span className="flex-1" />
+          <NavLink to="/" end className="btn btn-white shrink-0" aria-label="Home" onClick={() => page.current?.scrollTo({ top: 0, behavior: 'smooth' })}><Home size={17} /><span className="hidden sm:inline">Home</span></NavLink>
           <NavLink to="/dashboards" className="btn btn-primary shrink-0 aria-[current=page]:hidden">Dashboards</NavLink>
           {me && <Btn tone="white" className="hidden sm:inline-flex" onClick={() => nav(me.home)}>My workspace</Btn>}
         </div>
