@@ -9,7 +9,6 @@ import { useMe, useSession } from '@/lib/session'
 import { useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
 import { Avatar, Loading, Only, problem, useToast } from '@/ui/kit'
-import { Ribbons } from '@/ui/ribbons'
 import { CoPowered } from '@/ui/logo'
 import { useDesk } from '@/lib/own'
 import { forget, waiting } from '@/lib/offline'
@@ -132,7 +131,6 @@ export function Shell({ portal }: { portal?: Portal }) {
   const side = <div className="h-full" data-line={line}><Side key={line} desk={line} who={portal ? me.name : me.company.name} up={up} picked={picked} /></div>
   return (
     <div className="desk relative isolate flex h-full overflow-hidden" data-line={line}>
-      <Ribbons quiet />
       <aside className="no-print hidden lg:block">{side}</aside>
       <AnimatePresence>
         {menu && <div className="fixed inset-0 z-[60] lg:hidden"><motion.div className="absolute inset-0 bg-[#2a1f25]/60" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMenu(false)} /><motion.div className="absolute inset-y-0 left-0" initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }} transition={{ type: 'spring', stiffness: 360, damping: 38 }}>{side}<button className="absolute top-4 -right-12 grid size-10 place-items-center rounded-full bg-white text-black" onClick={() => setMenu(false)} aria-label="Close menu"><X size={20} /></button></motion.div></div>}

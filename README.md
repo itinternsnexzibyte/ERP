@@ -38,8 +38,8 @@ Each dashboard stands alone: it shows only its own pages, and an invoice opens i
 |---|---|
 | **Owner Command Centre** | The whole company, a daily report of thirty figures, alerts, every other dashboard |
 | **Accounts** | Invoices, receipts, payments, vouchers, expenses, GST, TDS, budgets, assets, final accounts |
-| **Sales Manager** | Pipeline board, quotations, orders, backorder tracker, team performance, dealer order desk |
-| **Employee and Field Sales** | My day, customers with ledger and ageing, quick order, PDF share centre, attendance, my targets |
+| **Sales CRM** | Pipeline board, quotations, orders, backorder tracker, team performance, dealer order desk |
+| **Field Sales** | My day, customers with ledger and ageing, quick order, PDF share centre, attendance, my targets |
 | **Dealer Portal** | Home, ledger and ageing, orders, payment submission, targets and purchases, documents |
 | **Purchase** | Requisition review, purchase order entry with price guidance, goods receipts, supplier view |
 | **Inventory and Warehouse** | Receive goods, pick and pack, dispatch, count, stock ledger, stock by location |

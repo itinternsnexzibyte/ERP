@@ -95,8 +95,8 @@ ROLES = {
 
 # The fifteen dashboards. Each has its own card and its own sign-in page: key: (name, page, permission that opens it)
 DOORS = {
-    "owner": ("Owner Command Centre", "/app/owner", "owner.dashboard"), "accounts": ("Accounts", "/app/accounts", "accounts.view"), "sales": ("Sales Manager", "/app/sales", "sales.dashboard"),
-    "field": ("Employee and Field Sales", "/app/sales/me", "order.edit"), "dealer": ("Dealer Portal", "/dealer", "dealer.use"), "purchase": ("Purchase", "/app/purchase", "purchase.dashboard"),
+    "owner": ("Owner Command Centre", "/app/owner", "owner.dashboard"), "accounts": ("Accounts", "/app/accounts", "accounts.view"), "sales": ("Sales CRM", "/app/sales", "sales.dashboard"),
+    "field": ("Field Sales", "/app/sales/me", "order.edit"), "dealer": ("Dealer Portal", "/dealer", "dealer.use"), "purchase": ("Purchase", "/app/purchase", "purchase.dashboard"),
     "inventory": ("Inventory and Warehouse", "/app/inventory", "inventory.dashboard"), "hr": ("HR and Payroll", "/app/hr", "hr.view"), "performance": ("Employee Performance", "/app/performance", "perf.view"),
     "bank": ("Banking and Treasury", "/app/bank", "bank.view"), "make": ("Manufacturing", "/app/make", "make.view"), "service": ("Workshop and Service", "/app/service", "service.view"),
     "marketing": ("Marketing and CRM", "/app/marketing", "marketing.view"), "audit": ("Auditor", "/app/audit", "audit.view"), "system": ("System Administrator", "/app/system", "it.view"), "supplier": ("Supplier Portal", "/supplier", "portal.use")}

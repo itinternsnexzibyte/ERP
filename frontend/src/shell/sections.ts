@@ -28,7 +28,7 @@ const desk = (home: string, key: string, name: string, text: string): [string, D
 /** Which dashboard has this address in its sidebar. */
 export const has = (key: string, path: string) => !!DESKS[key]?.sections.some((s) => s.items.some((x) => { const p = x.to.split('?')[0]; return p === path || (p.split('/').length > 3 && !p.endsWith('/edit') && path.startsWith(`${p}/`)) }))
 export const DESKS: Record<string, Desk> = Object.fromEntries([
-  desk('/app/sales', 'sales', 'Sales', `
+  desk('/app/sales', 'sales', 'Sales CRM', `
     = Sales overview > dashboard
     Sales today > r:daily_sales
     Weekly sales > r:weekly_sales
@@ -147,7 +147,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Visit routes > m:route
     Papers shared > m:share_log`),
 
-  desk('/app/sales/me', 'field', 'Field sales', `
+  desk('/app/sales/me', 'field', 'Field Sales', `
     = My field dashboard > calendar
     Today's visits > sales/visits?tab=plan
     Completed visits > sales/visits?status=completed
@@ -599,8 +599,8 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Marketplace orders > m:market_order
     Marketplace settlements > m:market_settlement
     = Department dashboards > layers
-    Sales manager > go:sales
-    Field sales > go:sales/me
+    Sales CRM > go:sales
+    Field Sales > go:sales/me
     Marketing > go:marketing
     Purchase > go:purchase
     Inventory and warehouse > go:inventory
@@ -656,8 +656,8 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Every change > admin/audit
     = View other dashboards > layers
     Company > go:owner
-    Sales manager > go:sales
-    Field sales > go:sales/me
+    Sales CRM > go:sales
+    Field Sales > go:sales/me
     Marketing > go:marketing
     Purchase > go:purchase
     Inventory and warehouse > go:inventory
