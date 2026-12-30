@@ -64,7 +64,7 @@ def companies(ctx, a, b):
     """Sales of each company this person may work in."""
     E, Z = m.EmployeeProfile, m.Company
     ids = list(ctx.db.scalars(select(E.company_id).join(m.Role, m.Role.id == E.role_id).where(E.user_id == ctx.uid, E.active, m.Role.scope == "all")))
-    if len(ids) < 2 or ctx.role.scope != "all":
+    if not ids or ctx.role.scope != "all":
         return []
     return rows(ctx.db, select(Z.id, Z.name.label("label"), total(I.subtotal).label("value")).outerjoin(I, and_(I.company_id == Z.id, I.invoice_on.between(a, b))).where(Z.id.in_(ids)).group_by(Z.id, Z.name).order_by(total(I.subtotal).desc()))
 

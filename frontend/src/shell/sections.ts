@@ -472,7 +472,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Transfers and new transfer > inventory/transfers
     Waiting for approval > inventory/transfers?status=pending_approval
     Goods in transit > inventory/transfers?status=in_transit
-    Received > inventory/transfers?status=received
+    Received > inventory/transfers?status=completed
     = Picking and packing > list-checks
     Orders to pick > p:Orders to pick@inventory/pick
     Being picked and packed > p:Being picked and packed@inventory/pick
