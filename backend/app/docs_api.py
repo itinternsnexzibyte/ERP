@@ -14,6 +14,7 @@ from .ledger import credit_state
 from .mobile import estimate_of, may_hand_out, shared_paper
 from .nostock import tickets
 from .portal_api import me, my_po, my_rfq
+from .quote_mail import can_mail
 from fastapi import Depends
 
 api = APIRouter(tags=["Documents"])
@@ -90,11 +91,12 @@ def quotation(ctx, x):
         lines.append(sale_line(P, i) | dict(in_stock=got, out_stock=max(i.qty - got, ZERO)))
     waiting = [t for t in tickets(ctx, x) if t.status != "cancelled"]
     return document(ctx, x, f"Quotation for {k.name}", ["draft", "pending_approval", "approved", "sent", "accepted", "converted"], [
-        fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.quote_on, "date"), fact("Valid until", x.valid_until, "date"), fact("Revision", x.revision), fact("Largest discount", x.max_discount_pct, "pct"),
+        fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Customer's e-mail", k.email), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.quote_on, "date"), fact("Valid until", x.valid_until, "date"), fact("Revision", x.revision), fact("Largest discount", x.max_discount_pct, "pct"),
         fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason)], [col("photo", "Photo", "photo"), *SALE[:3], *([col("in_stock", "In stock", "qty"), col("out_stock", "Out of stock", "qty")] if live else []), *SALE[3:]], lines, [
         act(ctx, "submit", "Submit for approval", f"/quotations/{x.id}/submit", s == "draft", "quotation.edit", "primary", icon="send"),
         act(ctx, "edit", "Edit", f"goto:/app/sales/quotations/{x.id}/edit", s == "draft", "quotation.edit"),
-        act(ctx, "send", "Mark as sent", f"/quotations/{x.id}/send", s == "approved" and not old, "quotation.edit", "primary", icon="send"),
+        act(ctx, "send", "E-mail to the customer" if can_mail(k.email) else "Mark as sent", f"/quotations/{x.id}/send", s == "approved" and not old, "quotation.edit", "primary", icon="send"),
+        act(ctx, "mail", "E-mail again", f"/quotations/{x.id}/mail", s == "sent" and not old and settings.mail_ready, "quotation.edit", fields=[F("email", "Customer's e-mail", "email", value=k.email, required=True)], icon="mail"),
         act(ctx, "accept", "Customer accepted", f"/quotations/{x.id}/accept", s == "sent" and not old, "quotation.edit", "primary", icon="check"),
         act(ctx, "decline", "Customer declined", f"/quotations/{x.id}/decline", s == "sent", "quotation.edit", "danger", REASON),
         act(ctx, "convert", "Create sales order", f"/quotations/{x.id}/convert", s == "accepted", "order.edit", "primary", [F("warehouse_id", "Send from", "select", options=whs, required=True), F("deliver_by", "Deliver by", "date"), F("delivery_address", "Delivery address", "textarea", value=next((a.line for a in k.addresses if a.kind == "shipping"), None)), F("customer_ref", "Customer's order number")], icon="shopping-cart"),
@@ -165,8 +167,12 @@ def sales_return(ctx, x):
 @builds("incentive")
 def incentive(ctx, x):
     ctx.check_owner(x.user_id)
-    r = ctx.db.get(m.IncentiveRule, x.rule_id)
-    return document(ctx, x, f"Incentive for {nm(ctx, m.User, x.user_id)}", ["draft", "pending_approval", "approved"], [fact("Achieved", x.achieved, "money"), fact("Of target", x.achievement_pct, "pct"), fact("Rule", r.name), fact("Rate", r.rate_pct, "pct"), fact("Fixed amount", r.fixed_amount, "money")], [], [], totals=[dict(label="Incentive", value=x.amount)])
+    r, t, w, s = ctx.db.get(m.IncentiveRule, x.rule_id), ctx.db.get(m.SalesTarget, x.target_id), x.work or {}, x.status
+    pay = ctx.db.get(m.Record, x.payroll_id) if x.payroll_id else None
+    rows = [dict(id=i, name=e["what"], why=e["why"], value=e["value"]) for i, e in enumerate(w.get("not_counted") or [])] + [dict(id=100 + i, name=e["rule"], why=e["why"], value=None) for i, e in enumerate(w.get("left_out") or [])]
+    return document(ctx, x, f"Incentive for {nm(ctx, m.User, x.user_id)}", ["draft", "pending_approval", "approved", "in_payroll", "paid"], [fact("From", t.starts_on, "date"), fact("To", t.ends_on, "date"), fact("Target", t.target, "money"), fact("Reached", x.achieved, "money"), fact("Of target", x.achievement_pct, "pct"),
+        fact("Rule", w.get("rule") or r.name), fact("Counted on", (w.get("basis") or "revenue").capitalize()), fact("Amount counted", w.get("counted", x.achieved), "money"), fact("Rate", w.get("rate", r.rate_pct), "pct"), fact("Fixed amount", w.get("fixed", r.fixed_amount), "money"), fact("Taken over by payroll", pay.no if pay and ctx.can("hr.view") else "Yes" if pay else None)],
+        [col("name", "Looked at"), col("why", "Why it does not count"), col("value", "Amount", "money")] if rows else [], rows, [act(ctx, "again", "Work out again", f"/targets/{x.target_id}/incentive", s == "rejected", "target.manage", "primary", confirm="The figures are taken again and the incentive goes for approval once more.", icon="refresh-cw")], totals=[dict(label="Incentive", value=x.amount)], pdf=True)
 
 
 @builds("grn")
@@ -253,8 +259,11 @@ def transfer(ctx, x):
 def adjustment(ctx, x):
     P = prods(ctx, x.items)
     cost = ctx.can("stock.cost")
+    back = ctx.db.scalar(select(m.StockAdjustment).where(m.StockAdjustment.reverses_id == x.id, m.StockAdjustment.status != "rejected"))
     return document(ctx, x, f"{x.kind.capitalize()} at {nm(ctx, m.Warehouse, x.warehouse_id)}", ["draft", "pending_approval", "posted"], [fact("Reason", x.reason, "long"), fact("Asked by", nm(ctx, m.User, x.created_by)), fact("Posted", x.posted_at, "datetime")], SKU + [col("qty", "Change", "qty"), col("batch_no", "Batch")] + ([col("unit_cost", "Unit cost", "money"), col("value", "Value", "money")] if cost else []),
-        [pl(P, i, qty=i.qty, batch_no=i.batch_no, **(dict(unit_cost=i.unit_cost, value=i.qty * i.unit_cost) if cost else {})) for i in x.items], [], [link_to(ctx.db.get(m.StockAudit, x.audit_id), "Stock count")] if x.audit_id else [], flags=[dict(tone="info", text="Stock changes only after approval.") if x.status == "pending_approval" else None])
+        [pl(P, i, qty=i.qty, batch_no=i.batch_no, **(dict(unit_cost=i.unit_cost, value=i.qty * i.unit_cost) if cost else {})) for i in x.items],
+        [act(ctx, "reverse", "Reverse", f"/adjustments/{x.id}/reverse", x.status == "posted" and not x.reverses_id and not back, "adjust.edit", "danger", [F("reason", "Reason", "textarea", required=True)], confirm="The opposite movement is asked for. It needs an approval too.", icon="undo-2")],
+        [*([link_to(ctx.db.get(m.StockAudit, x.audit_id), "Stock count")] if x.audit_id else []), *([link_to(ctx.db.get(m.StockAdjustment, x.reverses_id), "Takes back")] if x.reverses_id else []), *([link_to(back, "Reversal")] if back else [])], flags=[dict(tone="info", text="Stock changes only after approval.") if x.status == "pending_approval" else None])
 
 
 @builds("count")
@@ -262,14 +271,14 @@ def count(ctx, x):
     P, s = prods(ctx, x.items), x.status
     ctx.check_wh(x.warehouse_id)
     show = s != "counting"  # counters do not see the system figure while counting
-    cols = SKU + ([col("system_qty", "System", "qty")] if show else []) + [col("counted", "Counted", "qty")] + ([col("diff", "Difference", "qty")] if show else []) + ([col("first_count", "First count", "qty")] if x.round_no > 1 else [])
+    cols = SKU + ([col("system_qty", "System", "qty")] if show else []) + [col("counted", "Counted", "qty")] + ([col("diff", "Difference", "qty"), col("pct", "Variance", "pct"), col("reason", "Reason")] if show else []) + ([col("first_count", "First count", "qty")] if x.round_no > 1 else [])
     todo = [i for i in x.items if x.round_no == 1 or i.first_count is not None]
     rows = [dict(id=i.id, name=P[i.product_id].name, sku=P[i.product_id].sku, counted=i.counted, scan=P[i.product_id].barcode or P[i.product_id].sku) for i in todo]
     grid = F("lines", "Counted quantities", "lines", columns=[col("sku", "SKU"), col("name", "Product"), F("counted", "Counted", "number")], rows=rows, scan=True, key="id")
     return document(ctx, x, f"Count at {nm(ctx, m.Warehouse, x.warehouse_id)}", ["counting", "review", "approval", "closed"], [fact("Covers", x.scope), fact("Counted by", nm(ctx, m.User, x.assigned_to)), fact("Round", x.round_no), fact("Lines", len(x.items)), fact("Counted so far", sum(1 for i in x.items if i.counted is not None))], cols,
-        [pl(P, i, counted=i.counted, first_count=i.first_count, **(dict(system_qty=i.system_qty, diff=None if i.counted is None else i.counted - i.system_qty) if show else {})) for i in x.items], [
+        [pl(P, i, counted=i.counted, first_count=i.first_count, **(dict(system_qty=i.system_qty, diff=None if i.counted is None else i.counted - i.system_qty, pct=None if i.counted is None or not i.system_qty else round((i.counted - i.system_qty) / i.system_qty * 100, 2), reason=i.reason) if show else {})) for i in x.items], [
         act(ctx, "save", "Enter counts", f"/counts/{x.id}/save", s == "counting", "count.edit", "primary", [grid, F("finish", "This count is finished", "bool")], icon="list-checks"),
-        act(ctx, "adjust", "Correct the stock", f"/counts/{x.id}/adjust", s == "review" and (x.assigned_to != ctx.uid or ctx.boss), "adjust.edit", "primary", confirm="An adjustment is created for approval.", icon="check"),
+        act(ctx, "adjust", "Correct the stock", f"/counts/{x.id}/adjust", s == "review" and (x.assigned_to != ctx.uid or ctx.boss), "adjust.edit", "primary", [F("lines", "Why does each one differ?", "lines", columns=[col("sku", "SKU"), col("name", "Product"), col("system", "System", "qty"), col("found", "Counted", "qty"), F("reason", "Reason", "text")], rows=[dict(id=i.id, name=P[i.product_id].name, sku=P[i.product_id].sku, system=i.system_qty, found=i.counted) for i in x.items if i.counted is not None and i.counted != i.system_qty], key="id"), F("reason", "The same reason for the others", hint="An adjustment is created and waits for approval.")], icon="check"),
         act(ctx, "recount", "Count again", f"/counts/{x.id}/recount", s == "review", "adjust.edit", icon="refresh-cw")], [link_to(a, "Adjustment") for a in find(ctx, m.StockAdjustment, m.StockAdjustment.audit_id == x.id)], pdf=show)
 
 
@@ -340,11 +349,13 @@ def po(ctx, x):
     live = s in ("sent", "clarification", "confirmed", "partially_received")
     due = x.promised_on or x.expected_on
     V = m.PurchaseOrderRevision
+    from .purchase_desk import rate_jumps
+    odd = rate_jumps(ctx, x) if s in ("draft", "pending_approval") else []
     revs = [dict(revision=r.revision, reason=r.reason, total=r.snapshot.get("total"), created_at=r.created_at) for r in find(ctx, V, V.po_id == x.id)]
     d = document(ctx, x, f"Order to {nm(ctx, m.Supplier, x.supplier_id)}", ["draft", "pending_approval", "sent", "confirmed", "partially_received", "fully_received", "closed"], [fact("Supplier", nm(ctx, m.Supplier, x.supplier_id), link=f"/app/purchase/suppliers/{x.supplier_id}"), fact("Buyer", nm(ctx, m.User, x.buyer_id)), fact("Deliver to", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Date", x.order_on, "date"), fact("Asked for", x.expected_on, "date"),
-        fact("Supplier promised", x.promised_on, "date"), fact("Revision", x.revision), fact("Credit days", x.payment_days), fact("Terms", x.terms, "long"), fact("Supplier's note", x.supplier_note, "long"), fact("Cancelled because", x.cancel_reason)], PO_COLS, po_lines(P, x), [
-        act(ctx, "submit", "Submit for approval", f"/purchase-orders/{x.id}/submit", s == "draft", "po.edit", "primary", icon="send"),
-        act(ctx, "edit", "Edit", f"goto:/app/purchase/orders/{x.id}/edit", s == "draft" and not (x.requisition_id or x.rfq_id), "po.edit"),
+        fact("Supplier promised", x.promised_on, "date"), fact("Revision", x.revision), fact("Credit days", x.payment_days), fact("Terms", x.terms, "long"), fact("Supplier's note", x.supplier_note, "long"), fact("Why the rate differs", x.rate_reason, "long"), fact("Cancelled because", x.cancel_reason)], PO_COLS, po_lines(P, x), [
+        act(ctx, "submit", "Submit for approval", f"/purchase-orders/{x.id}/submit", s == "draft", "po.edit", "primary", [F("reason", "Why the rate differs", "textarea", required=True, value=x.rate_reason)] if odd else (), icon="send"),
+        act(ctx, "edit", "Edit", f"goto:/app/purchase/orders/{x.id}/edit", s == "draft" and not x.rfq_id, "po.edit"),
         act(ctx, "receive", "Receive goods", f"goto:/app/inventory/receipts/new?po={x.id}", live, "grn.edit", "primary", icon="package-check"),
         act(ctx, "invoice", "Enter supplier invoice", f"goto:/app/purchase/invoices/new?po={x.id}", s in ("partially_received", "fully_received", "closed"), "pinvoice.match", icon="receipt-text"),
         act(ctx, "amend", "Amend", f"/purchase-orders/{x.id}/amend", live, "po.edit", fields=[F("lines", "New quantity and rate", "lines", columns=[col("name", "Product"), col("received", "Received", "qty"), F("qty", "Quantity", "number"), F("unit_price", "Rate", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, received=i.received, qty=i.qty, unit_price=i.unit_price) for i in x.items]), F("expected_on", "Expected on", "date", value=x.expected_on), *REASON]),
@@ -354,6 +365,8 @@ def po(ctx, x):
         [dict(label="Goods", value=x.subtotal), dict(label="GST", value=x.tax), *([dict(label="Freight", value=x.freight)] if x.freight else []), *([dict(label="Other charges", value=x.other_charges)] if x.other_charges else []), dict(label="Total", value=x.total)],
         [shipments(ctx, x), dict(title="Earlier versions", columns=[col("revision", "Revision", "qty"), col("total", "Total", "money"), col("reason", "Why it changed"), col("created_at", "Changed", "datetime")], rows=revs) if revs else None], True,
         [dict(tone="bad", text=f"{(date.today() - due).days} days late.") if live and due and due < date.today() else None, dict(tone="warn", text="The supplier has a question. See messages.") if s == "clarification" else None])
+    if odd:
+        d["flags"].append(dict(tone="warn", text=f"Rate differs, so a manager has to approve. {'; '.join(odd)}."))
     return {**d, "chat": {"post": "/messages", "suppliers": [dict(id=x.supplier_id, name=nm(ctx, m.Supplier, x.supplier_id))] if x.sent_at else [], "messages": messages(ctx, "po", x.id)}}
 
 
@@ -412,7 +425,7 @@ def build(ctx, kind, id):
     d = BUILD[kind](ctx, x)
     if kind in ("quotation", "order", "po", "requisition") and x.status == "draft":
         # what the builder screen needs to reopen a draft
-        d["edit"] = {**{c.key: getattr(x, c.key) for c in x.__table__.columns if c.key not in ("company_id", "created_by", "updated_by")},
+        d["edit"] = {**{c.key: getattr(x, c.key) for c in x.__table__.columns if c.key not in ("company_id", "created_by", "updated_by", "confirm_key")},
                      "items": [{k: getattr(i, k) for k in ("product_id", "qty", "unit_price", "discount_pct", "tax_rate") if hasattr(i, k)} for i in x.items]}
     return d
 
@@ -511,6 +524,14 @@ def signature_on(ctx, kind, id):
     return data, a.created_at
 
 
+def quotation_file(ctx, x):
+    from .quote_pdf import quotation_pdf
+    units = dict(ctx.db.execute(select(m.ProductUnit.id, m.ProductUnit.code)).all())
+    H = m.ProductPhoto
+    pics = dict(ctx.db.execute(select(H.product_id, H.data).where(H.product_id.in_([i.product_id for i in x.items]))).all())
+    return quotation_pdf(ctx.company, x, ctx.db.get(m.Customer, x.customer_id), ctx.db.get(m.User, x.owner_id), prods(ctx, x.items), units, pics, signature_on(ctx, "quotation", x.id))
+
+
 def make_pdf(ctx, kind, id):
     from .export import attach
     from .pdf import document_pdf
@@ -534,11 +555,7 @@ def make_pdf(ctx, kind, id):
         party = ctx.db.get(m.Supplier, x.supplier_id)
     name = d["no"].replace("/", "-")
     if kind == "quotation":
-        from .quote_pdf import quotation_pdf
-        units = dict(ctx.db.execute(select(m.ProductUnit.id, m.ProductUnit.code)).all())
-        H = m.ProductPhoto
-        pics = dict(ctx.db.execute(select(H.product_id, H.data).where(H.product_id.in_([i.product_id for i in x.items]))).all())
-        return attach(quotation_pdf(ctx.company, x, party, ctx.db.get(m.User, x.owner_id), prods(ctx, x.items), units, pics, signature_on(ctx, kind, id)), f"{name}.pdf", "application/pdf")
+        return attach(quotation_file(ctx, x), f"{name}.pdf", "application/pdf")
     return attach(document_pdf(ctx.company, d, party, signature_on(ctx, kind, id) if kind == "estimate" else None), f"{name}.pdf", "application/pdf")
 
 

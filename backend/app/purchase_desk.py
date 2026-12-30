@@ -2,7 +2,7 @@
 M04 prices, M07 credit, M08 purchase, M09 payables, M10 stock. Nothing here changes stock."""
 from datetime import date, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from sqlalchemy import and_, func, or_, select
 
 from . import models as m, stock
@@ -51,8 +51,9 @@ def bought(ctx, ids, months=12):
 def guidance(lines):
     """The rate to expect in 30 days: a straight line through past purchases. It is arithmetic on your own records, and only advice.
     Confidence is about how many purchases there are and how far they lie from the line."""
+    # Fewer than three purchases say nothing about where a rate is going, so none is guessed.
     if not lines:
-        return dict(last=None, supplier=None, last_on=None, before=None, trend=None, expect=None, confidence=None, times=0)
+        return dict(last=None, supplier=None, last_on=None, before=None, trend=None, expect=None, confidence=None, times=0, last_qty=None, last_value=None)
     last, ys = lines[-1], [float(x["rate"]) for x in lines]
     xs, k = [(x["order_on"] - lines[0]["order_on"]).days for x in lines], len(lines)
     mx, my = sum(xs) / k, sum(ys) / k
@@ -63,7 +64,7 @@ def guidance(lines):
     miss = (sum((y - my - slope * (x - mx)) ** 2 for x, y in zip(xs, ys)) / k) ** 0.5 / my if my else 1
     sure = "high" if k >= 6 and miss <= 0.05 else "medium" if k >= 3 and miss <= 0.12 else "low"
     before = ys[-2] if k > 1 else None
-    return dict(last=last["rate"], supplier=last["supplier"], last_on=last["order_on"], before=before, times=k, expect=round(guess, 2), confidence=sure,
+    return dict(last=last["rate"], supplier=last["supplier"], last_on=last["order_on"], before=before, times=k, last_qty=last["qty"], last_value=last["value"], expect=round(guess, 2) if k >= 3 else None, confidence=sure if k >= 3 else None,
                 trend=None if before is None else "up" if ys[-1] > before else "down" if ys[-1] < before else "same")
 
 
@@ -92,14 +93,25 @@ def rate_history(id: int, ctx: Ctx = buyer):
     return dict(id=p.id, sku=p.sku, name=p.name, sells=price_for(ctx, p, None, 1) or None, **guidance(bought(ctx, [id])[id]), suppliers=sorted(who.values(), key=lambda s: -s["value"]), items=past[::-1][:60])
 
 
-def rate_jumps(ctx, o):
-    """Lines of an order whose rate is far from the last one paid."""
-    limit, out = D(str(ctx.setting("rate_alert_pct"))), []
+def rate_jumps(ctx, o, only=None):
+    """Lines whose rate nobody agreed: it differs from the supplier's agreed rate or, where there is none, is far from the last one paid.
+    The rates of a quotation that was chosen and approved are agreed rates too."""
+    limit, out, X, Q = D(str(ctx.setting("rate_alert_pct"))), [], m.SupplierProduct, m.SupplierQuotationItem
     for i in o.items:
-        was = ctx.db.scalar(select(OI.amount / OI.qty).join(O, O.id == OI.po_id).where(O.company_id == ctx.cid, OI.product_id == i.product_id, OI.qty > 0, O.id != o.id, O.status.not_in(("draft", "pending_approval", "cancelled"))).order_by(O.order_on.desc(), O.id.desc()).limit(1))
+        if only is not None and i.id not in only:
+            continue
         rate = i.amount / i.qty if i.qty else ZERO
+        name = lambda: ctx.db.scalar(select(P.name).where(P.id == i.product_id))
+        near = lambda x: abs(rate - x) <= D("0.01")
+        if o.quotation_id and any(q.qty and near(q.amount / q.qty) for q in ctx.db.scalars(select(Q).where(Q.quotation_id == o.quotation_id, Q.product_id == i.product_id))):
+            continue
+        if agreed := ctx.db.scalar(select(X.rate).where(X.company_id == ctx.cid, X.supplier_id == o.supplier_id, X.product_id == i.product_id)):
+            if not near(agreed):
+                out.append(f"{name()}: {rate:,.2f}, agreed {agreed:,.2f}")
+            continue
+        was = ctx.db.scalar(select(OI.amount / OI.qty).join(O, O.id == OI.po_id).where(O.company_id == ctx.cid, OI.product_id == i.product_id, OI.qty > 0, O.id != o.id, O.status.not_in(("draft", "pending_approval", "cancelled"))).order_by(O.order_on.desc(), O.id.desc()).limit(1))
         if was and abs(rate - was) * 100 > limit * was:
-            out.append(f"{ctx.db.scalar(select(P.name).where(P.id == i.product_id))}: {rate:,.2f}, last time {was:,.2f}")
+            out.append(f"{name()}: {rate:,.2f}, last time {was:,.2f}")
     return out
 
 
@@ -139,21 +151,49 @@ def payables(ctx):  # M09, M07
 def reorder(ctx):  # M10
     all_ = stock.suggestions(ctx)
     buy = [x for x in all_ if x["suggested"] > 0]
-    return dict(count=len(buy), short=sum(1 for x in all_ if x["unmet"] > 0), rows=[{k: x[k] for k in ("product_id", "warehouse_id", "name", "warehouse", "free", "reorder_level", "max_stock", "unmet", "suggested")} for x in buy[:4]])
+    return dict(count=len(buy), short=sum(1 for x in all_ if x["unmet"] > 0), rows=[{k: x[k] for k in ("product_id", "warehouse_id", "name", "warehouse", "free", "min_stock", "reorder_level", "max_stock", "unmet", "suggested")} for x in buy[:4]])
+
+
+def activity(ctx):  # M08
+    """The last things that happened to requisitions, orders, receipts, supplier invoices and returns."""
+    H, own = m.StatusHistory, mine(ctx, O.buyer_id, O.created_by)
+    ours = select(O.id).where(O.company_id == ctx.cid, *own)
+    seen = or_(*[and_(H.doc_type == k, H.doc_id.in_(q)) for k, q in (("requisition", select(PR.id).where(PR.company_id == ctx.cid, *mine(ctx, PR.requested_by, PR.assigned_to))), ("po", ours), ("grn", select(G.id).where(G.po_id.in_(ours))), ("supplier_invoice", select(V.id).where(V.po_id.in_(ours))), ("purchase_return", select(m.PurchaseReturn.id).where(m.PurchaseReturn.po_id.in_(ours))))])
+    out, of = [], {"requisition": PR, "po": O, "grn": G, "supplier_invoice": V, "purchase_return": m.PurchaseReturn}
+    for x in ctx.db.execute(select(H.doc_type, H.doc_id, H.to_status, H.at, m.User.name).outerjoin(m.User, m.User.id == H.user_id).where(H.company_id == ctx.cid, seen).order_by(H.id.desc()).limit(6)):
+        out.append(dict(kind=x.doc_type, no=ctx.db.scalar(select(of[x.doc_type].no).where(of[x.doc_type].id == x.doc_id)), status=x.to_status, at=x.at, by=x.name, link=f"/app/doc/{x.doc_type}/{x.doc_id}"))
+    return out
 
 
 @api.get("/dashboards/purchase")
 def purchase(period: str = "month", ctx: Ctx = buyer):
     a, b, _, _ = span(period)
-    return {"from": a, "to": b, "requisitions": requisition_queue(ctx), "orders": order_book(ctx), "prices": price_rows(ctx), "goods": goods_in(ctx, a, b), "matching": matching(ctx), "payables": payables(ctx), "reorder": reorder(ctx)}
+    return {"from": a, "to": b, "requisitions": requisition_queue(ctx), "orders": order_book(ctx), "prices": price_rows(ctx), "goods": goods_in(ctx, a, b), "matching": matching(ctx), "payables": payables(ctx), "reorder": reorder(ctx), "activity": activity(ctx)}
 
 
 @api.get("/suppliers/{id}/ledger")
-def supplier_ledger(id: int, ctx: Ctx = need("supplier.view", "accounts.view")):
-    """M09: every bill, payment and debit of a supplier in date order, with the balance we owe after each."""
-    s, E, L = ctx.get(S, id), m.JournalEntry, m.JournalLine
-    left, out = ZERO, []
-    for x in ctx.db.execute(select(L.id, E.entry_on, E.memo, E.ref_no, L.debit, L.credit).join(E, E.id == L.entry_id).where(E.company_id == ctx.cid, L.account == "Payables", L.party == s.name).order_by(E.entry_on, L.id)):
+def supplier_ledger(id: int, export: str = "", start: date | None = Query(None, alias="from"), end: date | None = Query(None, alias="to"), ctx: Ctx = need("supplier.view", "accounts.view")):
+    """M09: every bill, payment and debit of a supplier in date order, with the balance we owe after each. Also as a statement PDF.
+    Entries are found through their documents, so that a supplier who changes name keeps the ledger."""
+    s, E, L, Y, B, X = ctx.get(S, id), m.JournalEntry, m.JournalLine, m.SupplierPayment, m.PurchaseReturn, m.Record
+    known = {"supplier_invoice": select(V.id).where(V.supplier_id == id), "payment": select(Y.id).where(Y.supplier_id == id), "purchase_return": select(B.id).where(B.supplier_id == id)}
+    forms = ("note", "tds")
+    theirs = or_(*[and_(E.ref_type == k, E.ref_id.in_(q)) for k, q in known.items()], and_(E.ref_type.in_(forms), E.ref_id.in_(select(X.id).where(X.supplier_id == id))), and_(E.ref_type.not_in((*known, *forms)), L.party == s.name))
+    left, opening, closing, out = ZERO, ZERO, ZERO, []
+    for x in ctx.db.execute(select(L.id, E.entry_on, E.memo, E.ref_no, E.ref_type, E.ref_id, L.debit, L.credit).join(E, E.id == L.entry_id).where(E.company_id == ctx.cid, L.account == "Payables", theirs).order_by(E.entry_on, L.id)):
         left += x.credit - x.debit
-        out.append(dict(id=x.id, date=x.entry_on, what=x.memo, no=x.ref_no, billed=x.credit, paid=x.debit, balance=left))
-    return {"balance": left, "items": out[::-1]}
+        if start and x.entry_on < start:
+            opening = left
+        if not end or x.entry_on <= end:
+            closing = left
+            if not start or x.entry_on >= start:
+                out.append(dict(id=x.id, date=x.entry_on, what=x.memo, no=x.ref_no, billed=x.credit, paid=x.debit, balance=left, link=f"/app/doc/{x.ref_type}/{x.ref_id}" if x.ref_type in ("supplier_invoice", "purchase_return") else None))
+    if export:
+        from types import SimpleNamespace
+
+        from .export import table_file
+        cols = [SimpleNamespace(key=a, label=b, kind=c) for a, b, c in (("date", "Date", "date"), ("what", "Entry", "text"), ("no", "Number", "text"), ("billed", "Billed", "money"), ("paid", "Paid or debited", "money"), ("balance", "Balance", "money"))]
+        ends = lambda what, on, v: dict(date=on, what=what, no="", billed=None, paid=None, balance=v)
+        ctx.db.add(m.AuditLog(company_id=ctx.cid, user_id=ctx.uid, action="download", entity="supplier_statement", entity_id=id, changes={"file": "statement", "supplier": s.name}))
+        return table_file(f"Statement of {s.name}", cols, [ends("Opening balance", start, opening), *out, ends("Closing balance", end or date.today(), closing)], "pdf", ctx.company.name)
+    return {"balance": left, "opening": opening, "closing": closing, "items": out[::-1]}

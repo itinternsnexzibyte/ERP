@@ -10,8 +10,8 @@ SOURCES = ["Website", "Referral", "Walk-in", "Phone enquiry", "WhatsApp", "Exhib
 UNITS = [("NOS", "Numbers"), ("KG", "Kilograms"), ("MTR", "Metres"), ("LTR", "Litres"), ("BOX", "Box"), ("PKT", "Packet"), ("SET", "Set"), ("ROLL", "Roll"), ("BAG", "Bag")]
 # Starting approval limits. The owner changes them in Settings. Quotation and order limits are discount percentages.
 RULES = [("quotation", 1, 5, "sales_manager"), ("quotation", 2, 15, "owner"), ("order", 1, 5, "sales_manager"), ("order", 2, 15, "owner"), ("requisition", 1, 0, "purchase_manager"), ("rfq", 1, 0, "purchase_manager"),
-         ("po", 1, 50000, "purchase_manager"), ("po", 2, 500000, "owner"), ("transfer", 1, 100000, "inventory_manager"), ("adjustment", 1, 0, "inventory_manager"), ("purchase_return", 1, 0, "purchase_manager"), ("incentive", 1, 0, "owner"),
-         ("voucher", 1, 50000, "owner"), ("expense", 1, 0, "accountant"), ("expense", 2, 25000, "owner"), ("note", 1, 0, "owner"), ("budget", 1, 0, "owner"), ("payroll", 1, 0, "owner"), ("price_change", 1, 0, "owner"), ("leave", 1, 0, "hr_manager")]
+         ("po", 1, 50000, "purchase_manager"), ("po", 2, 500000, "owner"), ("transfer", 1, 100000, "inventory_manager"), ("adjustment", 1, 0, "inventory_manager"), ("purchase_return", 1, 0, "purchase_manager"), ("incentive", 1, 0, "sales_manager"), ("incentive", 2, 0, "hr_manager"), ("incentive", 3, 0, "accounts_manager"), ("clawback", 1, 0, "sales_manager"), ("clawback", 2, 0, "hr_manager"), ("attribution", 1, 0, "sales_manager"), ("bank_recon", 1, 0, "accounts_manager"),
+         ("voucher", 1, 50000, "owner"), ("expense", 1, 0, "accountant"), ("expense", 2, 25000, "owner"), ("note", 1, 0, "owner"), ("budget", 1, 0, "owner"), ("payroll", 1, 0, "owner"), ("pay_item", 1, 0, "hr_manager"), ("staff_loan", 1, 0, "owner"), ("price_change", 1, 0, "owner"), ("leave", 1, 0, "hr_manager")]
 
 
 def sync_access(db):

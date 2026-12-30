@@ -8,7 +8,7 @@ from urllib.parse import quote
 from sqlalchemy import func, or_, select
 
 from . import models as m, stock
-from .books import AR, INTERCO, LABOUR, PARTS, WIP, customer, make_bill, ref
+from .books import AR, INTERCO, customer, make_bill, ref
 from .core import D, ZERO, col, digest, emit, fail, notify, now, r2, r3, set_status
 from .engine import R, find, make, post_once
 from .ledger import ADJ, IN_TAX, INV, OUT_TAX, SALES, journal
@@ -22,151 +22,7 @@ def pname(ctx, id):
     return ctx.db.scalar(select(m.Product.name).where(m.Product.id == id)) or ""
 
 
-# ---------------------------------------------------------------- production
-def needs(ctx, bom, qty):
-    """Material for a quantity of the finished product, with the scrap allowance."""
-    out, base = {}, D(str(bom.qty or 1))
-    for l in bom.data.get("lines") or []:
-        out[l["product_id"]] = out.get(l["product_id"], ZERO) + r3(D(str(l["qty"])) * D(qty) / base * (1 + D(str(l.get("scrap") or 0)) / 100))
-    return out
-
-
-def bom_of(ctx, x):
-    b = ctx.db.get(R, x.parent_id) if x.parent_id else None
-    if not b or b.kind != "bom":
-        b = next(iter(find(ctx, "bom", R.product_id == x.product_id, R.status == "approved", limit=1)), None)
-    return b or fail("This product has no approved bill of materials.")
-
-
-def shortage(ctx, x):
-    need_ = needs(ctx, bom_of(ctx, x), x.qty)
-    free, inc = stock.available(ctx.db, ctx.cid, list(need_), x.warehouse_id), stock.incoming(ctx.db, ctx.cid, list(need_), x.warehouse_id)
-    names = dict(ctx.db.execute(select(m.Product.id, m.Product.name).where(m.Product.id.in_(need_))).all())
-    return [dict(id=p, product_id=p, name=names[p], need=float(q), free=float(free[p]), incoming=float(inc[p]), short=float(max(q - free[p] - inc[p], ZERO))) for p, q in need_.items()]
-
-
-def material_panel(ctx, x):
-    if x.status in ("completed", "cancelled", "closed") or not x.qty:
-        return []
-    try:
-        return [dict(title="Material needed", columns=[col("name", "Material"), col("need", "Needed", "qty"), col("free", "Free", "qty"), col("incoming", "Coming", "qty"), col("short", "Short", "qty")], rows=shortage(ctx, x))]
-    except Exception:
-        return []
-
-
-def raise_requisition(ctx, x, _):
-    from .purchase_api import next_no
-    short = [r for r in shortage(ctx, x) if r["short"] > 0]
-    if not short:
-        fail("Nothing is short.")
-    q = m.PurchaseRequisition(company_id=ctx.cid, no=next_no(ctx, "PR"), source="production", requested_by=ctx.uid, warehouse_id=x.warehouse_id, required_on=x.due_on, status="draft", justification=f"Material for {x.no}", amount=ZERO, priority="high")
-    for r in short:
-        cost = ctx.db.scalar(select(m.Product.standard_cost).where(m.Product.id == r["product_id"])) or ZERO
-        q.items.append(m.PurchaseRequisitionItem(product_id=r["product_id"], qty=D(str(r["short"])), ordered=ZERO, est_rate=cost))
-        q.amount += r2(cost * D(str(r["short"])))
-    ctx.db.add(q)
-    ctx.db.flush()
-    set_status(ctx, q, "draft")
-    add(x, requisition=q.no)
-    notify(ctx, f"Material short for {x.no}", f"{len(short)} item(s) on {q.no}", f"/app/doc/requisition/{q.id}", "warn", perm="pr.edit")
-
-
-def plan_to_order(ctx, x, _):
-    b = bom_of(ctx, x)
-    w = make(ctx, "work_order", title=x.title or pname(ctx, x.product_id), product_id=x.product_id, parent_id=b.id, qty=x.qty, warehouse_id=x.warehouse_id, due_on=x.due_on, on_date=date.today(), plan=x.no)
-    return {"open": f"/app/doc/work_order/{w.id}"}
-
-
-def issue_material(ctx, x, given):
-    qty = D(given.get("for_qty") or x.qty)
-    done = D(str(x.data.get("issued_for") or 0))
-    if done + qty > x.qty:
-        fail("Material for more than the ordered quantity cannot be issued. Use a return or a new order for rework.")
-    n, total = len(x.data.get("issues") or []) + 1, ZERO
-    for p, q in needs(ctx, bom_of(ctx, x), qty).items():
-        total += stock.move(ctx, warehouse_id=x.warehouse_id, product_id=p, qty=-q, kind="production_out", ref=ref(x), key=f"wo:{x.id}:{n}:{p}")
-    journal(ctx, ref(x), f"wo:{x.id}:issue:{n}", [(WIP, total, 0, x.no), (INV, 0, total, None)], f"Material for {x.no}")
-    add(x, issued_for=done + qty, material_amount=r2(D(str(x.data.get("material_amount") or 0)) + total), issues=[*(x.data.get("issues") or []), dict(on=date.today().isoformat(), qty=float(qty), value=float(total))])
-
-
-def progress(ctx, x, given):
-    c = ctx.db.get(R, given["centre"]) if given.get("centre") else None
-    cost = r2(D(str((c.data if c else {}).get("rate") or 0)) * D(given.get("minutes") or 0) / 60)
-    log = [*(x.data.get("log") or []), dict(on=date.today().isoformat(), stage=given["stage"], by=ctx.user.name, good=float(given.get("good") or 0), rejected=float(given.get("rejected") or 0), rework=float(given.get("rework") or 0), minutes=float(given.get("minutes") or 0), cost=float(cost), note=given.get("note"))]
-    if cost:
-        journal(ctx, ref(x), f"wo:{x.id}:labour:{len(log)}", [(WIP, cost, 0, x.no), (LABOUR, 0, cost, None)], f"Labour on {x.no}")
-    add(x, log=log, labour_amount=r2(D(str(x.data.get("labour_amount") or 0)) + cost), stage=given["stage"])
-
-
-def receive_finished(ctx, x, given):
-    if D(str(x.data.get("received") or 0)) + given["good"] > x.qty:
-        fail("This is more than was ordered.")
-    if not x.data.get("issued_for"):
-        fail("Issue the material first.")
-    spent = D(str(x.data.get("material_amount") or 0)) + D(str(x.data.get("labour_amount") or 0)) - D(str(x.data.get("finished_amount") or 0))
-    left = x.qty - D(str(x.data.get("received") or 0))
-    last = given["good"] == left
-    value, n = spent if last else r2(spent * given["good"] / left), len(x.data.get("receipts") or []) + 1
-    posted = stock.move(ctx, warehouse_id=x.warehouse_id, product_id=x.product_id, qty=given["good"], kind="production_in", ref=ref(x), key=f"wo:{x.id}:in:{n}", unit_cost=value / given["good"])
-    journal(ctx, ref(x), f"wo:{x.id}:in:{n}", [(INV, posted, 0, None), (ADJ, max(value - posted, ZERO), max(posted - value, ZERO), None), (WIP, 0, value, x.no)], f"Finished goods from {x.no}")
-    add(x, received=D(str(x.data.get("received") or 0)) + given["good"], finished_amount=D(str(x.data.get("finished_amount") or 0)) + value, receipts=[*(x.data.get("receipts") or []), dict(on=date.today().isoformat(), qty=float(given["good"]), value=float(value))])
-    if last:
-        x.posted_at = now()
-        set_status(ctx, x, "completed")
-
-
-def close_short(ctx, x, given):
-    """Stop early. What is still in progress and not turned into goods is written off, not hidden."""
-    left = r2(D(str(x.data.get("material_amount") or 0)) + D(str(x.data.get("labour_amount") or 0)) - D(str(x.data.get("finished_amount") or 0)))
-    if left > 0:
-        journal(ctx, ref(x), f"wo:{x.id}:loss", [(ADJ, left, 0, None), (WIP, 0, left, x.no)], f"Written off on {x.no}: {given['reason']}")
-        add(x, written_off_amount=left)
-
-
-def work_panels(ctx, x):
-    D_, log = x.data, x.data.get("log") or []
-    cost = [("Material", D_.get("material_amount")), ("Labour", D_.get("labour_amount")), ("Moved to finished goods", D_.get("finished_amount"))]
-    std = None
-    b = ctx.db.get(R, x.parent_id) if x.parent_id else None
-    if b and b.kind == "bom" and x.qty:
-        P = dict(ctx.db.execute(select(m.Product.id, m.Product.standard_cost).where(m.Product.id.in_([l["product_id"] for l in b.data.get("lines") or []]))).all())
-        std = float(sum((q * (P.get(p) or 0) for p, q in needs(ctx, b, x.qty).items()), ZERO))
-        cost += [("Standard material", round(std, 2)), ("Difference from standard", round((D_.get("material_amount") or 0) - std, 2))]
-    return [*material_panel(ctx, x), dict(title="Cost sheet", columns=[col("name", "Cost"), col("value", "Amount", "money")], rows=[dict(id=i, name=a, value=b or 0) for i, (a, b) in enumerate(cost)]),
-            dict(title="Stages", columns=[col("on", "Date", "date"), col("stage", "Stage"), col("by", "By", "person"), col("good", "Good", "qty"), col("rejected", "Rejected", "qty"), col("rework", "Rework", "qty"), col("minutes", "Minutes", "qty"), col("cost", "Cost", "money")], rows=[dict(id=i, **l) for i, l in enumerate(log)]) if log else None]
-
-
 # ---------------------------------------------------------------- service and warranty
-def job_total(ctx, x):
-    parts = sum((r2(D(str(l["qty"])) * D(str(l.get("price") or 0))) for l in x.data.get("lines") or [] if not l.get("free")), ZERO)
-    x.amount = ZERO if x.data.get("under_warranty") else parts + r2(x.data.get("labour")) + r2(x.data.get("visit_charge"))
-
-
-def open_job(ctx, x, given):
-    under = bool(find(ctx, "warranty", R.customer_id == x.customer_id, R.product_id == x.product_id, R.status == "active", R.due_on >= date.today(), limit=1)) if x.product_id and x.customer_id else False
-    j = make(ctx, "job_card", title=x.title, customer_id=x.customer_id, product_id=x.product_id, parent_id=x.id, user_id=given.get("technician"), on_date=date.today(), serial=x.data.get("serial"), under_warranty=under, problem=x.data.get("problem"), tax_rate=18)
-    notify(ctx, f"New job {j.no}", x.title or "", f"/app/doc/job_card/{j.id}", users=[j.user_id])
-    return {"open": f"/app/doc/job_card/{j.id}"}
-
-
-def finish_job(ctx, x, _):
-    total = ZERO
-    for n, l in enumerate(x.data.get("lines") or []):
-        total += stock.move(ctx, warehouse_id=x.warehouse_id or fail("Choose the warehouse the parts come from."), product_id=l["product_id"], qty=-D(str(l["qty"])), kind="service_part", ref=ref(x), key=f"job:{x.id}:{n}")
-    journal(ctx, ref(x), f"job:{x.id}", [(PARTS, total, 0, None), (INV, 0, total, None)], f"Parts for {x.no}")
-    add(x, parts_cost_amount=total, finished_on=date.today().isoformat())
-    if x.parent_id and (p := ctx.db.get(R, x.parent_id)) and p.kind == "service_request" and p.status != "resolved":
-        set_status(ctx, p, "resolved", x.no)
-
-
-def bill_job(ctx, x, _):
-    if not x.amount:
-        fail("There is nothing to charge on this job. Close it instead.")
-    i = make_bill(ctx, customer(ctx, x), x.amount, x.data.get("tax_rate") or 0, f"Service job {x.no}: {x.title or ''}")
-    x.invoice_id = i.id
-    return {"open": f"/app/doc/invoice/{i.id}"}
-
-
 def warranty_end(ctx, x):
     if not x.due_on and x.on_date:
         r = next(iter(find(ctx, "warranty_rule", R.product_id == x.product_id, R.status == "active", limit=1)), None) or fail("Give the end date, or set the months of warranty for this product first.")
@@ -264,10 +120,11 @@ def call_done(ctx, x):
         ctx.db.add(m.CollectionFollowup(company_id=ctx.cid, customer_id=k.id, owner_id=k.owner_id or ctx.uid, channel="call", notes=(x.data.get("notes") or "Promised on a call")[:500], promise_on=date.fromisoformat(x.data["promise_on"]), promise_amount=r2(x.data.get("promise_amount")) or None, status="open"))
 
 
-def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, source="Website", campaign=None, remarks=None):
+def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, source="Website", campaign=None, remarks=None, external_id=None, urgency=None):
     """One lead per phone or e-mail while it is still open. Returns (lead, whether it is new)."""
     L = m.Lead
-    same = [c == v for c, v in ((L.phone, phone), (L.email, email)) if v] or fail("A phone number or an e-mail address is needed.")
+    from .crm import place, priority_for
+    same = [t for t in (func.right(func.regexp_replace(L.phone, r"\D", "", "g"), 10) == phone_of(phone)[-10:] if len(phone_of(phone)) >= 7 else None, func.lower(L.email) == email.lower() if email else None) if t is not None] or fail("A phone number or an e-mail address is needed.")
     old = ctx.db.scalar(select(L).where(L.company_id == ctx.cid, L.status.not_in(("won", "lost")), or_(*same)).limit(1))
     if old:
         old.remarks = f"{old.remarks or ''}\n{date.today():%d %b}: asked again through {source}. {remarks or interest or ''}".strip()
@@ -277,8 +134,9 @@ def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, so
     s = ctx.db.scalar(select(S).where(S.company_id == ctx.cid, func.lower(S.name) == source.lower())) or S(company_id=ctx.cid, name=source[:80])
     ctx.db.add(s)
     ctx.db.flush()
-    x = L(company_id=ctx.cid, no=next_no(ctx, "LD"), name=name[:200], phone=phone, email=email, city=city, interest=(interest or "")[:300] or None, source_id=s.id, status="new", priority="medium", expected_value=ZERO, remarks=" ".join(filter(None, (remarks, f"Campaign: {campaign}" if campaign else None))) or None)
-    x.owner_id = assignee(ctx, x)
+    x = L(company_id=ctx.cid, no=next_no(ctx, "LD"), name=name[:200], phone=phone, email=email, city=city, interest=(interest or "")[:300] or None, source_id=s.id, status="new", urgency=urgency, priority=priority_for(ctx, urgency) or "medium", expected_value=ZERO, external_id=external_id, remarks=" ".join(filter(None, (remarks, f"Campaign: {campaign}" if campaign else None))) or None)
+    place(ctx, x, source, campaign)
+    x.owner_id = x.owner_id or assignee(ctx, x)
     ctx.db.add(x)
     ctx.db.flush()
     set_status(ctx, x, "assigned" if x.owner_id else "new")
@@ -515,13 +373,6 @@ def show_key(ctx, x, _):
     return {"secret": token, "message": "Copy this key now. It is not shown again."}
 
 
-def hire(ctx, x, given):
-    e = make(ctx, "employee", title=x.title, on_date=given["joins"], phone=x.data.get("phone"), email=x.data.get("email"), designation=x.data.get("position"))
-    for t in ("Collect documents", "Create the ERP login", "Hand over assets", "Introduce to the team"):
-        make(ctx, "onboarding", title=f"{t}: {x.title}", parent_id=e.id, due_on=given["joins"], user_id=ctx.uid)
-    return {"open": f"/app/doc/employee/{e.id}"}
-
-
 # ---------------------------------------------------------------- small helpers
 def eway_done(ctx, x, given):
     n = re.sub(r"\D", "", given["number"])
@@ -530,21 +381,10 @@ def eway_done(ctx, x, given):
     ctx.get(m.SalesInvoice, x.data["invoice"], lock=True).eway_no = n
 
 
-def asset_give(ctx, x, given):
-    x.user_id = given.get("given_to")
-    x.data = {k: v for k, v in x.data.items() if k != "given_to"}
-
-
 def repeat(ctx, x):
     n = {"monthly": 1, "quarterly": 3, "yearly": 12}.get(x.data.get("repeats"))
     if n:
         make(ctx, "compliance", title=x.title, due_on=months(x.due_on, n), user_id=x.user_id, law=x.data.get("law"), repeats=x.data["repeats"], notes=x.data.get("notes"))
-
-
-def unmatch(ctx, x):
-    if x.posted_at:
-        fail("This line has its own entry in the books. Reverse it with a voucher.")
-    x.data = {k: v for k, v in x.data.items() if k not in ("match_no", "suggestion")}
 
 
 def leave_days(ctx, x):

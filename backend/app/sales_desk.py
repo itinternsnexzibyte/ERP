@@ -308,9 +308,9 @@ def pocket(ctx: Ctx = need("order.edit", "quotation.edit")):
     days = int(ctx.setting("credit_block_days") or 0)
     owed = select(I.customer_id, total(OWED).label("owed"), total(OWED, I.invoice_on < t - timedelta(days=days)).label("late")).where(I.company_id == ctx.cid, OWED > 0).group_by(I.customer_id).subquery()
     going = select(O.customer_id, total(O.total).label("going")).where(O.company_id == ctx.cid, O.status.in_(("confirmed", "processing"))).group_by(O.customer_id).subquery()
-    who = db.execute(select(K.id, K.name, K.code, K.phone, K.city, K.credit_limit, func.coalesce(owed.c.owed, 0), func.coalesce(owed.c.late, 0), func.coalesce(going.c.going, 0)).outerjoin(owed, owed.c.customer_id == K.id).outerjoin(going, going.c.customer_id == K.id)
+    who = db.execute(select(K.id, K.name, K.code, K.phone, K.city, K.credit_limit, K.email, func.coalesce(owed.c.owed, 0), func.coalesce(owed.c.late, 0), func.coalesce(going.c.going, 0)).outerjoin(owed, owed.c.customer_id == K.id).outerjoin(going, going.c.customer_id == K.id)
                      .where(K.company_id == ctx.cid, K.active, *ctx.mine(K.owner_id, K.created_by)).order_by(K.name).limit(2000)).all()
-    return {"at": now(), "customers": [dict(id=i, name=n, code=c, phone=ph, city=ci, limit=li, owed=o, overdue=la if days else 0, open_orders=g) for i, n, c, ph, ci, li, o, la, g in who],
+    return {"at": now(), "customers": [dict(id=i, name=n, code=c, phone=ph, city=ci, limit=li, email=em, owed=o, overdue=la if days else 0, open_orders=g) for i, n, c, ph, ci, li, em, o, la, g in who],
             "products": [dict(id=p.id, name=p.name, sku=p.sku, price=price.get(p.id, p.list_price), tax_rate=p.tax_rate, max_discount=p.max_discount, free=free.get(p.id, {})) for p in db.scalars(select(P).where(P.active).order_by(P.name).limit(3000))]}
 
 

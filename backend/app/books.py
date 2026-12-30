@@ -2,6 +2,7 @@
 
 Posted entries are never edited. A correction is a reversal or a note, and every posting has a key that can be used once."""
 import calendar
+import re
 from datetime import date, timedelta
 
 from sqlalchemy import func, or_, select
@@ -17,7 +18,7 @@ CASH, ADVANCE, FIXED, DEPN, WORN, WIP, LABOUR, SERVICE, OTHER, CHARGES, FEES, SA
 # account: group. Groups decide where an account appears in the final accounts.
 CHART = {CASH: "cash", BANK: "bank", AR: "asset", INV: "stock", WIP: "stock", IN_TAX: "asset", FIXED: "asset", WORN: "asset", INTERCO: "asset", "TDS receivable": "asset", "Employee advances": "asset", "Deposits given": "asset",
          AP: "liability", "Goods received, not invoiced": "liability", OUT_TAX: "liability", ADVANCE: "liability", SALARY_DUE: "liability", PF: "liability", ESI: "liability", PT: "liability", TDS: "liability", "Loans taken": "liability",
-         "Capital": "capital", "Drawings": "capital", "Opening difference": "capital", SALES: "sales", RET: "sales", SERVICE: "sales",
+         "Capital": "capital", "Drawings": "capital", "Opening difference": "capital", "Opening balances": "capital", SALES: "sales", RET: "sales", SERVICE: "sales",
          "Cost of goods sold": "direct", "Stock adjustments": "direct", VAR: "direct", "Freight inward": "direct", LABOUR: "direct", PARTS: "direct", OTHER: "income", "Interest received": "income", SCRAP: "income",
          DISC: "expense", SALARY: "expense", "Incentives": "expense", "Employer contributions": "expense", DEPN: "expense", CHARGES: "expense", FEES: "expense", "Marketing": "expense", "Rent": "expense", "Electricity": "expense",
          "Travel": "expense", "Telephone and internet": "expense", "Office expenses": "expense", "Repairs and maintenance": "expense", "Professional fees": "expense", "Freight outward": "expense", "Interest paid": "expense", "Bad debts": "expense"}
@@ -187,48 +188,13 @@ def txn_amount(ctx, x):
     x.amount = a - b
 
 
-def txn_suggest(ctx, x):
-    """Point at a posted receipt or payment of the same amount near the same day. A person confirms it."""
-    a, near = abs(x.amount), [x.on_date - timedelta(days=7), x.on_date + timedelta(days=7)]
-    M, on = (m.Receipt, m.Receipt.received_on) if x.amount > 0 else (m.SupplierPayment, m.SupplierPayment.paid_on)
-    used = select(R.data["match_no"].astext).where(R.company_id == ctx.cid, R.kind == "bank_txn", R.data["match_no"].astext.is_not(None))
-    refs = [M.reference == x.data.get("reference")] if x.data.get("reference") else []
-    hit = ctx.db.scalar(select(M.no).where(M.company_id == ctx.cid, M.amount == a, M.method != "cash", or_(on.between(*near), *refs), M.no.not_in(used)).order_by(*[r.desc().nulls_last() for r in refs], func.abs(on - x.on_date)).limit(1))
-    if not hit:
-        hit = ctx.db.scalar(select(R.no).where(R.company_id == ctx.cid, R.kind.in_(("voucher", "expense", "settlement", "tds_challan")), R.posted_at.is_not(None), R.amount == a, R.on_date.between(*near), R.no.not_in(used)).limit(1))
-    if hit:
-        x.data = {**x.data, "suggestion": hit}
-        set_status(ctx, x, "suggested")
-
-
-def txn_match(ctx, x, given):
-    no = given.get("match_no") or x.data.get("suggestion")
-    known = any(ctx.db.scalar(select(M.id).where(M.company_id == ctx.cid, M.no == no)) for M in (m.Receipt, m.SupplierPayment, R))
-    if not known:
-        fail(f"There is no receipt, payment or voucher numbered {no}.")
-    if ctx.db.scalar(select(R.id).where(R.company_id == ctx.cid, R.kind == "bank_txn", R.id != x.id, R.data["match_no"].astext == no)):
-        fail(f"{no} is already matched to another bank line.")
-    x.data = {**x.data, "match_no": no}
-
-
 def txn_post(ctx, x, given):
+    from .treasury import closed
+    closed(ctx, x)
     post_once(x)
     bank, a = ctx.db.get(R, int(x.data["bank"])).title, abs(x.amount)
     rows = [(bank, a, 0, None), (given["account"], 0, a, given.get("party"))] if x.amount > 0 else [(given["account"], a, 0, given.get("party")), (bank, 0, a, None)]
     journal(ctx, ref(x), f"bank_txn:{x.id}", rows, x.title or "", x.on_date)
-
-
-def settlement_net(ctx, x):
-    x.amount = r2(x.data.get("gross")) - r2(x.data.get("charges")) - r2(x.data.get("charge_gst"))
-    if x.amount < 0:
-        fail("Charges are more than the settlement.")
-
-
-def settlement_post(ctx, x, _):
-    """Receipts were posted in full when customers paid, so only the provider's charges are left to book."""
-    post_once(x)
-    c, g = r2(x.data.get("charges")), r2(x.data.get("charge_gst"))
-    journal(ctx, ref(x), f"settlement:{x.id}", [(CHARGES, c, 0, x.title), (IN_TAX, g, 0, None), (money_account(ctx, x.data.get("account")), 0, c + g, None)], f"{x.title} charges", x.on_date)
 
 
 def cheque_bounce(ctx, x, given):
@@ -287,6 +253,13 @@ def irn_done(ctx, x, given):
 
 
 def tds_amount(ctx, x):
+    pan = (x.data.get("pan") or "").strip().upper()
+    s = ctx.db.get(m.Supplier, x.supplier_id)
+    if not pan and s and len(s.gstin or "") == 15:
+        pan = s.gstin[2:12]
+    if pan and not re.fullmatch(r"[A-Z]{5}\d{4}[A-Z]", pan):
+        fail("A PAN has 5 letters, 4 digits and a letter.", fields={"pan": "Check this."})
+    x.data = {**x.data, "pan": pan or None}
     x.amount = r2(D(str(x.data.get("base") or 0)) * D(str(x.data.get("rate") or 0)) / 100)
 
 
@@ -305,6 +278,7 @@ def challan_post(ctx, x, _):
 # ---------------------------------------------------------------- payroll
 def payroll_build(ctx, x):
     """One line per active employee: pay for the days due, approved incentives, and the statutory deductions set in Settings."""
+    from .people import absent_days
     a, b = month_of(x.on_date)
     x.on_date, x.due_on, x.title = a, b, f"Payroll {a:%B %Y}"
     pct = lambda k: D(str(ctx.setting(k))) / 100
@@ -314,11 +288,18 @@ def payroll_build(ctx, x):
         if l.data.get("type") == "unpaid":
             unpaid[l.user_id] = unpaid.get(l.user_id, 0) + (min(l.due_on, b) - max(l.on_date, a)).days + 1
     V = m.IncentiveRun
-    inc = dict(ctx.db.execute(select(V.user_id, func.sum(V.amount)).where(V.company_id == ctx.cid, V.status == "approved").group_by(V.user_id)).all())
-    for e in find(ctx, "employee", R.status == "active", order=R.title):
+    inc = dict(ctx.db.execute(select(V.user_id, func.sum(V.amount)).where(V.company_id == ctx.cid, V.status == "approved", V.payroll_id.is_(None)).group_by(V.user_id)).all())
+    runs = {}
+    for i, u in ctx.db.execute(select(V.id, V.user_id).where(V.company_id == ctx.cid, V.status == "approved", V.payroll_id.is_(None))):
+        runs.setdefault(u, []).append(i)
+    if ctx.setting("absence_unpaid") and not ctx.setting("weekly_off"):
+        fail("Choose the weekly days off in Settings first. Without them absent days cannot be counted.")
+    for e in find(ctx, "employee", or_(R.status == "active", (R.status == "exited") & (R.data["last_day_on"].astext >= a.isoformat())), order=R.title):
         d = e.data
         joined = max((e.on_date - a).days, 0) if e.on_date else 0
-        paid = max(days - joined - unpaid.get(e.user_id, 0), 0)
+        left = max((b - date.fromisoformat(d["last_day_on"])).days, 0) if e.status == "exited" else 0
+        absent = absent_days(ctx, e, a, b)
+        paid = max(days - joined - left - unpaid.get(e.user_id, 0) - (absent or 0) * bool(ctx.setting("absence_unpaid")), 0)
         if e.on_date and e.on_date > b:
             continue
         part = D(paid) / days
@@ -328,7 +309,19 @@ def payroll_build(ctx, x):
         pf = r2(min(basic, D(str(ctx.setting("pf_ceiling")))) * pct("pf_pct")) if d.get("pf") else ZERO
         esi = r2(gross * pct("esi_pct")) if d.get("esi") and gross <= D(str(ctx.setting("esi_limit"))) else ZERO
         pt, tds = r2(d.get("pt")), r2(d.get("tds"))
-        out.append(dict(employee=e.id, name=e.title, user=e.user_id, paid_days=paid, gross=float(gross), incentive=float(extra), pf=float(pf), esi=float(esi), pt=float(pt), tds=float(tds), net=float(gross + extra - pf - esi - pt - tds),
+        items = find(ctx, "pay_item", R.parent_id == e.id, R.status == "approved", R.on_date <= b)
+        more = r2(sum((i.amount for i in items if i.data["type"] != "deduction"), ZERO))
+        less = r2(sum((i.amount for i in items if i.data["type"] == "deduction"), ZERO))
+        net = gross + extra + more - less - pf - esi - pt - tds
+        if net < 0:
+            fail(f"The deductions of {e.title} are more than the pay. Move some to a later month.")
+        loans = []
+        for l in find(ctx, "staff_loan", R.parent_id == e.id, R.status == "running", R.on_date <= b, order=R.id):
+            take = r2(min(D(str(l.data["monthly"])), D(str(l.data["left"])), net))
+            if take > 0:
+                loans.append([l.id, float(take)])
+                net -= take
+        out.append(dict(employee=e.id, name=e.title, user=e.user_id, paid_days=paid, gross=float(gross), incentive=float(extra), pf=float(pf), esi=float(esi), pt=float(pt), tds=float(tds), extras=float(more), cuts=float(less), loan=float(sum(t for _, t in loans)), net=float(net), absent=absent, items=[i.id for i in items], loans=loans, runs=runs.get(e.user_id, []),
                         pf_employer=float(r2(min(basic, D(str(ctx.setting("pf_ceiling")))) * pct("pf_employer_pct")) if d.get("pf") else 0), esi_employer=float(r2(gross * pct("esi_employer_pct")) if esi else 0)))
     if not out:
         fail("Add employees with their pay first.")
@@ -346,21 +339,48 @@ def payroll_ready(ctx, x):
 
 def payroll_post(ctx, x, _):
     post_once(x)
-    t = lambda k: r2(sum(l[k] for l in x.data["lines"]))
+    L, V = x.data["lines"], m.IncentiveRun
+    t = lambda k: r2(sum(l.get(k) or 0 for l in L))
+    again = "Something in this payroll has changed since it was worked out. Reject it, work it out again and send it."
+    pick = lambda M, ids, *w: ctx.db.scalars(select(M).where(M.company_id == ctx.cid, M.id.in_(ids or [0]), *w).with_for_update(of=M).execution_options(populate_existing=True)).all()
+    items, runs = [i for l in L for i in l.get("items") or []], [i for l in L for i in l.get("runs") or []]
+    loans = [p for l in L for p in l.get("loans") or []]
+    extra, paid = pick(R, items, R.kind == "pay_item", R.status == "approved"), pick(V, runs, V.status == "approved", V.payroll_id.is_(None))
+    held = {l.id: l for l in pick(R, [i for i, _ in loans], R.kind == "staff_loan", R.status == "running")}
+    if len(extra) != len(items) or len(paid) != len(runs) or any(i not in held or D(str(held[i].data["left"])) < D(str(n)) for i, n in loans) or r2(sum((v.amount for v in paid), ZERO)) != t("incentive"):
+        fail(again, 409)
+    side = {}
+    for i in extra:  # each addition or deduction goes to the account chosen on it
+        k = i.data.get("account") or SALARY
+        side[k] = side.get(k, ZERO) + (i.amount if i.data["type"] != "deduction" else -i.amount)
     journal(ctx, ref(x), f"payroll:{x.id}", [(SALARY, t("gross"), 0, None), ("Incentives", t("incentive"), 0, None), ("Employer contributions", t("pf_employer") + t("esi_employer"), 0, None), (SALARY_DUE, 0, t("net"), None), (PF, 0, t("pf") + t("pf_employer"), None),
-                                             (ESI, 0, t("esi") + t("esi_employer"), None), (PT, 0, t("pt"), None), (TDS, 0, t("tds"), "Salaries")], x.title, min(x.due_on, date.today()))
-    for l in x.data["lines"]:
-        make(ctx, "payslip", title=f"Payslip {x.on_date:%B %Y}: {l['name']}", user_id=l["user"], parent_id=x.id, on_date=x.on_date, amount=l["net"], **{k: l[k] for k in ("employee", "name", "paid_days", "gross", "incentive", "pf", "esi", "pt", "tds")})
+                                             (ESI, 0, t("esi") + t("esi_employer"), None), (PT, 0, t("pt"), None), (TDS, 0, t("tds"), "Salaries"), ("Employee advances", 0, t("loan"), None),
+                                             *[(k, max(v, ZERO), max(-v, ZERO), "Pay items") for k, v in side.items() if v]], x.title, min(x.due_on, date.today()))
+    for l in L:
+        make(ctx, "payslip", title=f"Payslip {x.on_date:%B %Y}: {l['name']}", user_id=l["user"], parent_id=x.id, on_date=x.on_date, amount=l["net"], **{k: l.get(k) for k in ("employee", "name", "paid_days", "gross", "incentive", "extras", "cuts", "loan", "pf", "esi", "pt", "tds")})
         notify(ctx, f"Your payslip for {x.on_date:%B %Y}", "", "/app/m/payslip", "good", users=[l["user"]])
-    for v in ctx.db.scalars(select(m.IncentiveRun).where(m.IncentiveRun.company_id == ctx.cid, m.IncentiveRun.status == "approved", m.IncentiveRun.user_id.in_([l["user"] for l in x.data["lines"] if l["user"]]))):
-        set_status(ctx, v, "paid", x.no)
+    for i in extra:
+        set_status(ctx, i, "in_payroll", x.no)
+    for i, n in loans:
+        l = held[i]
+        rest = r2(D(str(l.data["left"])) - D(str(n)))
+        l.data = {**l.data, "left": float(rest), "back": [*(l.data.get("back") or []), dict(on=x.on_date.isoformat(), no=x.no, amount=n, left=float(rest))]}
+        if rest <= 0:
+            set_status(ctx, l, "closed", x.no)
+    for v in paid:
+        v.payroll_id = x.id
+        set_status(ctx, v, "in_payroll", x.no)
 
 
 def payroll_paid(ctx, x, given):
     journal(ctx, ref(x), f"payroll:{x.id}:paid", [(SALARY_DUE, x.amount, 0, None), (money_account(ctx, given.get("account")), 0, x.amount, None)], f"{x.title} paid", given.get("paid_on"))
+    for v in ctx.db.scalars(select(m.IncentiveRun).where(m.IncentiveRun.payroll_id == x.id, m.IncentiveRun.status == "in_payroll")):
+        set_status(ctx, v, "paid", x.no)
+        notify(ctx, f"Incentive {v.no} was paid", "With your salary.", "/app/sales/incentives", "good", users=[v.user_id])
+    for i in find(ctx, "pay_item", R.status == "in_payroll", R.id.in_([i for l in x.data["lines"] for i in l.get("items") or []] or [0])):
+        set_status(ctx, i, "paid", x.no)
 
 
-# ---------------------------------------------------------------- fixed assets
 def asset_buy(ctx, x, given):
     post_once(x)
     journal(ctx, ref(x), f"asset:{x.id}", [(FIXED, x.amount, 0, x.title), (given["account"], 0, x.amount, None)], f"Bought {x.title}", x.on_date)

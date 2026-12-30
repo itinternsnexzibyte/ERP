@@ -12,7 +12,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 from . import engine
 
 INK, SOFT, LINE, TINT = colors.HexColor("#1d1a2b"), colors.HexColor("#6b667c"), colors.HexColor("#dcd8e6"), colors.HexColor("#f5f3fa")
-NAMES = {"quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Credit note", "grn": "Goods receipt note", "pick": "Picking list", "pack": "Packing slip", "dispatch": "Delivery challan", "transfer": "Stock transfer", "count": "Stock count",
+NAMES = {"incentive": "Incentive statement", "quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Credit note", "grn": "Goods receipt note", "pick": "Picking list", "pack": "Packing slip", "dispatch": "Delivery challan", "transfer": "Stock transfer", "count": "Stock count",
          "requisition": "Purchase requisition", "rfq": "Request for quotation", "po": "Purchase order", "purchase_return": "Debit note"}
 LOGO = str(pathlib.Path(__file__).with_name("nexzibyte.png"))
 RIGHT = ("money", "qty", "pct")

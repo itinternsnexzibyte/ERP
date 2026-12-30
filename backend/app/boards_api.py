@@ -1,10 +1,10 @@
 """Department dashboards added on top of the core ones. A board is a row of figures and some panels; each links to the records behind it."""
 from datetime import date
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 
-from . import books, mis, models as m
+from . import auditor, crm, factory, mis, models as m, perf, treasury, workshop
 from .core import Ctx, fail, need
 from .dash_api import kpi, span
 from .engine import DONE, R, REG
@@ -48,126 +48,42 @@ OPEN = "r.status not in ('" + "','".join(sorted(DONE)) + "')"
 
 
 def hr(ctx, a, b):
-    t = "r.on_date=current_date"
+    t, M = "r.on_date=current_date", "/app/m"
     staff, here, wait = rec(ctx, "employee", "r.status='active'"), rec(ctx, "attendance", f"{t} and r.status<>'rejected'"), rec(ctx, "attendance", "r.status='pending'")
     field = rec(ctx, "attendance", f"{t} and r.data->>'place'='field' and r.status<>'rejected'")
     off = rec(ctx, "leave", "r.status='approved' and current_date between r.on_date and r.due_on")
-    pay = rec(ctx, "payroll", "r.status in ('approved','paid') and r.on_date>=date_trunc('year',current_date)", "sum(r.amount)")
-    return [kpi("staff", "Employees", staff, "/app/m/employee?status=active", "users"), kpi("here", "At work today", here, "/app/m/attendance", "user-check", hint=f"{field:.0f} in the field"), kpi("leave", "On leave today", off, "/app/m/leave?status=approved", "palmtree"),
-            kpi("absent", "Not marked today", max(staff - here - off, 0), "/app/m/attendance", "user-x", tone="warn" if staff > here + off else None), kpi("wait", "Attendance to approve", wait, "/app/m/attendance?status=pending", "clock-alert", tone="bad" if wait else None),
-            kpi("leaves", "Leave requests", rec(ctx, "leave", "r.status='pending_approval'"), "/app/m/leave?status=pending_approval", "calendar-clock"), kpi("hiring", "Open positions", rec(ctx, "opening", "r.status='open'", "sum(coalesce((r.data->>'places')::numeric,1))"), "/app/m/opening?status=open", "briefcase"),
-            kpi("pay", "Net pay this year", pay, "/app/m/payroll", "indian-rupee", "money")], [
-        bars("Employees by department", tally(ctx, "employee", "r.data->>'department'", "r.status='active'"), "/app/m/employee"),
-        months(ctx, "Net pay by month", "select r.on_date d, r.amount v from records r where r.company_id=:cid and r.kind='payroll' and r.status in ('approved','paid')", link="/app/m/payroll"),
+    new = rec(ctx, "employee", "r.on_date>=date_trunc('month',current_date) and r.on_date<=current_date")
+    late = rec(ctx, "attendance", f"{t} and r.data->>'flag' like '%Late by%'")
+    noout = rec(ctx, "attendance", "r.status='pending' and r.on_date<current_date and r.data->>'in_at' is not null and r.data->>'out_at' is null")
+    fixes = rec(ctx, "attendance", "r.status='pending' and (r.data->>'fix_in' is not null or r.data->>'fix_out' is not null)")
+    weak = rec(ctx, "attendance", "r.on_date>current_date-7 and r.data->>'flag' like '%Weak location%'")
+    pay = q(ctx, "select r.id, r.title, r.status, r.amount, jsonb_array_length(coalesce(r.data->'lines','[]')) people from records r where r.company_id=:cid and r.kind='payroll' and r.status not in ('rejected','cancelled') order by r.on_date desc limit 1")
+    last = pay[0] if pay else None
+    law = q(ctx, "select coalesce(sum((l->>'pf')::numeric+(l->>'pf_employer')::numeric),0) pf, coalesce(sum((l->>'esi')::numeric+(l->>'esi_employer')::numeric),0) esi, coalesce(sum((l->>'pt')::numeric),0) pt, coalesce(sum((l->>'tds')::numeric),0) tds from records r, jsonb_array_elements(r.data->'lines') l where r.id=:i", i=last["id"])[0] if last else dict(pf=0, esi=0, pt=0, tds=0)
+    count = lambda kind, st: rec(ctx, kind, f"r.status in ({','.join(repr(x) for x in st.split())})")
+    hold = lambda label, n, link, tone=None: dict(label=label, value=float(n or 0), link=link)
+    return [kpi("staff", "Employees", staff, f"{M}/employee?status=active", "users", hint=f"{new:.0f} joined this month"), kpi("here", "At work today", here, f"{M}/attendance", "user-check", hint=f"{field:.0f} in the field"), kpi("leave", "On leave today", off, f"{M}/leave?status=approved", "palmtree"),
+            kpi("absent", "Not marked today", max(staff - here - off, 0), "/app/hr/week", "user-x", tone="warn" if staff > here + off else None), kpi("late", "Late today", late, f"{M}/attendance", "alarm-clock", tone="warn" if late else None),
+            kpi("wait", "Attendance to approve", wait, f"{M}/attendance?status=pending", "clock-alert", tone="bad" if wait else None, hint=f"Due before {int(ctx.setting('attendance_hour'))}:00"), kpi("fix", "Corrections asked", fixes, f"{M}/attendance?status=pending", "history", tone="warn" if fixes else None),
+            kpi("noout", "Out time missing", noout, f"{M}/attendance?status=pending", "triangle-alert", tone="warn" if noout else None), kpi("leaves", "Leave to decide", count("leave", "pending_approval"), f"{M}/leave?status=pending_approval", "calendar-clock"),
+            kpi("hiring", "Open positions", rec(ctx, "opening", "r.status='open'", "sum(coalesce((r.data->>'places')::numeric,1))"), f"{M}/opening?status=open", "briefcase"), kpi("out", "Left this year", rec(ctx, "employee", "r.status='exited' and r.data->>'last_day_on'>=to_char(date_trunc('year',current_date),'YYYY-MM-DD')"), f"{M}/employee?status=exited", "user-x"),
+            kpi("pay", "Net pay this year", rec(ctx, "payroll", "r.status in ('approved','paid') and r.on_date>=date_trunc('year',current_date)", "sum(r.amount)"), f"{M}/payroll", "indian-rupee", "money")], [
+        bars("Payroll" + (f": {last['title'].replace('Payroll ', '')}, {last['status'].replace('_', ' ')}" if last else ""), [dict(label=l, value=float(v or 0)) for l, v in (("Net pay", last["amount"]), ("PF with the company's part", law["pf"]), ("ESI with the company's part", law["esi"]), ("Professional tax", law["pt"]), ("TDS", law["tds"]))] if last else [], f"/app/doc/payroll/{last['id']}" if last else f"{M}/payroll", "money"),
+        table("Waiting in payroll", ["label|What|text", "value|How many|qty"], [hold("Payrolls to finish", count("payroll", "draft rejected"), f"{M}/payroll?status=draft,rejected"), hold("Payrolls waiting for approval", count("payroll", "pending_approval"), f"{M}/payroll?status=pending_approval"), hold("Payrolls approved, not paid", count("payroll", "approved"), f"{M}/payroll?status=approved"), hold("Additions and deductions to approve", count("pay_item", "pending_approval"), f"{M}/pay_item?status=pending_approval"), hold("Advances running", count("staff_loan", "running"), f"{M}/staff_loan?status=running"), hold("Payslips given this year", rec(ctx, "payslip", "r.on_date>=date_trunc('year',current_date)"), f"{M}/payslip")]),
+        bars("Employees by department", tally(ctx, "employee", "r.data->>'department'", "r.status='active'"), f"{M}/employee"),
+        latest(ctx, "employee", "New joiners", [TITLE, "department|Department|text|r.data->>'department'", "joined|Joined|date|r.on_date"], "r.status='active' and r.on_date>current_date-60", "r.on_date desc"),
         latest(ctx, "attendance", "Marked today", [WHO, "place|Where|status|r.data->>'place'", "came|In|text|r.data->>'in_at'", "went|Out|text|r.data->>'out_at'", "flag|Note|text|r.data->>'flag'", STATE], t, "r.id", limit=30),
+        latest(ctx, "attendance", f"Late, incomplete or unsure, last 7 days ({weak:.0f} weak locations)", [WHO, "day|Day|date|r.on_date", "flag|Note|text|coalesce(r.data->>'flag','No out time')", STATE], "r.on_date>current_date-7 and (r.data->>'flag' is not null or (r.on_date<current_date and r.data->>'out_at' is null))", "r.on_date desc", limit=10),
         latest(ctx, "leave", "Leave coming up", [WHO, "type|Type|status|r.data->>'type'", "a|From|date|r.on_date", "b|To|date|r.due_on", STATE], "r.due_on>=current_date and " + LIVE, "r.on_date"),
-        bars("Candidates by stage", tally(ctx, "candidate"), "/app/m/candidate"), latest(ctx, "onboarding", "Joining tasks", [TITLE, WHO, DUE, STATE], OPEN, "r.due_on nulls last"),
+        bars("Leave requests this year", tally(ctx, "leave", where="r.on_date>=date_trunc('year',current_date) and r.status<>'draft'"), f"{M}/leave"),
+        table("Shifts this week", ["label|Shift|text", "value|Planned days|qty", "people|People|qty"], q(ctx, "select s.title as label, count(*) as value, count(distinct r.user_id) people from records r join records s on s.id=r.parent_id where r.company_id=:cid and r.kind='roster' and r.status='active' and r.on_date>=date_trunc('week',current_date) and r.on_date<date_trunc('week',current_date)+interval '7 days' group by 1 order by 1"), "/app/hr/week"),
+        bars("Candidates by stage", tally(ctx, "candidate"), f"{M}/candidate"),
+        latest(ctx, "interview", "Interviews planned", [TITLE, "day|On|date|r.on_date", WHO], "r.status='planned'", "r.on_date nulls last"), latest(ctx, "offer", "Offers waiting for an answer", [TITLE, "until|Until|date|r.due_on", STATE], "r.status in ('draft','sent')", "r.due_on nulls last"),
+        table("Joining and leaving tasks", ["label|Employee|text", "done|Done|qty", "value|All|qty", "next|Next due|date"], [x | {"link": f"/app/doc/employee/{x['id']}"} for x in q(ctx, "select e.id, e.title as label, count(*) filter (where r.status='done') done, count(*) as value, min(r.due_on) filter (where r.status='open') as next from records r join records e on e.id=r.parent_id where r.company_id=:cid and r.kind='onboarding' group by e.id, e.title having bool_or(r.status='open') order by 5 nulls last limit 10")], f"{M}/onboarding?status=open"),
+        bars("Assets", tally(ctx, "asset"), f"{M}/asset"), latest(ctx, "asset", "With people who left", [TITLE, WHO, STATE], "r.status='assigned' and exists (select 1 from records e where e.company_id=r.company_id and e.kind='employee' and e.status='exited' and e.user_id=r.user_id)"),
+        latest(ctx, "asset_care", "Maintenance due", [TITLE, DUE], "r.status='planned' and r.due_on<=current_date+30", "r.due_on"), latest(ctx, "asset", "Warranty or insurance ends soon", [TITLE, DUE], "r.status<>'disposed' and r.due_on between current_date and current_date+60", "r.due_on"),
+        months(ctx, "Net pay by month", "select r.on_date d, r.amount v from records r where r.company_id=:cid and r.kind='payroll' and r.status in ('approved','paid')", link=f"{M}/payroll"),
         latest(ctx, "staff_doc", "Documents that end soon", [TITLE, DUE], "r.due_on<=current_date+60", "r.due_on"), latest(ctx, "holiday", "Next holidays", [TITLE, "day|Date|date|r.on_date"], "r.on_date>=current_date and r.status='active'", "r.on_date")]
-
-
-def performance(ctx, a, b):
-    rows = q(ctx, """select u.id, u.name, coalesce(ro.name,'') as role,
-        (select count(*) from leads l where l.company_id=:cid and l.owner_id=u.id and l.created_at::date between :a and :b) leads,
-        (select count(*) from field_visits v where v.company_id=:cid and v.user_id=u.id and v.in_at::date between :a and :b) visits,
-        (select count(*) from quotations x where x.company_id=:cid and x.owner_id=u.id and x.quote_on between :a and :b) quotes,
-        (select count(*) from sales_orders o where o.company_id=:cid and o.owner_id=u.id and o.confirmed_at::date between :a and :b) orders,
-        (select coalesce(sum(i.subtotal),0) from sales_invoices i where i.company_id=:cid and i.kind<>'debit_note' and i.owner_id=u.id and i.invoice_on between :a and :b) sales,
-        (select coalesce(sum(al.amount),0) from receipt_allocations al join receipts r on r.id=al.receipt_id join sales_invoices i on i.id=al.invoice_id where r.company_id=:cid and r.status='posted' and i.owner_id=u.id and r.received_on between :a and :b) collected,
-        (select count(*) from activities x where x.company_id=:cid and x.owner_id=u.id and x.status='open' and x.due_at<now()) late,
-        (select count(*) from records r where r.company_id=:cid and r.kind='attendance' and r.user_id=u.id and r.status='approved' and r.on_date between :a and :b) days,
-        (select coalesce(sum(t.target),0) from sales_targets t where t.company_id=:cid and t.user_id=u.id and t.metric='revenue' and t.product_id is null and t.category_id is null and t.starts_on<=:b and t.ends_on>=:b) target,
-        (select round(avg((l->>'score')::numeric),1) from records r, jsonb_array_elements(r.data->'lines') l where r.company_id=:cid and r.kind='review' and r.status in ('shared','acknowledged') and r.user_id=u.id) score
-        from employee_profiles e join users u on u.id=e.user_id left join roles ro on ro.id=e.role_id where e.company_id=:cid and e.active and e.supplier_id is null and e.customer_id is null order by sales desc, u.name""", a=a, b=b)
-    for r in rows:
-        r["reached"] = round(float(r["sales"]) / float(r["target"]) * 100, 1) if r["target"] else None
-        r["link"] = f"/app/reports?key=salesperson_sales&from={a}&to={b}"
-    s = lambda k: sum(float(r[k] or 0) for r in rows)
-    hit = [r for r in rows if (r["reached"] or 0) >= 100]
-    return [kpi("people", "People", len(rows), "/app/m/employee" if ctx.can("hr.view") else "/app/performance", "users"), kpi("sales", "Sales before tax", s("sales"), "/app/reports?key=salesperson_sales", "trending-up", "money"), kpi("got", "Collected", s("collected"), "/app/reports?key=salesperson_sales", "wallet", "money"),
-            kpi("orders", "Orders confirmed", s("orders"), "/app/performance", "shopping-cart"), kpi("visits", "Visits made", s("visits"), "/app/performance", "map-pin"), kpi("hit", "Reached the target", len(hit), "/app/sales/targets", "trophy", tone="good" if hit else None),
-            kpi("late", "Late follow-ups", s("late"), "/app/performance", "alarm-clock", tone="bad" if s("late") else None), kpi("review", "Reviews in progress", rec(ctx, "review", "r.status in ('draft','shared')"), "/app/m/review", "star")], [
-        table("Scorecard", ["name|Employee|person", "role|Role|text", "days|Days worked|qty", "leads|Leads|qty", "visits|Visits|qty", "quotes|Quotations|qty", "orders|Orders|qty", "sales|Sales|money", "target|Target|money", "reached|Reached|pct", "collected|Collected|money", "late|Late tasks|qty", "score|Review score|qty"], rows, wide=True),
-        bars("Sales by person", [dict(label=r["name"], value=r["sales"]) for r in rows if r["sales"]][:10], unit="money"), bars("Collected by person", sorted([dict(label=r["name"], value=r["collected"]) for r in rows if r["collected"]], key=lambda r: -r["value"])[:10], unit="money"),
-        latest(ctx, "review", "Latest reviews", [WHO, "a|From|date|r.on_date", "b|To|date|r.due_on", STATE]), latest(ctx, "training", "Trainings", [TITLE, "day|Date|date|r.on_date", STATE], order="r.on_date desc")]
-
-
-def bank(ctx, a, b):
-    t = date.today()
-    banks = q(ctx, f"with {books.ACC_SQL} select acc.name as label, coalesce(sum(l.debit-l.credit),0) as value from acc left join journal_lines l on l.account=acc.name and l.entry_id in (select id from journal_entries where company_id=:cid) where acc.grp in ('bank','cash') group by 1 order by 2 desc")
-    pay = one(ctx, "select sum(total-paid-debited) from supplier_invoices where company_id=:cid and status in ('posted','part_paid') and coalesce(due_on,invoice_on)<=current_date+30") + rec(ctx, "commitment", "r.status='planned' and r.data->>'direction'='to_pay' and r.due_on<=current_date+30", "sum(r.amount)")
-    get = one(ctx, "select sum(total-paid-credited) from sales_invoices where company_id=:cid and due_on<=current_date+30") + rec(ctx, "commitment", "r.status='planned' and r.data->>'direction'='to_receive' and r.due_on<=current_date+30", "sum(r.amount)")
-    loose = rec(ctx, "bank_txn", "r.status in ('unmatched','suggested')")
-    weeks = q(ctx, """with x as (select greatest(due_on,current_date) d, total-paid-credited v from sales_invoices where company_id=:cid and total>paid+credited union all select greatest(coalesce(due_on,invoice_on),current_date), -(total-paid-debited) from supplier_invoices where company_id=:cid and status in ('posted','part_paid')
-        union all select greatest(due_on,current_date), case when data->>'direction'='to_pay' then -amount else amount end from records where company_id=:cid and kind='commitment' and status='planned') select w, sum(v) filter (where v>0) as inn, -sum(v) filter (where v<0) as outt from generate_series(0,7) w left join x on (x.d-current_date)/7=w group by 1 order by 1""")
-    held, out = sum(float(x["value"]) for x in banks), []
-    for w in weeks:
-        i, o = float(w["inn"] or 0), float(w["outt"] or 0)
-        held += i - o
-        out.append(dict(week="This week" if not w["w"] else f"In {w['w']} week{'s' if w['w'] > 1 else ''}", inn=i, outt=o, left=held))
-    return [kpi("cash", "Cash and bank", sum(float(x["value"]) for x in banks), "/app/reports?key=bank_book", "landmark", "money"), kpi("get", "Due in, 30 days", get, "/app/sales/collections", "arrow-down-left", "money"), kpi("pay", "Due out, 30 days", pay, "/app/accounts/payables", "arrow-up-right", "money"),
-            kpi("loose", "Bank lines to match", loose, "/app/m/bank_txn?status=unmatched,suggested", "link", tone="warn" if loose else None), kpi("hand", "Cheques in hand", rec(ctx, "cheque", "r.status='in_hand'", "sum(r.amount)"), "/app/m/cheque?status=in_hand", "banknote", "money"), kpi("bounce", "Cheques bounced", rec(ctx, "cheque", "r.status='bounced' and r.on_date>current_date-90"), "/app/m/cheque?status=bounced", "triangle-alert", hint="Last 90 days"),
-            kpi("loans", "Loans and limits", rec(ctx, "loan", "r.status='active' and r.data->>'type'<>'Fixed deposit'", "sum(r.amount)"), "/app/m/loan", "hand-coins", "money"), kpi("settle", "Settlements to post", rec(ctx, "settlement", "r.status='draft'"), "/app/m/settlement?status=draft", "credit-card")], [
-        bars("Balance of each account", banks, "/app/reports?key=bank_book", "money"), table("Cash expected, eight weeks", ["week|Week|text", "inn|Coming in|money", "outt|Going out|money", "left|Left after|money"], out),
-        latest(ctx, "bank_txn", "Bank lines to match", ["day|Date|date|r.on_date", TITLE, AMOUNT, STATE], "r.status in ('unmatched','suggested')", "r.on_date desc"), latest(ctx, "cheque", "Cheques to deposit or clear", ["no_|Cheque|text|r.data->>'cheque_no'", "party|Party|text|coalesce(k.name,s.name)", "day|Date|date|r.on_date", AMOUNT, STATE], "r.status in ('in_hand','deposited')", "r.on_date"),
-        latest(ctx, "commitment", "Payment calendar", [TITLE, DUE, AMOUNT, "way|Direction|status|r.data->>'direction'"], "r.status='planned'", "r.due_on"), latest(ctx, "loan", "Loans and deposits", [TITLE, "type|Type|text|r.data->>'type'", AMOUNT, "ends|Ends|date|r.due_on"], "r.status='active'", "r.due_on nulls last")]
-
-
-def make(ctx, a, b):
-    run = "r.status in ('released','in_progress')"
-    late = rec(ctx, "work_order", f"{run} and r.due_on<current_date")
-    good, bad = rec(ctx, "quality", "r.on_date between :a and :b", "sum(coalesce((r.data->>'passed')::numeric,0))", a=a, b=b), rec(ctx, "quality", "r.on_date between :a and :b", "sum(coalesce((r.data->>'rejected')::numeric,0))", a=a, b=b)
-    return [kpi("plan", "Planned", rec(ctx, "plan", "r.status='planned'"), "/app/m/plan?status=planned", "calendar-range"), kpi("run", "Work orders running", rec(ctx, "work_order", run), "/app/m/work_order?status=released,in_progress", "factory"), kpi("late", "Behind schedule", late, "/app/m/work_order?status=released,in_progress", "alarm-clock", tone="bad" if late else None),
-            kpi("made", "Units finished", rec(ctx, "work_order", "true", "sum((select sum((x->>'qty')::numeric) from jsonb_array_elements(coalesce(r.data->'receipts','[]')) x where (x->>'on')::date between :a and :b))", a=a, b=b), "/app/m/work_order?status=completed", "package-check", "qty"), kpi("wip", "Work in progress", mis.ledger(ctx, books.WIP, date.today()), "/app/reports?key=wip_register", "layers", "money"),
-            kpi("rate", "Passed quality", round(good / (good + bad) * 100, 1) if good + bad else None, "/app/m/quality", "badge-check", "pct", hint=None if good + bad else "No checks in this period"), kpi("down", "Minutes lost", rec(ctx, "downtime", "r.on_date between :a and :b", "sum((r.data->>'minutes')::numeric)", a=a, b=b), "/app/m/downtime", "timer-off", "qty"),
-            kpi("check", "Quality checks open", rec(ctx, "quality", "r.status='open'"), "/app/m/quality?status=open", "microscope")], [
-        latest(ctx, "work_order", "Work orders", ["product|Product|text|p.name", "qty|To make|qty|r.qty", "got|Finished|qty|coalesce((r.data->>'received')::numeric,0)", "stage|Stage|text|r.data->>'stage'", DUE, STATE], "r.status in ('planned','released','in_progress')", "r.due_on nulls last", limit=12),
-        bars("Work orders by status", tally(ctx, "work_order"), "/app/m/work_order"), months(ctx, "Units finished by month", "select (x->>'on')::date d, (x->>'qty')::numeric v from records r, jsonb_array_elements(coalesce(r.data->'receipts','[]')) x where r.company_id=:cid and r.kind='work_order'", "qty", "/app/m/work_order"),
-        bars("Minutes lost by reason", tally(ctx, "downtime", "r.title", "r.on_date between :a and :b", "sum((r.data->>'minutes')::numeric)", a=a, b=b), "/app/m/downtime"), latest(ctx, "quality", "Latest quality checks", [TITLE, "product|Product|text|p.name", "ok|Passed|qty|r.data->>'passed'", "bad|Rejected|qty|r.data->>'rejected'", STATE]), latest(ctx, "plan", "Plan", ["product|Product|text|p.name", "qty|Quantity|qty|r.qty", DUE, STATE], "r.status='planned'", "r.due_on")]
-
-
-def service(ctx, a, b):
-    late = rec(ctx, "service_request", f"{OPEN} and r.due_on<current_date")
-    return [kpi("open", "Open requests", rec(ctx, "service_request", "r.status in ('open','assigned')"), "/app/m/service_request?status=open,assigned", "wrench"), kpi("late", "Past the promised day", late, "/app/m/service_request?status=open,assigned", "alarm-clock", tone="bad" if late else None),
-            kpi("jobs", "Jobs in progress", rec(ctx, "job_card", "r.status in ('estimated','approved','in_progress')"), "/app/m/job_card?status=estimated,approved,in_progress", "hammer"), kpi("bill", "Finished, not billed", rec(ctx, "job_card", "r.status='done'"), "/app/m/job_card?status=done", "receipt-text"), kpi("claims", "Warranty claims open", rec(ctx, "claim", "r.status='open'"), "/app/m/claim?status=open", "shield-alert"),
-            kpi("amc", "Contracts running", rec(ctx, "amc", "r.status='active'"), "/app/m/amc?status=active", "calendar-check"), kpi("ending", "Contracts ending in 30 days", rec(ctx, "amc", "r.status='active' and r.due_on<=current_date+30"), "/app/m/amc?status=active", "hourglass"),
-            kpi("income", "Service income", one(ctx, "select sum(subtotal) from sales_invoices where company_id=:cid and kind='service' and invoice_on between :a and :b", a=a, b=b), "/app/reports?key=service_income", "indian-rupee", "money")], [
-        latest(ctx, "service_request", "Requests to handle", [TITLE, NAME, "pri|Priority|status|r.data->>'priority'", DUE, STATE], "r.status in ('open','assigned')", "r.due_on nulls last", limit=12), bars("Jobs by status", tally(ctx, "job_card"), "/app/m/job_card"),
-        bars("Open jobs by technician", tally(ctx, "job_card", "u.name", "r.status not in ('invoiced','closed','cancelled')"), "/app/m/job_card"), latest(ctx, "amc_visit", "Maintenance visits due", [TITLE, NAME, WHO, DUE], "r.status='planned'", "r.due_on"),
-        months(ctx, "Service income by month", "select invoice_on d, subtotal v from sales_invoices where company_id=:cid and kind='service'", link="/app/reports?key=service_income"), latest(ctx, "claim", "Warranty claims", [TITLE, NAME, "product|Product|text|p.name", STATE], "r.status in ('open','accepted')")]
-
-
-def marketing(ctx, a, b):
-    spent = rec(ctx, "spend", "r.on_date between :a and :b", "sum(r.amount)", a=a, b=b)
-    leads = one(ctx, "select count(*) from leads where company_id=:cid and created_at::date between :a and :b", a=a, b=b)
-    roi = q(ctx, """select r.id, r.title, r.data->>'channel' channel, r.amount budget, (select coalesce(sum(x.amount),0) from records x where x.kind='spend' and x.parent_id=r.id) spent,
-        (select count(*) from leads l join lead_sources s on s.id=l.source_id where l.company_id=:cid and lower(s.name)=lower(coalesce(r.data->>'source',r.data->>'channel')) and l.created_at::date between r.on_date and coalesce(r.due_on,current_date)) leads,
-        (select count(*) from leads l join lead_sources s on s.id=l.source_id where l.company_id=:cid and l.converted_at is not null and lower(s.name)=lower(coalesce(r.data->>'source',r.data->>'channel')) and l.created_at::date between r.on_date and coalesce(r.due_on,current_date)) won, r.status from records r where r.company_id=:cid and r.kind='campaign' order by r.id desc limit 10""")
-    for r in roi:
-        r["each"], r["link"] = round(float(r["spent"]) / r["leads"], 2) if r["leads"] else None, f"/app/doc/campaign/{r['id']}"
-    return [kpi("leads", "New leads", leads, "/app/sales/leads", "user-plus"), kpi("spent", "Spent", spent, "/app/m/spend", "coins", "money"), kpi("each", "Cost of each lead", round(spent / leads, 2) if leads and spent else None, "/app/reports?key=campaign_result", "calculator", "money", hint="All leads of the period"), kpi("run", "Campaigns running", rec(ctx, "campaign", "r.status='running'"), "/app/m/campaign?status=running", "megaphone"),
-            kpi("msg", "Messages to send", rec(ctx, "message", "r.status='queued'"), "/app/m/message?status=queued", "message-circle"), kpi("calls", "Calls made", rec(ctx, "call", "r.on_date between :a and :b", a=a, b=b), "/app/m/call", "phone"), kpi("market", "Marketplace orders to ship", rec(ctx, "market_order", "r.status in ('on_hold','ready')"), "/app/m/market_order?status=on_hold,ready", "store"), kpi("voice", "Orders by voice or message", rec(ctx, "voice_order", "r.status in ('needs_review','draft')"), "/app/m/voice_order", "mic")], [
-        table("Campaign results", ["title|Campaign|text", "channel|Channel|text", "budget|Budget|money", "spent|Spent|money", "leads|Leads|qty", "won|Customers|qty", "each|Cost of a lead|money", "status|Status|status"], roi, "/app/m/campaign", True),
-        bars("Leads by source", q(ctx, "select coalesce(s.name,'Not set') as label, count(*) as value from leads l left join lead_sources s on s.id=l.source_id where l.company_id=:cid and l.created_at::date between :a and :b group by 1 order by 2 desc limit 10", a=a, b=b), "/app/reports?key=lead_source"),
-        bars("Calls by outcome", tally(ctx, "call", "initcap(replace(r.data->>'outcome','_',' '))", "r.on_date between :a and :b", a=a, b=b), "/app/m/call"), bars("Messages by status", tally(ctx, "message", "initcap(r.status)"), "/app/m/message"),
-        latest(ctx, "voice_order", "Voice and message orders", [NAME, "how|Came by|status|r.data->>'channel'", STATE], "r.status in ('needs_review','draft','confirmed')"), bars("Marketplace sales", tally(ctx, "market_order", "r.data->>'marketplace'", "r.status in ('shipped','settled') and r.on_date between :a and :b", "sum(r.amount)", a=a, b=b), "/app/m/market_order", "money"),
-        latest(ctx, "connector", "Channels", [TITLE, "where_|Platform|text|r.data->>'platform'", STATE])]
-
-
-def audit(ctx, a, b):
-    gaps = mis.checks(ctx)
-    odd = lambda title, sql, link: dict(name=title, value=int(one(ctx, sql, a=a, b=b)), link=link)
-    tests = [odd("Journals that do not balance", "select count(*) from (select e.id from journal_entries e join journal_lines l on l.entry_id=e.id where e.company_id=:cid group by 1 having abs(sum(l.debit)-sum(l.credit))>0.005) x", "/app/accounts/books"), odd("Orders released over the credit limit", "select count(*) from sales_orders where company_id=:cid and credit_override_by is not null and order_on between :a and :b", "/app/sales/orders"),
-             odd("Entries dated before the day they were made by over 7 days", "select count(*) from journal_entries where company_id=:cid and entry_on<created_at::date-7 and entry_on between :a and :b", "/app/accounts/books"), odd("Customers without GSTIN billed over 50,000", "select count(distinct k.id) from sales_invoices i join customers k on k.id=i.customer_id where i.company_id=:cid and i.total>50000 and k.gstin is null and i.invoice_on between :a and :b", "/app/sales/customers"),
-             odd("Supplier bills entered twice", "select count(*) from (select supplier_id, lower(invoice_no) from supplier_invoices where company_id=:cid and status<>'rejected' group by 1,2 having count(*)>1) x", "/app/accounts/payables"), odd("Negative stock", "select count(*) from stock_balances where company_id=:cid and on_hand<0", "/app/inventory/stock"), odd("Round-number expenses over 10,000", "select count(*) from records where company_id=:cid and kind='expense' and amount>=10000 and amount%1000=0 and on_date between :a and :b", "/app/m/expense")]
-    A = m.AuditLog
-    log = [dict(r._mapping) for r in ctx.db.execute(select(A.id, A.at, m.User.name, A.action, A.entity, A.entity_id).outerjoin(m.User, m.User.id == A.user_id).where(A.company_id == ctx.cid).order_by(A.id.desc()).limit(12))]
-    for x in log:
-        x["entity"] = x["entity"].replace("_", " ")
-    return [kpi("find", "Remarks open", rec(ctx, "finding", "r.status='open'"), "/app/m/finding?status=open", "search-check"), kpi("answer", "Answered, to check", rec(ctx, "finding", "r.status='answered'"), "/app/m/finding?status=answered", "message-square"), kpi("gap", "Registers that differ from the books", sum(abs(g["gap"]) >= 1 for g in gaps), "/app/audit", "scale", tone="bad" if any(abs(g["gap"]) >= 1 for g in gaps) else "good"),
-            kpi("odd", "Unusual entries", sum(t["value"] for t in tests), "/app/audit", "triangle-alert"), kpi("lock", "Periods locked", rec(ctx, "period", "r.status='locked'"), "/app/m/period", "lock"), kpi("change", "Changes recorded", one(ctx, "select count(*) from audit_logs where company_id=:cid and at::date between :a and :b", a=a, b=b), "/app/admin/audit", "history"),
-            kpi("back", "Vouchers", rec(ctx, "voucher", "r.on_date between :a and :b", a=a, b=b), "/app/m/voucher", "notebook-pen"), kpi("hold", "Records to keep", rec(ctx, "legal_hold", "r.status='active'"), "/app/m/legal_hold", "archive")], [
-        table("Registers against the books", ["name|Check|text", "register|Register|money", "books|Books|money", "gap|Difference|money"], gaps, wide=True), table("Unusual entries", ["name|Test|text", "value|Found|qty"], tests), latest(ctx, "finding", "Remarks", [TITLE, "area|Area|text|r.data->>'area'", "lv|Level|status|r.data->>'level'", DUE, STATE], "r.status in ('open','answered')", "r.due_on nulls last"),
-        table("Latest changes", ["at|When|datetime", "name|Who|person", "action|Did|status", "entity|Record|text"], log, "/app/admin/audit"), bars("Changes by person", q(ctx, "select coalesce(u.name,'System') as label, count(*) as value from audit_logs a left join users u on u.id=a.user_id where a.company_id=:cid and a.at::date between :a and :b group by 1 order by 2 desc limit 8", a=a, b=b), "/app/admin/audit")]
 
 
 def system(ctx, a, b):
@@ -185,17 +101,34 @@ def system(ctx, a, b):
         latest(ctx, "conflict", "Offline changes to sort out", [TITLE, WHO, STATE], "r.status='open'"), latest(ctx, "backup", "Backups", [TITLE, "type|Type|status|r.data->>'type'", "day|Date|date|r.on_date", STATE], order="r.on_date desc"), latest(ctx, "access_review", "Access reviews", [WHO, "say|Decision|status|r.data->>'decision'", STATE]), latest(ctx, "incident", "Incidents", [TITLE, "day|Date|date|r.on_date", STATE])]
 
 
-BOARDS = {"hr": ("HR and payroll", "hr.view", hr, False), "performance": ("Employee performance", "perf.view", performance, True), "bank": ("Banking and treasury", "bank.view", bank, False), "make": ("Manufacturing", "make.view", make, True), "service": ("Workshop and service", "service.view", service, True),
-          "marketing": ("Marketing and CRM", "marketing.view", marketing, True), "audit": ("Audit", "audit.view", audit, True), "system": ("System", "it.view", system, False)}
+BOARDS = {"hr": ("HR and payroll", "hr.view", hr, False), "performance": ("Employee performance", "perf.view", perf.performance, True), "bank": ("Banking and treasury", "bank.view", treasury.board, True), "make": ("Manufacturing", "make.view", factory.board, True), "service": ("Workshop and service", "service.view", workshop.board, True),
+          "marketing": ("Marketing and CRM", "marketing.view", crm.board, True), "audit": ("Audit", "audit.view", auditor.board, True), "system": ("System", "it.view", system, False)}
+
+
+FILTERS = {"performance": perf.options, "bank": treasury.options, "make": factory.options, "marketing": crm.options, "audit": auditor.options}
 
 
 @api.get("/boards/{key}")
-def board(key: str, period: str = "month", ctx: Ctx = need()):
+def board(key: str, request: Request, period: str = "month", ctx: Ctx = need()):
     title, perm, fn, periods = BOARDS.get(key) or fail("Not found", 404)
     ctx.require(perm)
     a, b, _, _ = span(period)
-    kpis, panels = fn(ctx, a, b)
-    return dict(title=title, periods=periods, kpis=kpis, panels=panels, **{"from": a, "to": b})
+    s, extra, offered = request.query_params, (), None
+    if s.get("from") and s.get("to"):
+        try:
+            a, b = date.fromisoformat(s["from"]), date.fromisoformat(s["to"])
+        except ValueError:
+            fail("Choose two dates.")
+        a <= b or fail("The first day is after the last.")
+    if key in FILTERS:
+        offered, chosen = FILTERS[key](ctx), {}
+        for f in offered:
+            if v := s.get(f["key"]):
+                chosen[f["key"]] = next((o["value"] for o in f["options"] if str(o["value"]) == v), None) or fail("Choose a filter from the list.")
+        extra = (chosen,)
+    a, b = ctx.window(a, b)
+    kpis, panels = fn(ctx, a, b, *extra)
+    return dict(title=title, periods=periods, filters=offered or [], kpis=kpis, panels=panels, **{"from": a, "to": b})
 
 
 @api.get("/registers")

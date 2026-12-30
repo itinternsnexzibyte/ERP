@@ -9,11 +9,13 @@ import { tidy, useDesk, useRegisters, type Reg } from '@/lib/own'
 import { useMe, useSession } from '@/lib/session'
 import { Bars, ChartCard, Trend } from '@/ui/charts'
 import { Icon } from '@/ui/icons'
+import { FormSheet } from '@/ui/form'
 import { Btn, cx, Empty, Failed, Flag, Loading, Page, Panel, problem, Segmented, useToast } from '@/ui/kit'
 import { Cell, Rows } from '@/ui/table'
 import { AiCards } from './Assistant'
 import { Kpis, Targets } from './dashboards'
 import { ImportSheet } from './Register'
+import { AboutMe } from './people'
 
 
 const Wrap = ({ children }: { children: ReactNode }) => <div className="mx-auto w-full max-w-[1480px] px-4 pb-6 sm:px-7">{children}</div>
@@ -49,22 +51,23 @@ const unitOf = (u: string) => (v: any) => (u === 'money' ? money(v, false) : u =
 const EXTRA: Record<string, (ctx: { can: (...p: string[]) => boolean; owner: boolean; open: (k: string) => void }) => ReactNode> = {
   hr: () => <Link className="btn" to="/app/mine">Mark my attendance</Link>,
   marketing: ({ can, open }) => can('marketing.edit', 'lead.edit') && <Btn onClick={() => open('leads')}>Import leads</Btn>,
-  audit: () => <Btn onClick={() => download('/audit/pack')}><Download size={16} />Audit pack</Btn>,
+  audit: ({ open }) => <><span className="tag" title="The server refuses every change from an auditor.">Read-only</span><Btn onClick={() => open('pack')}><Download size={16} />Make an audit pack</Btn></>,
   system: ({ owner }) => <><Link className="btn" to="/app/system/sessions">Signed-in devices</Link>{owner && <Btn onClick={() => download('/system/export')}><Download size={16} />Download all data</Btn>}</>,
 }
 
 /** HR, performance, banking, manufacturing, service, marketing, audit and system: the server says what is on them. */
 export function Board({ of, area = of }: { of: string; area?: string }) {
-  const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', me = useMe(), { can } = useSession(), nav = useNavigate(), [sheet, open] = useState('')
-  const { own } = useDesk(), { data: raw, error, refetch } = useQuery({ queryKey: ['board', of, period, me.company.id], queryFn: () => api(`/boards/${of}${qs({ period })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
+  const [sp, set] = useSearchParams(), period = sp.get('period') ?? 'month', extra = Object.fromEntries([...sp].filter(([k]) => k !== 'period')), me = useMe(), { can } = useSession(), nav = useNavigate(), [sheet, open] = useState('')
+  const { own } = useDesk(), { data: raw, error, refetch } = useQuery({ queryKey: ['board', of, period, extra, me.company.id], queryFn: () => api(`/boards/${of}${qs({ period, ...extra })}`), placeholderData: keepPreviousData, refetchInterval: 120_000 })
   const d = useMemo(() => raw && tidy(raw, own), [raw, own])
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading rows={10} />
   const more = (p: any) => p.link && <Link to={p.link} className="linkish text-[13.5px]">See all</Link>
   return (
     <>
-      <Page title={d.title} actions={<>{EXTRA[of]?.({ can, owner: me.role_key === 'owner', open })}{d.periods && <Segmented value={period} items={PERIODS} onChange={(p) => set((s) => { s.set('period', p); return s }, { replace: true })} />}</>}>
+      <Page title={d.title} actions={<>{EXTRA[of]?.({ can, owner: me.role_key === 'owner', open })}{d.periods && <Segmented value={period} items={PERIODS} onChange={(p) => set((s) => { s.set('period', p); s.delete('from'); s.delete('to'); return s }, { replace: true })} />}</>}>
+        {(d.filters?.length > 0) && <Narrow d={d} sp={sp} set={set} />}
         <Kpis items={d.kpis} />
-        <div className="mt-4 grid items-stretch gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid grid-flow-dense items-stretch gap-4 lg:grid-cols-2">
           {d.panels.map((p: any) => {
             const has = p.rows.some((r: any) => Number(r.value)), f = unitOf(p.unit)
             if (p.kind === 'table') return <Panel key={p.title} title={p.title} side={more(p)} className={p.wide || p.columns.length > 5 ? 'lg:col-span-2' : ''}><Rows columns={p.columns} rows={p.rows.map((r: any, i: number) => ({ id: i, ...r }))} onRow={p.rows.some((r: any) => r.link) ? (r) => r.link && nav(r.link) : undefined} max={420} empty="No records yet." /></Panel>
@@ -76,9 +79,30 @@ export function Board({ of, area = of }: { of: string; area?: string }) {
       </Page>
       {of !== 'performance' && <Modules area={area} />}
       {of === 'performance' && <Wrap><AiCards area="performance" /></Wrap>}
+      {of === 'audit' && <PackSheet open={sheet === 'pack'} years={d.filters?.find((f: any) => f.key === 'year')?.options ?? []} close={() => open('')} />}
       {sheet === 'leads' && <ImportSheet path="/marketing/leads/import" title="Import leads" close={() => open('')} fields={[{ name: 'source', label: 'Where they came from', options: ['Facebook', 'Instagram', 'IndiaMART', 'JustDial', 'Website', 'Exhibition', 'Other'].map((x) => ({ value: x, label: x })) }, { name: 'campaign', label: 'Campaign number, if there is one' }]} />}
     </>
   )
+}
+
+/** One company, one financial year. It is made in the background and then waits in the list of audit packs. */
+function PackSheet({ open, years, close }: { open: boolean; years: any[]; close: () => void }) {
+  const c = useQueryClient(), toast = useToast()
+  return <FormSheet open={open} onClose={close} title="Make an audit pack" label="Make the pack" fields={[
+    { name: 'year', label: 'Financial year', kind: 'select', options: years, value: years[0]?.value, required: true, half: true }, { name: 'format', label: 'Files as', kind: 'select', options: [{ value: 'xlsx', label: 'Excel' }, { value: 'pdf', label: 'PDF' }], value: 'xlsx', required: true, half: true },
+    { name: 'parts', label: 'What goes in', kind: 'multi', options: [{ value: 'financial', label: 'Financial statements and ledgers' }, { value: 'gst', label: 'GST registers' }, { value: 'tds', label: 'TDS registers' }, { value: 'evidence', label: 'Audit trail and approvals' }], required: true },
+    { name: 'from', label: 'From', kind: 'date', half: true, hint: 'Empty: the whole year.' }, { name: 'to', label: 'To', kind: 'date', half: true }]}
+    submit={async (v) => { toast((await api('/audit/packs', Object.fromEntries(Object.entries(v).filter(([, x]) => x)))).message); c.invalidateQueries() }} />
+}
+
+/** The same choices for every figure on the page. */
+function Narrow({ d, sp, set }: { d: any; sp: URLSearchParams; set: any }) {
+  const put = (k: string, v: string) => set((s: URLSearchParams) => { v ? s.set(k, v) : s.delete(k); if (k === 'from' && !s.get('to')) s.set('to', d.to); if (k === 'to' && !s.get('from')) s.set('from', d.from); return s }, { replace: true }), on = [...sp.keys()].some((k) => k !== 'period')
+  return <div className="mb-4 flex flex-wrap items-end gap-3">
+    {[['from', 'From', d.from], ['to', 'To', d.to]].map(([k, l, v]) => <label key={k} className="grid gap-1 text-[13px]"><span className="soft">{l}</span><input type="date" className="input !w-40" value={sp.get(k) ?? v} onChange={(e) => e.target.value && put(k, e.target.value)} /></label>)}
+    {d.filters.filter((f: any) => f.options.length).map((f: any) => <label key={f.key} className="grid gap-1 text-[13px]"><span className="soft">{f.label}</span><select className="input !w-44" value={sp.get(f.key) ?? ''} onChange={(e) => put(f.key, e.target.value)}><option value="">All</option>{f.options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>)}
+    {on && <Btn onClick={() => set({}, { replace: true })}>Clear</Btn>}
+  </div>
 }
 
 export function Sessions() {
@@ -156,8 +180,8 @@ export function Mine() {
             <input className="input" placeholder="Note, if needed" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
             <Btn tone="primary" size="lg" busy={busy} onClick={mark}>{r ? 'Mark out' : 'Mark in'}</Btn></>}
         </div></Panel>
-        {field && <MyDays />}
-        <div className="grid gap-3 sm:grid-cols-2">{list.map((x) => <Tile key={x.key} to={`/app/m/${x.key}`} icon={x.icon} title={x.many} text={x.help} />)}{!list.length && !field && <Empty title="Nothing here yet" />}</div>
+        <div className="grid gap-4">{field && <MyDays />}<div className="grid items-start gap-4 xl:grid-cols-2"><AboutMe /></div>
+        <div className="grid gap-3 sm:grid-cols-2">{list.map((x) => <Tile key={x.key} to={`/app/m/${x.key}`} icon={x.icon} title={x.many} text={x.help} />)}{!list.length && !field && <Empty title="Nothing here yet" />}</div></div>
       </div>
     </Page>
   )

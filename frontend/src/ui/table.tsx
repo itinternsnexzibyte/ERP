@@ -37,7 +37,7 @@ export function Rows({ columns, rows, onRow, empty = 'Nothing here yet.', action
   )
 }
 
-export interface Filter { key: string; label: string; options?: { value: any; label: string }[]; kind?: 'flag' | 'select' }
+export interface Filter { key: string; label: string; options?: { value: any; label: string }[]; kind?: 'flag' | 'select' | 'text' }
 
 /** Every list screen. Filters live in the address bar, so a dashboard figure opens exactly the records behind it. */
 export function DataTable({ api: path, filters = [], open, rowActions, dates, selectable, empty, compact, extra }: { api: string; filters?: Filter[]; open?: (r: Row) => string | null | void; rowActions?: (r: Row) => ReactNode; dates?: boolean; selectable?: (rows: Row[], clear: () => void) => ReactNode; empty?: ReactNode; compact?: boolean; extra?: Row }) {
@@ -68,6 +68,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
             <div className="flex flex-wrap items-end gap-3 border-t px-3 py-3 rule">
               {filters.map((f) => f.kind === 'flag'
                 ? <button key={f.key} className="btn btn-sm" aria-pressed={!!sp.get(f.key)} onClick={() => put({ [f.key]: sp.get(f.key) ? '' : 1 })} style={sp.get(f.key) ? { background: 'var(--line)', color: 'var(--on-line)' } : undefined}>{f.label}</button>
+                : f.kind === 'text' ? <label key={f.key} className="grid gap-1"><span className="label">{f.label}</span><input key={sp.get(f.key) ?? ''} className="input input-sm !w-40" defaultValue={sp.get(f.key) ?? ''} onBlur={(e) => e.target.value.trim() !== (sp.get(f.key) ?? '') && put({ [f.key]: e.target.value.trim() })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></label>
                 : <label key={f.key} className="grid gap-1"><span className="label">{f.label}</span><select className="input input-sm !w-44" value={sp.get(f.key) ?? ''} onChange={(e) => put({ [f.key]: e.target.value })}><option value="">All</option>{sp.get(f.key)?.includes(',') && <option value={sp.get(f.key)!}>Several</option>}{f.options?.map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}</select></label>)}
               {dates && ['from', 'to'].map((k) => <label key={k} className="grid gap-1"><span className="label">{k === 'from' ? 'From' : 'To'}</span><input type="date" className="input input-sm" value={sp.get(k) ?? ''} onChange={(e) => put({ [k]: e.target.value })} /></label>)}
             </div>

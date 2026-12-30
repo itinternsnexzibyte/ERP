@@ -23,9 +23,9 @@ def buy(w, pid, rate, days_ago, qty=10, supplier=None):
 
 def test_only_the_listed_blocks(w):
     d = w.purchase_manager.get("/dashboards/purchase")
-    assert set(d) == {"from", "to", "requisitions", "orders", "prices", "goods", "matching", "payables", "reorder"}
+    assert set(d) == {"from", "to", "requisitions", "orders", "prices", "goods", "matching", "payables", "reorder", "activity"}
     d = w.warehouse_supervisor.get("/dashboards/inventory")
-    assert set(d) == {"places", "receipts", "dispatch", "moves", "counts", "health", "backorders", "can"}
+    assert set(d) == {"totals", "places", "receipts", "dispatch", "moves", "counts", "health", "backorders", "can"}
     w.purchase_executive.get("/dashboards/purchase")
     w.storekeeper.get("/dashboards/inventory")
     for path in ("/dashboards/purchase", "/dashboards/inventory", "/purchase/prices", "/warehouse/gate"):
@@ -43,12 +43,17 @@ def test_price_guidance_and_rate_alert(w):
     h = w.purchase_manager.get(f"/purchase/prices/{pid}")
     assert len(h["items"]) == 6 and float(h["suppliers"][0]["qty"]) == 60
     assert "Rate deviation" not in heard(w.purchase_manager)  # every step was under 10 %
-    buy(w, pid, 140, 0)
+    po = make_po(w, pid, 10, 140, send=False)
+    w.purchase_executive.post(f"/purchase-orders/{po}/submit", want=400)
+    w.purchase_executive.post(f"/purchase-orders/{po}/submit", reason="Copper went up")
+    assert w.purchase_executive.doc("po", po)["status"] == "pending_approval"
+    w.purchase_manager.approve("po", po)
+    assert w.purchase_executive.doc("po", po)["status"] == "sent"
     assert "Rate deviation" in heard(w.purchase_manager)
     one = w.product("GUIDE-2")
     buy(w, one, 50, 0)
     x = w.purchase_manager.get("/purchase/prices", search="GUIDE-2")["items"][0]
-    assert x["confidence"] == "low" and float(x["expect"]) == 50 and x["trend"] is None
+    assert x["confidence"] is None and x["expect"] is None and float(x["last"]) == 50 and x["trend"] is None
 
 
 def test_requisitions_orders_receipts_and_late_alert(w):
@@ -93,7 +98,7 @@ def test_places_health_and_counts(w):
     assert pid in find("low") and pid in find("excess") and pid not in find("negative") and pid not in find("slow") and pid not in find("old")
     assert "Low stock" in heard(w.stock_controller)
     real, stock_desk.now = stock_desk.now, lambda: datetime.now(timezone.utc) + timedelta(days=100)  # look at it 100 days from today
-    assert pid in find("slow") and pid in find("old")
+    assert pid in find("still") and pid not in find("slow") and pid in find("old")  # never sent, so not slow but never moved
     stock_desk.now = real
     with engine.begin() as c:  # the database itself refuses this, so the rule is lifted for the test
         rule = c.execute(text("select pg_get_constraintdef(oid) from pg_constraint where conname='ck_stock_balances_held'")).scalar()

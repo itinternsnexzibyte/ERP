@@ -243,7 +243,7 @@ def test_count_with_recount_and_adjustment(w):
     w.stock_controller.post(f"/counts/{c}/recount")
     again = next(l["id"] for l in w.owner.doc("count", c)["lines"] if l["sku"] == "CNT-1")
     w.storekeeper.post(f"/counts/{c}/save", lines=[dict(id=again, counted=9)], finish=True)
-    a = w.stock_controller.post(f"/counts/{c}/adjust")["id"]
+    a = w.stock_controller.post(f"/counts/{c}/adjust", reason="Found behind the shelf")["id"]
     assert w.bal(pid)["on_hand"] == 10
     w.inventory_manager.approve("adjustment", a)
     assert w.bal(pid)["on_hand"] == 9
@@ -398,8 +398,13 @@ def test_collections_targets_incentives(w):
     x = next(i for i in m.get("/targets")["items"] if i["id"] == t)
     assert x["achieved"] > 0
     m.post("/incentive-rules", name="Two percent", min_achievement=100, rate_pct=2)
+    m.post(f"/targets/{t}/incentive", want=400)  # the rule counts once somebody else agreed to it
+    r = w.owner.get("/incentive-rules")["items"][0]["id"]
+    m.post(f"/incentive-rules/{r}/approve", want=403)
+    w.owner.post(f"/incentive-rules/{r}/approve")
     n = m.post(f"/targets/{t}/incentive")["id"]
-    w.owner.approve("incentive", n)
+    while w.owner.doc("incentive", n)["status"] == "pending_approval":  # the manager, HR, then Accounts
+        w.owner.approve("incentive", n)
     m.post(f"/targets/{t}/incentive", want=409)
 
 
@@ -492,7 +497,7 @@ def test_live_updates_reach_only_the_right_people(w):
 def test_draft_can_be_reopened_and_needs_no_discount(w):
     """A line without a discount is accepted, and a draft returns what the edit form needs."""
     pid = w.product("PLAIN-1")
-    k = w.sales_executive.post("/customers", name="Plain Traders", phone="9833333333")["id"]
+    k = w.sales_executive.post("/customers", name="Plain Traders", phone="9833333333", email="plain@buyers.test")["id"]
     o = w.sales_executive.post("/orders", customer_id=k, warehouse_id=w.wh, items=[dict(product_id=pid, qty=2, unit_price=100)])["id"]
     d = w.sales_executive.doc("order", o)
     assert d["status"] == "draft" and d["edit"]["customer_id"] == k and d["edit"]["items"][0]["product_id"] == pid

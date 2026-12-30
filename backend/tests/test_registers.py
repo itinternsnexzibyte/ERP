@@ -70,7 +70,7 @@ def test_every_board_and_report(w, pid):
     w.owner.get("/owner/day", companies="all")
     w.sales_executive.get("/owner/day", 403)
     w.owner.get("/owner/day", 400, day=LATER)
-    assert w.owner.get("/audit/pack").content[:2] == b"PK" and w.owner.get("/system/export").content[:2] == b"PK"
+    assert w.owner.get("/system/export").content[:2] == b"PK"
     w.admin.get("/system/export", 403)
 
 
@@ -153,12 +153,14 @@ def test_service_job_to_bill(w, pid):
     k = w.customer()
     j = new(w, "job_card", title="Repair", customer_id=k, warehouse_id=w.wh, product_id=pid, on_date=T, labour=500, tax_rate=18, lines=[dict(product_id=pid, qty=1, price=1000)])
     before = w.bal(pid)["on_hand"]
-    for _ in range(8):
-        d = w.owner.doc("job_card", j)
-        a = next((a for a in d["actions"] if a["key"] not in ("edit", "cancel", "reject")), None)
-        if not a:
-            break
-        w.owner.post(a["path"], {f["name"]: f.get("value") or ("ok" if f["kind"] in ("text", "textarea") else None) for f in a["fields"]})
+    do(w, "job_card", j, "estimate", want=400)  # nobody has the job yet
+    do(w, "job_card", j, "give", technician=w.owner.me["id"])
+    do(w, "job_card", j, "estimate")
+    do(w, "job_card", j, "yes", agreed_by="Customer")
+    do(w, "job_card", j, "start")
+    do(w, "job_card", j, "test", result="passed", checked="Runs")
+    do(w, "job_card", j, "finish", signed_by="Customer")
+    do(w, "job_card", j, "bill")
     d = w.owner.doc("job_card", j)
     assert d["status"] == "invoiced", d
     assert w.bal(pid)["on_hand"] == before - 1
@@ -208,8 +210,8 @@ def d5(w, c, k, other, pid, order, theirs):
     from app.core import build_ctx
     from app.db import SessionLocal
     d = c.get("/dealer/dashboard")
-    assert set(d) - {"name", "phone", "voice", "gateway"} == {"account", "orders", "payments", "notes", "targets", "schemes", "products"}
-    assert not d["gateway"] and len(d["account"]["ageing"]) == 4 and d["payments"][0]["receipt"]
+    assert set(d) - {"name", "code", "alerts", "phone", "voice", "gateway"} == {"account", "orders", "payments", "notes", "targets", "schemes", "products"}
+    assert not d["gateway"] and len(d["account"]["ageing"]) == 5 and d["payments"][0]["receipt"]
     r = c.c.get(f"/api/dealer/pdf/receipt/{d['payments'][0]['receipt_id']}")
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
     for path in ("/dealer/price-list", "/dealer/catalogue", "/dealer/ledger?export=pdf"):

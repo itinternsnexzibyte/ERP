@@ -161,6 +161,9 @@ def load(kind: str, file: UploadFile = File(), save: bool = Form(False), title: 
         x = make(ctx, kind, title=title or (file.filename or "Price list").rsplit(".", 1)[0], on_date=date.today(), price="purchase" if "purchase" in title.lower() else "sales", **{lines.name: good})
         new, open_ = 1, f"/app/doc/{kind}/{x.id}" if save else None
         out = [dict(id=i, row=i + 1, state=l["result"], note=l["problem"], about=f"{l['sku']}  {l.get('old_rate') or '-'} to {l['rate']}") for i, l in enumerate(x.data["lines"])]
+    if save and kind == "bank_txn":
+        from .treasury import imported
+        imported(ctx, bank, file.filename, out)
     if not save:
         ctx.db.rollback()
     return dict(saved=save, new=new, open=open_, already=sum(o["state"] == "already here" for o in out), problems=sum(o["state"] in ("problem", "invalid") for o in out), columns=[f.label for f in head.values()], rows=sorted(out, key=lambda o: o["state"] == "new")[:500], message=f"{new} record(s) saved." if save else None)
@@ -212,18 +215,15 @@ def punch(place: str = Form(), lat: float | None = Form(None), lng: float | None
             fail(f"You are {far:,.0f} metres from the office. Choose 'field' if you are at work somewhere else.")
     if accuracy and accuracy > 200:
         flag = "Weak location"
+    from .people import marks
     clock = t.strftime("%H:%M")
     if not x:
-        shift = next((s for s in [*find(ctx, "shift", R.status == "active", R.user_id == ctx.uid), *find(ctx, "shift", R.status == "active", R.user_id.is_(None))]), None)
-        if shift and re.fullmatch(r"\d\d?:\d\d", shift.data["starts"]):
-            h, mi = map(int, shift.data["starts"].split(":"))
-            late = t.hour * 60 + t.minute - h * 60 - mi - int(shift.data.get("grace") or 0)
-            flag = f"Late by {late} min" if late > 0 else flag
+        flag = ", ".join(marks(ctx, ctx.uid, t.date(), came=clock)) or flag
         x = make(ctx, "attendance", user_id=ctx.uid, on_date=t.date(), place=place, in_at=clock, note=note or None, flag=flag or None, lat=lat, lng=lng, accuracy=accuracy, device=phone.no if phone else None)
         done = "in"
     else:
         h, mi = map(int, x.data["in_at"].split(":"))
-        x.data = {**x.data, "out_at": clock, "hours": round((t.hour * 60 + t.minute - h * 60 - mi) / 60, 2), "out_lat": lat, "out_lng": lng, "out_device": phone.no if phone else None}
+        x.data = {**x.data, "out_at": clock, "hours": round((t.hour * 60 + t.minute - h * 60 - mi) / 60, 2), "out_lat": lat, "out_lng": lng, "out_device": phone.no if phone else None, "flag": ", ".join(f for f in (x.data.get("flag"), *marks(ctx, ctx.uid, t.date(), went=clock)) if f) or None}
         done = "out"
         emit(ctx.db, ctx.cid, "attendance", x.id)
     if photo and photo.filename:
@@ -296,7 +296,15 @@ def web_lead(request: Request, body: dict = Body()):
             fail("This key is not valid.", 401)
         ctx = system_ctx(db, db.get(m.Company, k.company_id)) or fail("The company has no owner yet.", 409)
         t = lambda key, n: re.sub(r"[\x00-\x1f]", " ", str(body.get(key) or "")).strip()[:n] or None
-        lead, new = capture_lead(ctx, t("name", 200) or "Website enquiry", t("phone", 30), (t("email", 160) or "").lower() or None, t("city", 80), t("interest", 300), k.data.get("source") or "Website", t("campaign", 100), t("message", 2000))
+        ext = t("id", 100)
+        if ext and (old := db.scalar(select(R).where(R.company_id == ctx.cid, R.kind == "event", R.dedupe == f"Website:{ext}"))):
+            return {"lead": old.data.get("lead"), "new": False}  # the form sent it twice
+        lead, new = capture_lead(ctx, t("name", 200) or "Website enquiry", t("phone", 30), (t("email", 160) or "").lower() or None, t("city", 80), t("interest", 300), k.data.get("source") or "Website", t("campaign", 100), t("message", 2000), external_id=ext, urgency=t("urgency", 20))
+        from . import crm
+        c = next(iter(crm.find(ctx, "connector", R.data["platform"].astext == "Website", limit=1)), None)
+        import uuid
+        ev = crm.event(ctx, "Website", ext or uuid.uuid4().hex, "Website form", {k: str(v)[:500] for k, v in list(body.items())[:30]}, c, lead.no, "done")
+        crm.works(ctx, c, ev)
         db.commit()
         return {"lead": lead.no, "new": new}
 
@@ -357,12 +365,12 @@ def health(ctx: Ctx = need("it.view")):
     last = ctx.db.scalar(select(func.max(m.InventoryValuation.on_day)).where(m.InventoryValuation.company_id == ctx.cid))
     day = ctx.db.scalar(select(func.max(m.DayReport.made_at)).where(m.DayReport.company_id == ctx.cid))
     return {"items": [dict(name="Application", state="working", note=f"Running for {(time.time() - STARTED) / 3600:.1f} hours"), dict(name="Database", state="working" if ms < 500 else "slow", note=f"Answered in {ms} ms, {size / 1048576:,.1f} MB in use"),
-                      dict(name="Sign-in service", state="working" if neon.on() else "built in", note="Neon Auth" if neon.on() else "Passwords kept by this application"), dict(name="Outgoing e-mail", state="working" if settings.smtp_host else "not connected", note=f"{mail.get('queued', 0)} waiting, {mail.get('failed', 0)} failed" if settings.smtp_host else "Add SMTP settings to send reports and invitations"),
+                      dict(name="Sign-in service", state="working" if neon.on() else "built in", note="Neon Auth" if neon.on() else "Passwords kept by this application"), dict(name="Outgoing e-mail", state="working" if settings.mail_ready else "not connected", note=f"{mail.get('queued', 0)} waiting, {mail.get('failed', 0)} failed" if settings.mail_ready else "Add BREVO_API_KEY and MAIL_FROM to send reports and invitations"),
                       dict(name="Background work", state="working" if last == date.today() else "waiting", note=f"Last stock snapshot {last or 'not yet'}, last daily report {day:%d %b %H:%M}" if day else f"Last stock snapshot {last or 'not yet'}"),
                       dict(name="File storage", state="working" if os.access(settings.storage, os.W_OK) else "failed", note="On a free host, uploaded files are lost when the service restarts. Attach a disk to keep them.")]}
 
 
-HIDE = {"users": {"password_hash", "neon_id"}, "sessions": None, "password_resets": None, "product_photos": None}
+HIDE = {"users": {"password_hash", "neon_id"}, "sessions": None, "password_resets": None, "product_photos": None, "quotations": {"confirm_key"}, "outbox_messages": {"file", "html", "body"}}
 
 
 @api.get("/system/export", tags=["System"])
@@ -397,20 +405,3 @@ def export_all(ctx: Ctx = need("settings.manage")):
             z.writestr(f"{t.name}.csv", s.getvalue())
     make(ctx, "backup", title="Full download of the company's records", type="full", on_date=date.today(), size=round(buf.tell() / 1048576, 2), place="Downloaded by the owner")
     return attach(buf.getvalue(), f"{ctx.company.code}-{date.today()}.zip", "application/zip")
-
-
-PACK = ["trial_balance", "profit_loss", "balance_sheet", "day_book", "party_ledger", "gst_sales", "gst_purchases", "hsn_summary", "tds_register", "asset_register", "receivable_ageing", "payable_ageing", "stock_valuation"]
-
-
-@api.get("/audit/pack", tags=["Audit"])
-def pack(request: Request, ctx: Ctx = need("audit.view")):
-    """The auditor's file: every statement and register for one period, each as an Excel workbook."""
-    from .reports_api import REPORTS, run
-    ctx.require("report.accounts")
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for k in PACK:
-            r = REPORTS[k]
-            if ctx.can(f"report.{r['area']}") and (not r["cost"] or ctx.can("stock.cost")):
-                z.writestr(f"{k}.xlsx", run(k, request, "xlsx", ctx).body)
-    return attach(buf.getvalue(), f"audit-pack-{date.today()}.zip", "application/zip")

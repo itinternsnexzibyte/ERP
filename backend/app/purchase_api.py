@@ -115,9 +115,14 @@ def supplier_detail(id: int, ctx: Ctx = need("supplier.view", "rfq.view", "po.vi
         data["bank_account"] = "•••• " + data["bank_account"][-4:]
     rates = db.execute(select(X.id, X.product_id, P.sku, P.name, X.supplier_sku, X.rate, X.min_order, X.lead_days).join(P, P.id == X.product_id).where(X.supplier_id == id, X.company_id == ctx.cid).order_by(P.name)).all()
     hist = db.execute(select(O.order_on, O.no, O.id, P.name, I.qty, (I.amount / func.nullif(I.qty, 0)).label("rate")).join(I, I.po_id == O.id).join(P, P.id == I.product_id).where(O.supplier_id == id, O.company_id == ctx.cid, O.status.not_in(("draft", "cancelled"))).order_by(O.id.desc()).limit(40)).all()
-    A, G = m.Attachment, m.SupplierChange
+    A, G, GR, RT, MS = m.Attachment, m.SupplierChange, m.GoodsReceipt, m.PurchaseReturn, m.SupplierMessage
+    own = lambda M: [M.supplier_id == id, M.company_id == ctx.cid]
+    talk = db.execute(select(MS.id, MS.created_at, MS.from_supplier, MS.body, MS.doc_type, MS.doc_id, m.User.name.label("by")).outerjoin(m.User, m.User.id == MS.created_by).where(*own(MS)).order_by(MS.id.desc()).limit(50)).all()
     users = db.execute(select(m.User.id, m.User.name, m.User.email, m.User.last_login_at).join(m.EmployeeProfile, m.EmployeeProfile.user_id == m.User.id).where(m.EmployeeProfile.supplier_id == id, m.EmployeeProfile.company_id == ctx.cid, m.EmployeeProfile.active)).all()
     return {**data, "rates": [dict(r._mapping) for r in rates], "history": [dict(r._mapping) for r in hist], "performance": performance(ctx, [id]).get(id, {}),
+            "receipts": [dict(id=g.id, no=g.no, received_on=g.received_on, accepted=sum((i.accepted for i in g.items), ZERO), bad=sum((i.damaged + i.rejected for i in g.items), ZERO), status=g.status) for g in db.scalars(select(GR).where(*own(GR)).order_by(GR.id.desc()).limit(30))],
+            "returns": [dict(id=x.id, no=x.no, debit_note_no=x.debit_note_no, reason=x.reason, amount=x.amount, status=x.status) for x in db.scalars(select(RT).where(*own(RT)).order_by(RT.id.desc()).limit(30))],
+            "messages": [dict(x._mapping) for x in talk],
             "orders": [dict(id=o.id, no=o.no, total=o.total, status=o.status, order_on=o.order_on) for o in db.scalars(select(O).where(O.supplier_id == id, O.company_id == ctx.cid).order_by(O.id.desc()).limit(30))],
             "invoices": [dict(id=v.id, no=v.no, invoice_no=v.invoice_no, total=v.total, paid=v.paid, status=v.status, due_on=v.due_on) for v in db.scalars(select(V).where(V.supplier_id == id, V.company_id == ctx.cid).order_by(V.id.desc()).limit(30))],
             "documents": [dict(id=a.id, filename=a.filename, kind=a.kind, size=a.size, expires_on=a.expires_on, created_at=a.created_at) for a in db.scalars(select(A).where(A.entity == "supplier", A.entity_id == id, A.company_id == ctx.cid))],
@@ -239,6 +244,9 @@ def req_decided(ctx, r, ok, reason):
 def reopen_req(id: int, ctx: Ctx = need("pr.edit")):
     r = ctx.get(PR, id, lock=True)
     expect(r, "rejected")
+    if lines := [i.sales_order_item_id for i in r.items if i.sales_order_item_id]:
+        if other := ctx.db.scalar(select(PR.no).join(PRI, PRI.requisition_id == PR.id).where(PRI.sales_order_item_id.in_(lines), PR.id != id, PR.status.not_in(("rejected", "cancelled"))).limit(1)):
+            fail(f"{other} already asks for this shortage.", 409)
     set_status(ctx, r, "draft", "Reopened for correction")
     return {"ok": True}
 
@@ -541,6 +549,7 @@ class PoIn(BaseModel):
     terms: str | None = None
     freight: Decimal = Field(Decimal(0), ge=0)
     other_charges: Decimal = Field(Decimal(0), ge=0)
+    rate_reason: str | None = Field(None, max_length=500)
     items: list[PoLine] = Field(min_length=1)
 
 
@@ -566,7 +575,7 @@ def purchase_orders(q: ListQ = Depends(), ctx: Ctx = need("po.view")):
     live = O.status.in_(("sent", "clarification", "confirmed", "partially_received"))
     late = and_(live, PO_COLS_DUE < date.today())
     return listing(ctx, q, "Purchase orders", [C("id", "", O.id, show=False), C("no", "Order", O.no, "doc:po"), C("supplier", "Supplier", S.name), C("order_on", "Date", O.order_on, "date"), C("due", "Expected", PO_COLS_DUE, "date"), C("buyer", "Buyer", Buyer.name, "person"),
-                   C("ordered", "Ordered", total(I.qty), "qty"), C("received", "Received", total(I.received), "qty"), C("late", "Late", late, "bool"), C("total", "Total", O.total, "money", total=True), C("status", "Status", O.status, "status")],
+                   C("ordered", "Ordered", total(I.qty), "qty"), C("received", "Received", total(I.received), "qty"), C("pending", "To come", total(func.greatest(I.qty - I.received, 0)), "qty"), C("promised_on", "Supplier promised", O.promised_on, "date"), C("late", "Late", late, "bool"), C("total", "Total", O.total, "money", total=True), C("status", "Status", O.status, "status")],
                    J(O, (S, S.id == O.supplier_id), (Buyer, Buyer.id == O.buyer_id)), [O.company_id == ctx.cid, *mine(ctx, O.buyer_id, O.created_by), *ctx.in_wh(O.warehouse_id)], [O.no, S.name],
                    {"status": O.status, "supplier_id": O.supplier_id, "buyer_id": O.buyer_id, "warehouse_id": O.warehouse_id, "late": lambda v: late, "open": lambda v: live}, O.order_on)
 
@@ -599,12 +608,17 @@ def own_po(ctx, id):
 def edit_po(id: int, d: PoIn, ctx: Ctx = need("po.edit")):
     o = own_po(ctx, id)
     expect(o, "draft")
-    if o.requisition_id or o.rfq_id:
-        fail("This order was built from an approved document. Cancel it and create a direct order to change its lines.")
+    if o.rfq_id:
+        fail("This order was built from an approved quotation. Cancel it and create a direct order to change its lines.")
+    asked = {i.product_id: (i.qty, i.requisition_item_id) for i in o.items}
+    if o.requisition_id and {i.product_id: i.qty for i in d.items} != {k: v[0] for k, v in asked.items()}:
+        fail("The products and quantities come from the approved requisition. Only rates, terms and dates can change here.")
+    if len({i.product_id for i in d.items}) != len(d.items):
+        fail("List each product once.")
     good_supplier(ctx, d.supplier_id), ctx.get(W, d.warehouse_id)
     for k, v in d.model_dump(exclude={"items"}).items():
         setattr(o, k, v)
-    o.items = [I(product_id=i.product_id, qty=i.qty, unit_price=i.unit_price, discount_pct=i.discount_pct, tax_rate=ctx.get(P, i.product_id).tax_rate if i.tax_rate is None else i.tax_rate) for i in d.items]
+    o.items = [I(product_id=i.product_id, qty=i.qty, unit_price=i.unit_price, discount_pct=i.discount_pct, tax_rate=ctx.get(P, i.product_id).tax_rate if i.tax_rate is None else i.tax_rate, requisition_item_id=asked.get(i.product_id, (0, None))[1] if o.requisition_id else None) for i in d.items]
     total_po(o)
     emit(ctx.db, ctx.cid, "po", id)
     return {"id": id}
@@ -662,15 +676,25 @@ def po_from_rfq(id: int, ctx: Ctx = need("po.edit")):
 
 
 @api.post("/purchase-orders/{id}/submit")
-def submit_po(id: int, ctx: Ctx = need("po.edit")):
+def submit_po(id: int, reason: str | None = Body(None, embed=True, max_length=500), ctx: Ctx = need("po.edit")):
+    """A rate that differs from the agreed one needs a written reason and an approval, whatever the order is worth."""
     o = own_po(ctx, id)
     expect(o, "draft")
     good_supplier(ctx, o.supplier_id)
     from .purchase_desk import rate_jumps
-    if jumps := rate_jumps(ctx, o):
-        notify(ctx, f"Rate deviation on {o.no}", "; ".join(jumps), f"/app/doc/po/{o.id}", "warn", users=[o.buyer_id], perm="purchase.dashboard")
-    auto = submit(ctx, o, o.total, f"Purchase order to {ctx.db.get(S, o.supplier_id).name}")
+    jumps = rate_jumps(ctx, o)
+    if (reason or "").strip():
+        o.rate_reason = reason.strip()
+    if jumps and not (o.rate_reason or "").strip():
+        fail("Say why the rate differs. " + "; ".join(jumps), fields={"reason": "This is needed."})
+    tell_rates(ctx, o, jumps, o.rate_reason)
+    auto = submit(ctx, o, o.total, (f"Rate differs: {'; '.join(jumps)}. {o.rate_reason}" if jumps else f"Purchase order to {ctx.db.get(S, o.supplier_id).name}")[:300], always=bool(jumps))
     return {"message": "Approved and sent to the supplier." if auto else "Sent for approval."}
+
+
+def tell_rates(ctx, o, jumps, reason):
+    if jumps:
+        notify(ctx, f"Rate deviation on {o.no}", f"{'; '.join(jumps)}. {reason}"[:500], f"/app/doc/po/{o.id}", "warn", users=[o.buyer_id], perm="purchase.dashboard", dedupe=f"rate:{o.id}:{o.revision}:{o.total}")
 
 
 @decision("po")
@@ -696,7 +720,7 @@ def amend_po(id: int, lines: list[dict] = Body(), reason: str = Body(min_length=
     if ctx.db.scalar(select(m.GoodsReceipt.id).where(m.GoodsReceipt.po_id == id, m.GoodsReceipt.status.in_(("draft", "inspected", "approved")))):
         fail("A goods receipt is open for this order. Finish it first.", 409)
     snap = {"total": plain(o.total), "expected_on": plain(o.expected_on), "items": [{"product_id": i.product_id, "qty": plain(i.qty), "unit_price": plain(i.unit_price)} for i in o.items]}
-    new = {int(l["id"]): l for l in lines}
+    new, changed = {int(l["id"]): l for l in lines}, set()
     for i in o.items:
         l = new.get(i.id)
         if not l:
@@ -709,13 +733,20 @@ def amend_po(id: int, lines: list[dict] = Body(), reason: str = Body(min_length=
         if i.requisition_item_id:
             ri = ctx.db.get(PRI, i.requisition_item_id)
             ri.ordered = max(ri.ordered + n - i.qty, ZERO)
+        if price != i.unit_price:
+            changed.add(i.id)
         i.qty, i.unit_price = n, price
     ctx.db.add(m.PurchaseOrderRevision(company_id=ctx.cid, po_id=id, revision=o.revision, reason=reason, snapshot=snap))
     o.revision += 1
     o.expected_on, o.promised_on, o.confirmed_at = expected_on or o.expected_on, None, None
     total_po(o)
     ctx.db.flush()
-    auto = submit(ctx, o, o.total, f"Revision {o.revision}: {reason}"[:300])
+    from .purchase_desk import rate_jumps
+    jumps = rate_jumps(ctx, o, changed)
+    if jumps:
+        o.rate_reason = reason[:500]
+        tell_rates(ctx, o, jumps, reason)
+    auto = submit(ctx, o, o.total, f"Revision {o.revision}: {reason}"[:300], always=bool(jumps))
     return {"message": "Changed and sent to the supplier." if auto else "The change is waiting for approval."}
 
 
@@ -760,7 +791,13 @@ def price_guide(product_id: int, supplier_id: int | None = None, warehouse_id: i
     from .purchase_desk import bought, guidance
     from .sales_api import price_for
     past = db.execute(select(O.order_on, O.no, S.name.label("supplier"), I.qty, (I.amount / I.qty).label("rate")).join(O, O.id == I.po_id).join(S, S.id == O.supplier_id).where(O.company_id == ctx.cid, I.product_id == product_id, O.status.not_in(("draft", "pending_approval", "cancelled"))).order_by(O.id.desc()).limit(8)).all()
-    return {"product_id": p.id, "sku": p.sku, "name": p.name, "tax_rate": p.tax_rate, "standard_cost": p.standard_cost, "free": stock.available(db, ctx.cid, [p.id], warehouse_id)[p.id], "incoming": stock.incoming(db, ctx.cid, [p.id], warehouse_id)[p.id], "unmet": stock.backlog(db, ctx.cid, [p.id], warehouse_id)[p.id],
+    B, U = m.StockBalance, m.ReorderRule
+    here = [B.warehouse_id == warehouse_id] if warehouse_id else []
+    hand, held, worth = db.execute(select(func.coalesce(func.sum(B.on_hand), 0), func.coalesce(func.sum(B.reserved), 0), func.coalesce(func.sum(B.value), 0)).where(B.company_id == ctx.cid, B.product_id == p.id, *here)).one()
+    rule = db.scalar(select(U).where(U.company_id == ctx.cid, U.product_id == p.id, U.warehouse_id == warehouse_id, U.active)) if warehouse_id else None
+    need_now = next((x["suggested"] for x in stock.suggestions(ctx, warehouse_id) if x["product_id"] == p.id), ZERO) if rule else None
+    return {"on_hand": hand, "reserved": held, "stock_value": worth, "min_stock": rule and rule.min_stock, "max_stock": rule and rule.max_stock, "reorder_level": rule and rule.reorder_level, "to_buy": need_now, "alert_pct": ctx.setting("rate_alert_pct"),
+            "product_id": p.id, "sku": p.sku, "name": p.name, "tax_rate": p.tax_rate, "standard_cost": p.standard_cost, "free": stock.available(db, ctx.cid, [p.id], warehouse_id)[p.id], "incoming": stock.incoming(db, ctx.cid, [p.id], warehouse_id)[p.id], "unmet": stock.backlog(db, ctx.cid, [p.id], warehouse_id)[p.id],
             "agreed": db.scalar(select(X.rate).where(X.supplier_id == supplier_id, X.product_id == p.id)) if supplier_id else None, "history": [dict(x._mapping) for x in past], "guide": guidance(bought(ctx, [p.id])[p.id]), "sells": price_for(ctx, p, None, 1) or None}
 
 

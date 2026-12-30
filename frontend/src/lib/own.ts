@@ -14,7 +14,7 @@ export const deskOf = (me: Me) => (me.role_key === 'owner' || me.home.startsWith
 // Attendance, leave and claims are pages of HR and of the field staff only.
 const STAFF = ['hr', 'field']
 // Registers another department keeps, which this one also works with.
-const ALSO: Record<string, string> = { performance: 'review training', audit: 'voucher expense period' }
+const ALSO: Record<string, string> = { hr: 'asset asset_care', performance: 'review training', audit: 'voucher expense period' }
 // The same list, on this dashboard's own page.
 const SAME: Record<string, Record<string, string>> = {
   inventory: { '/app/purchase/reorder': '/app/inventory/health', '/app/warehouse': '/app/inventory', '/app/inventory/expected': '/app/inventory/receive', '/app/inventory/picking': '/app/inventory/pick', '/app/inventory/packing': '/app/inventory/dispatch' },
@@ -24,7 +24,7 @@ const SAME: Record<string, Record<string, string>> = {
   marketing: { '/app/sales/leads': '/app/marketing/leads', '/app/sales/customers': '/app/marketing/customers', '/app/sales/followups': '/app/marketing/followups' },
   accounts: { '/app/sales/collections': '/app/accounts/receivables', '/app/sales/invoices': '/app/accounts/invoices', '/app/purchase/invoices': '/app/accounts/payables' },
   bank: { '/app/sales/collections': '/app/bank/receivables', '/app/accounts/receivables': '/app/bank/receivables', '/app/accounts/payables': '/app/bank/payables' },
-  performance: { '/app/sales/targets': '/app/performance/targets' },
+  performance: { '/app/sales/targets': '/app/performance/targets', '/app/sales/incentives': '/app/performance/incentives' },
   audit: { '/app/accounts/books': '/app/audit/books', '/app/accounts/payables': '/app/audit/payables', '/app/accounts/invoices': '/app/audit/invoices', '/app/accounts/journals': '/app/audit/journals', '/app/sales/orders': '/app/audit/orders', '/app/sales/customers': '/app/audit/customers', '/app/inventory/stock': '/app/audit/stock' },
 }
 const COMMON = ['mine', 'assistant', 'approvals', 'reports', 'notifications', 'account', 'doc']
@@ -53,10 +53,10 @@ export function useDesk() {
       return area === at && list && (short.more.includes(list) || (list !== 'me' && short.items.some((x) => x.to.startsWith(`/app/${at}/${list}`)))) ? link : null
     }
     if (desk === 'bank' && area === 'doc' && ['po', 'grn', 'order', 'dispatch', 'pack', 'pick', 'quotation', 'sales_return', 'purchase_return', 'requisition', 'rfq'].includes(list)) return null  // Banking reads invoices, not the orders behind them
-    if (COMMON.includes(area)) return link
+    if (COMMON.includes(area) || path === '/app/hr/week') return link
     if (SAME[desk]?.[path]) return SAME[desk][path] + rest
     if (spaces.some((s) => s.groups.some(([, items]) => items.some((x) => x.to === path)))) return link
-    if (area === 'm') return !regs.length || regs.some((r) => r.key === list && ((r.mine && STAFF.includes(desk)) || r.area === desk)) ? link : null
+    if (area === 'm') return !regs.length || regs.some((r) => r.key === list && ((r.mine && STAFF.includes(desk)) || r.area === desk || ALSO[desk]?.split(' ').includes(r.key))) ? link : null
     if (spaceOf(path) === desk) return link
     // One customer opens from this dashboard's own list of customers. Any department may write a request to buy.
     return id && (SAME[desk]?.[`/app/${area}/${list}`] || path === '/app/purchase/requisitions/new/edit') ? link : null
@@ -73,7 +73,7 @@ export function tidy(x: any, own: (l: string) => string | null): any {
 
 /** The reports that belong to a dashboard. The owner and the auditor read them all. */
 const REPORTS: Record<string, (r: { area: string; key: string }) => boolean> = {
-  accounts: (r) => r.area === 'accounts', bank: (r) => ['bank_book', 'cash_book', 'cash_flow', 'payable_ageing'].includes(r.key),
+  accounts: (r) => r.area === 'accounts', bank: (r) => r.area === 'bank' || ['bank_book', 'cash_book', 'cash_flow', 'payable_ageing'].includes(r.key),
   make: (r) => r.area === 'make' && !/^(service|job|warranty|amc)/.test(r.key), service: (r) => /^(service|job|warranty|amc)/.test(r.key),
 }
 export const reportFits = (desk: string) => (desk === 'owner' || desk === 'audit' ? () => true : REPORTS[desk] ?? ((r: { area: string; key: string }) => r.area === desk))

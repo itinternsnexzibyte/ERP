@@ -21,7 +21,7 @@ def test_full_demonstration(w):
     w.stock(pid, 10)
     s = w.sales_executive
     # lead, customer, quotation, order
-    lead = s.post("/leads", name="Asha Rao", company_name="Rao Interiors", phone="9811111111", expected_value=50000, priority="high")["id"]
+    lead = s.post("/leads", name="Asha Rao", company_name="Rao Interiors", phone="9811111111", email="asha@rao.test", expected_value=50000, priority="high")["id"]
     s.post(f"/leads/{lead}/status", status="contacted")
     s.post(f"/leads/{lead}/status", status="qualified")
     got = s.post(f"/leads/{lead}/convert", title="Showroom panels", value=50000)

@@ -13,8 +13,8 @@ from argon2.exceptions import Argon2Error
 from fastapi import APIRouter, HTTPException, Body, Cookie, Depends, File, Form, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, func, or_, select, update
-from sqlalchemy.orm import Session as Db
+from sqlalchemy import String, and_, case, cast, func, or_, select, update
+from sqlalchemy.orm import Session as Db, aliased
 
 from . import models as m
 from . import neon
@@ -284,7 +284,7 @@ def forgot(request: Request, address: str = Body(embed=True, alias="email"), db:
         token = secrets.token_urlsafe(32)
         db.add(m.PasswordReset(token_hash=digest(token), user_id=user.id, expires_at=now() + timedelta(hours=1)))
         email(db, None, user.email, "Reset your Bhavya Sales Corporation password", f"Hello {user.name},\n\nOpen this link within one hour to choose a new password:\n{settings.public_url}/reset?token={token}\n\nIf you did not ask for this, ignore this message.")
-    return {"message": "If that address has an account, a reset link is on its way.", "email_ready": bool(settings.smtp_host)}
+    return {"message": "If that address has an account, a reset link is on its way.", "email_ready": bool(settings.mail_ready)}
 
 
 @api.post("/auth/reset", tags=["Sign-in"])
@@ -325,9 +325,10 @@ def lookups(ctx: Ctx = need()):
     staff = db.execute(select(U.id, U.name, m.Role.name.label("role"), m.Role.key, E.team_id).join(E, E.user_id == U.id).join(m.Role, m.Role.id == E.role_id).where(E.company_id == c, E.active, U.active, E.supplier_id.is_(None), E.customer_id.is_(None)).order_by(U.name)).all()
     sells = {"sales_manager", "team_leader", "sales_executive", "field_executive", "inside_sales", "sales_admin"}
     buys = {"purchase_manager", "purchase_leader", "purchase_executive", "procurement_officer"}
-    return {"warehouses": opts(m.Warehouse, "name", m.Warehouse.active, *ctx.in_wh(m.Warehouse.id)), "all_warehouses": opts(m.Warehouse, "name", m.Warehouse.active), "sources": opts(m.LeadSource, "name", m.LeadSource.active), "categories": opts(m.ProductCategory), "units": opts(m.ProductUnit, "code"), "departments": opts(m.Department), "teams": opts(m.Team, "name", m.Team.active), "branches": opts(m.Branch),
+    return {"warehouses": opts(m.Warehouse, "name", m.Warehouse.active, *ctx.in_wh(m.Warehouse.id)), "all_warehouses": opts(m.Warehouse, "name", m.Warehouse.active), "sources": opts(m.LeadSource, "name", m.LeadSource.active), "categories": opts(m.ProductCategory), "units": opts(m.ProductUnit, "code"), "bins": [dict(value=i, label=f"{n}, {c_}") for i, c_, n in db.execute(select(m.WarehouseLocation.id, m.WarehouseLocation.code, m.Warehouse.name).join(m.Warehouse, m.Warehouse.id == m.WarehouseLocation.warehouse_id).where(m.Warehouse.company_id == c, m.WarehouseLocation.active, m.WarehouseLocation.kind == "bin", *ctx.in_wh(m.Warehouse.id)).order_by(m.Warehouse.name, m.WarehouseLocation.code).limit(1000))],
+            "brands": [dict(value=b, label=b) for b in db.scalars(select(m.Product.brand).where(m.Product.brand.is_not(None), m.Product.brand != "").distinct().order_by(m.Product.brand).limit(300))], "departments": opts(m.Department), "teams": opts(m.Team, "name", m.Team.active), "branches": opts(m.Branch),
             "stages": [dict(value=s.id, label=s.name, kind=s.kind) for s in db.scalars(select(m.PipelineStage).where(m.PipelineStage.company_id == c).order_by(m.PipelineStage.position))], "roles": [r | {"opens": opens(r.pop("home"))} for r in opts(m.Role, home="home")],
-            "staff": [dict(value=s.id, label=s.name, hint=s.role) for s in staff], "sellers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in sells], "buyers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in buys], "settings": {k: ctx.setting(k) for k in SETTINGS}}
+            "campaigns": [dict(value=i, label=t) for i, t in ctx.db.execute(select(m.Record.id, m.Record.title).where(m.Record.company_id == ctx.cid, m.Record.kind == "campaign").order_by(m.Record.id.desc()).limit(200))] if ctx.can("lead.view") else [], "callers": [dict(value=s.id, label=s.name) for s in staff if s.key == "telecaller"], "staff": [dict(value=s.id, label=s.name, hint=s.role) for s in staff], "sellers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in sells], "buyers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in buys], "settings": {k: ctx.setting(k) for k in SETTINGS}}
 
 
 @api.get("/pick/{kind}", tags=["Lists"])
@@ -633,7 +634,7 @@ def get_settings(ctx: Ctx = need("settings.manage")):
     R, names = m.ApprovalRule, dict(ctx.db.execute(select(m.Role.id, m.Role.name)).all())
     return {"company": {k: getattr(c, k) for k in ("name", "gstin", "state_code", "address", "phone", "email")} | {k: c.settings.get(k) for k in PRINTED}, "settings": [dict(key=k, label=v[1], help=v[2], kind=v[3], value=ctx.setting(k), default=v[0], options=[dict(value=a, label=b) for a, b in CHOICES.get(k, {}).items()]) for k, v in SETTINGS.items()],
             "rules": [dict(id=r.id, doc_type=r.doc_type, level=r.level, min_value=r.min_value, role=names[r.role_id], role_id=r.role_id) for r in ctx.db.scalars(select(R).where(R.company_id == ctx.cid, R.active).order_by(R.doc_type, R.level))],
-            "delegations": [dict(id=g.id, from_user=ctx.db.get(U, g.from_user_id).name, to_user=ctx.db.get(U, g.to_user_id).name, starts_on=g.starts_on, ends_on=g.ends_on, reason=g.reason) for g in ctx.db.scalars(select(m.ApprovalDelegation).where(m.ApprovalDelegation.company_id == ctx.cid, m.ApprovalDelegation.ends_on >= date.today()))], "email_ready": bool(settings.smtp_host)}
+            "delegations": [dict(id=g.id, from_user=ctx.db.get(U, g.from_user_id).name, to_user=ctx.db.get(U, g.to_user_id).name, starts_on=g.starts_on, ends_on=g.ends_on, reason=g.reason) for g in ctx.db.scalars(select(m.ApprovalDelegation).where(m.ApprovalDelegation.company_id == ctx.cid, m.ApprovalDelegation.ends_on >= date.today()))], "email_ready": bool(settings.mail_ready)}
 
 
 @admin.put("/settings")
@@ -711,9 +712,20 @@ def undelegate(id: int, ctx: Ctx = need()):
 
 @admin.get("/audit")
 def audit(q: ListQ = Depends(), ctx: Ctx = need("audit.view")):
-    A = m.AuditLog
-    return listing(ctx, q, "Audit trail", [C("id", "", A.id, show=False), C("at", "Time", A.at, "datetime"), C("by", "User", U.name, "person"), C("action", "Action", A.action, "status"), C("entity", "Record", A.entity, "status"), C("entity_id", "Number", A.entity_id), C("changes", "Changes", A.changes, "changes"), C("ip", "Address", A.ip)],
-                   J(A, (U, U.id == A.user_id)), [A.company_id == ctx.cid], [A.entity, U.name], {"action": A.action, "entity": A.entity, "user_id": A.user_id}, A.at)
+    from .auditor import KIND, OF_RECORD, SOURCE
+    if ctx.years is not None and "trail" not in ctx.parts:
+        fail("Your access does not cover the audit trail.", 403)
+    A, X = m.AuditLog, aliased(m.Record)
+    tables = {t.name: t for t in m.Base.metadata.sorted_tables}
+    no = case(*[(A.entity == t, select(tables[t].c.no).where(tables[t].c.id == A.entity_id).scalar_subquery()) for t in SOURCE], else_=X.no)
+    link = case(*[(A.entity == t, "/app/doc/" + k + "/" + cast(A.entity_id, String)) for t, k in SOURCE.items()], (X.id.is_not(None), "/app/doc/" + X.kind + "/" + cast(X.id, String)), else_=None)
+
+    def kind(v):
+        v in {**KIND, **OF_RECORD} or fail("There is no such kind of change.")
+        return or_(A.entity.in_(KIND.get(v, "").split()), X.kind.in_(OF_RECORD.get(v, "").split()))
+    role = select(m.Role.name).join(E, E.role_id == m.Role.id).where(E.user_id == A.user_id, E.company_id == ctx.cid).limit(1).scalar_subquery()
+    return listing(ctx, q, "Audit trail", [C("id", "Event", A.id), C("at", "Time", A.at, "datetime"), C("by", "User", U.name, "person"), C("role", "Role now", role), C("action", "Action", A.action, "status"), C("entity", "Record", func.coalesce(X.kind, A.entity), "status"), C("ref", "Reference", no), C("entity_id", "Row", A.entity_id, show=False), C("changes", "Old and new", A.changes, "changes"), C("ip", "Address", A.ip), C("link", "", link, show=False)],
+                   J(A, (U, U.id == A.user_id), (X, and_(A.entity == "records", X.id == A.entity_id))), [A.company_id == ctx.cid], [A.entity, U.name, X.no, X.kind, no], {"action": A.action, "entity": A.entity, "user_id": A.user_id, "category": kind}, A.at)
 
 
 @admin.get("/outbox")

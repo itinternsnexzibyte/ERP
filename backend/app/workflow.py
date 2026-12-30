@@ -23,7 +23,7 @@ OPEN = ("running", "waiting_approval", "waiting_task", "waiting_date", "refused"
 STATES = {
     "lead": "new assigned contacted qualified proposal negotiation won lost", "visit": "planned in_progress completed unsuccessful cancelled",
     "quotation": "draft pending_approval approved rejected sent accepted converted expired cancelled", "order": "draft confirmed processing partially_dispatched dispatched completed cancelled",
-    "invoice": "posted part_paid paid", "sales_return": "draft posted cancelled", "incentive": "draft pending_approval approved rejected", "grn": "draft inspected approved posted",
+    "invoice": "posted part_paid paid", "sales_return": "draft posted cancelled", "incentive": "draft pending_approval approved rejected in_payroll paid", "grn": "draft inspected approved posted",
     "pick": "open picked packed done", "pack": "packed dispatched", "dispatch": "dispatched delivered", "transfer": "draft pending_approval approved rejected in_transit partially_received completed cancelled",
     "adjustment": "draft pending_approval posted rejected", "count": "counting review approval closed", "requisition": "draft pending_approval approved rejected in_rfq ordered closed cancelled",
     "rfq": "draft sent pending_approval approved ordered closed cancelled", "supplier_quote": "draft submitted selected not_selected",

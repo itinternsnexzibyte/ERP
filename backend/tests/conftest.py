@@ -110,7 +110,7 @@ def w():
 
     def customer(owner=None, **kw):
         n[0] += 1
-        return (owner or x.sales_executive).post("/customers", name=f"Customer {n[0]}", phone=f"90000{n[0]:05d}", state_code="36", **kw)["id"]
+        return (owner or x.sales_executive).post("/customers", name=f"Customer {n[0]}", phone=f"90000{n[0]:05d}", state_code="36", **{"email": f"customer{n[0]}@buyers.test", **kw})["id"]
     x.customer = customer
 
     def stock(pid, qty, cost=600, wh=None, **kw):

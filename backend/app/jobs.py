@@ -1,18 +1,22 @@
 """Background work: reminders, escalations, expiries, nightly snapshots, and outgoing e-mail."""
+import base64
 import logging
 import smtplib
 from datetime import date, timedelta
 from email.message import EmailMessage
+from email.utils import formataddr
+from html import escape
 
-from sqlalchemy import func, literal, select, text
+import httpx
+from sqlalchemy import func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
-from . import mis, models as m, stock
+from . import auditor, crm, factory, mis, models as m, people, perf, stock, treasury, workshop
 from .core import BEFORE_COMMIT, build_ctx, notify, now, set_status
 from .db import SessionLocal, settings
 from .dealer_api import statements_ready
 from .purchase_api import performance
-from .stock_desk import below_zero
+from .stock_desk import below_zero, gate_shut
 from .sales_api import align
 
 log = logging.getLogger("erp.jobs")
@@ -34,6 +38,14 @@ def sweep(ctx):
     align(ctx)
     statements_ready(ctx)
     below_zero(ctx)
+    gate_shut(ctx)
+    people.remind(ctx)
+    perf.remind(ctx)
+    treasury.remind(ctx)
+    factory.remind(ctx)
+    workshop.remind(ctx)
+    crm.remind(ctx)
+    auditor.remind(ctx)
     A, L, X, V, Q, R, PO, AR = m.Activity, m.Lead, m.CollectionFollowup, m.FieldVisit, m.Quotation, m.StockReservation, m.PurchaseOrder, m.ApprovalRequest
     for a in db.scalars(select(A).where(A.company_id == cid, A.status == "open", A.due_at <= t)):
         notify(ctx, f"Due now: {a.subject}", a.notes or "", "/app/sales/followups", "warn", users=[a.owner_id], dedupe=f"due:{a.id}:{a.due_at:%m%d%H%M}")
@@ -123,24 +135,52 @@ def run_sweep():
             db.commit()
 
 
+def over_smtp(x, name):
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = formataddr((name or "", settings.mail_from)), x.to_address, x.subject
+    if x.reply_to:
+        msg["Reply-To"] = x.reply_to
+    msg.set_content(x.body or "")
+    if x.html:
+        msg.add_alternative(x.html, subtype="html")
+    if x.file:
+        msg.add_attachment(x.file, maintype="application", subtype="pdf", filename=x.file_name)
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
+        s.starttls()
+        if settings.smtp_user:
+            s.login(settings.smtp_user, settings.smtp_password)
+        s.send_message(msg)
+
+
+def over_web(x, name):
+    """Brevo's web address for mail. Free hosts such as Render close the usual mail ports."""
+    body = {"sender": {"email": settings.mail_from, **({"name": name[:70]} if name else {})}, "to": [{"email": x.to_address}], "subject": x.subject or "Message", "textContent": x.body or " ",
+            "htmlContent": x.html or f'<div style="white-space:pre-wrap;font-family:Arial,sans-serif">{escape(x.body or "")}</div>'}
+    if x.reply_to:
+        body["replyTo"] = {"email": x.reply_to}
+    if x.file:
+        body["attachment"] = [{"content": base64.b64encode(x.file).decode(), "name": x.file_name}]
+    r = httpx.post("https://api.brevo.com/v3/smtp/email", json=body, headers={"api-key": settings.brevo_key}, timeout=30)
+    if r.status_code >= 300:
+        raise RuntimeError(f"The mail service answered {r.status_code}: {r.text[:300]}")
+
+
 def send_mail():
     X = m.OutboxMessage
     with SessionLocal() as db:
-        if not settings.smtp_host:
+        if not settings.mail_ready:
             return
+        # Mail that waited for days, for example since before mail was set up, would only confuse people now.
+        db.execute(update(X).where(X.status == "queued", X.at < now() - timedelta(days=2)).values(status="failed", error="Too old to send."))
+        names = dict(db.execute(select(m.Company.id, m.Company.name)).all())
         for x in db.scalars(select(X).where(X.status == "queued", func.coalesce(X.next_try_at, now()) <= now()).order_by(X.id).limit(20).with_for_update(skip_locked=True)).all():
-            msg = EmailMessage()
-            msg["From"], msg["To"], msg["Subject"] = settings.smtp_from or settings.smtp_user, x.to_address, x.subject
-            msg.set_content(x.body or "")
             try:
-                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
-                    s.starttls()
-                    if settings.smtp_user:
-                        s.login(settings.smtp_user, settings.smtp_password)
-                    s.send_message(msg)
-                x.status, x.error = "sent", None
+                (over_web if settings.brevo_key else over_smtp)(x, names.get(x.company_id))
+                x.status, x.error, x.file = "sent", None, None
             except Exception as e:
                 x.attempts += 1
                 x.error, x.next_try_at = str(e)[:500], now() + timedelta(minutes=2 ** x.attempts)
                 x.status = "failed" if x.attempts >= 6 else "queued"
+                if x.status == "failed" and x.tell_id and x.company_id:
+                    notify(db, f"E-mail to {x.to_address} could not be delivered", f"{x.subject}. Check the address, then send it again.", x.link, "bad", users=[x.tell_id], company_id=x.company_id)
         db.commit()

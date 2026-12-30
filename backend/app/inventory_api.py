@@ -1,15 +1,16 @@
 """Inventory and warehouse: products, bins, receipts, pick-pack-dispatch, transfers, adjustments, counts, reorder."""
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, File, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, func, or_, select, true
 from sqlalchemy.orm import aliased
 
 from . import models as m, photos, product_file, stock
-from .core import (C, D, J, ZERO, Ctx, ListQ, decision, emit, expect, fail, listing, need, next_no, notify, now, r2, r3, set_status, submit)
+from .core import (C, D, J, ZERO, Ctx, ListQ, ask, decision, emit, expect, fail, listing, need, next_no, notify, now, r2, r3, set_status, submit)
 from .ledger import ADJ, AR, CLEAR, COGS, INV, OUT_TAX, RET, journal, make_invoice
 
 api = APIRouter(tags=["Inventory & Warehouse"])
@@ -242,6 +243,7 @@ def putaway(warehouse_id: int = Body(), product_id: int = Body(), from_location_
     b = stock.balance(ctx, warehouse_id, product_id)
     X, L = m.StockLot, m.StockLedger
     left = r3(qty)
+    came = None if from_location_id else ctx.db.scalar(select(m.GoodsReceipt.no).join(m.GoodsReceiptItem, m.GoodsReceiptItem.grn_id == m.GoodsReceipt.id).where(m.GoodsReceipt.company_id == ctx.cid, m.GoodsReceipt.warehouse_id == warehouse_id, m.GoodsReceipt.status == "posted", m.GoodsReceiptItem.product_id == product_id).order_by(m.GoodsReceipt.id.desc()).limit(1))
     n = ctx.db.scalar(select(func.count()).select_from(L).where(L.ref_type == "putaway", L.warehouse_id == warehouse_id, L.product_id == product_id))
     src = X.location_id == from_location_id if from_location_id else X.location_id.is_(None)
     for lot in ctx.db.scalars(select(X).where(X.warehouse_id == warehouse_id, X.product_id == product_id, X.qty > 0, src).order_by(X.id).with_for_update().execution_options(populate_existing=True)).all():
@@ -252,7 +254,7 @@ def putaway(warehouse_id: int = Body(), product_id: int = Body(), from_location_
         stock._lots_in(ctx, warehouse_id, product_id, t, to_location_id, lot.batch_id)
         for loc, sign in ((from_location_id, -1), (to_location_id, 1)):
             ctx.db.add(L(company_id=ctx.cid, warehouse_id=warehouse_id, location_id=loc, product_id=product_id, batch_id=lot.batch_id, bucket="good", kind="putaway", qty=sign * t, unit_cost=0, value=0, balance_after=b.on_hand,
-                         ref_type="putaway", ref_id=to_location_id, ref_no=to.code, user_id=ctx.uid, key=f"putaway:{warehouse_id}:{product_id}:{n}:{sign}"))
+                         ref_type="putaway", ref_id=to_location_id, ref_no=to.code, reason=f"Put away after {came}" if came else None, user_id=ctx.uid, key=f"putaway:{warehouse_id}:{product_id}:{n}:{sign}"))
         n += 2
         if left <= 0:
             break
@@ -265,15 +267,18 @@ def putaway(warehouse_id: int = Body(), product_id: int = Body(), from_location_
 # ---------------------------------------------------------------- stock views
 @api.get("/stock")
 def stock_list(q: ListQ = Depends(), ctx: Ctx = need("stock.view")):
-    G, X = m.ProductCategory, m.ReorderRule
+    G, X, U, PO, PI, Lot = m.ProductCategory, m.ReorderRule, m.ProductUnit, m.PurchaseOrder, m.PurchaseOrderItem, m.StockLot
+    way = select(PO.warehouse_id, PI.product_id, func.sum(func.greatest(PI.qty - PI.received, 0)).label("n")).join(PO, PO.id == PI.po_id).where(PO.company_id == ctx.cid, PO.status.in_(("sent", "clarification", "confirmed", "partially_received"))).group_by(PO.warehouse_id, PI.product_id).subquery()
+    has = lambda *c: select(Lot.id).where(Lot.product_id == B.product_id, Lot.warehouse_id == B.warehouse_id, Lot.qty > 0, *c).correlate(B).exists()
     level = func.coalesce(X.reorder_level, 0)
     state = case((FREE <= 0, "out"), (FREE <= level, "low"), else_="ok")
     return listing(ctx, q, "Stock", [
-        C("id", "", B.id, show=False), C("product_id", "", P.id, show=False), C("warehouse_id", "", W.id, show=False), C("sku", "SKU", P.sku), C("name", "Product", P.name), C("category", "Category", G.name), C("warehouse", "Warehouse", W.name),
-        C("on_hand", "On hand", B.on_hand, "qty", total=True), C("reserved", "Reserved", B.reserved, "qty", total=True), C("blocked", "Blocked", B.blocked, "qty", total=True), C("free", "Free", FREE, "qty", total=True), C("in_transit", "In transit", B.in_transit, "qty", total=True),
+        C("id", "", B.id, show=False), C("product_id", "", P.id, show=False), C("warehouse_id", "", W.id, show=False), C("sku", "SKU", P.sku), C("name", "Product", P.name), C("category", "Segment", G.name), C("brand", "Brand", P.brand), C("warehouse", "Warehouse", W.name), C("unit", "Unit", U.code),
+        C("on_hand", "On hand", B.on_hand, "qty", total=True), C("reserved", "Reserved", B.reserved, "qty", total=True), C("blocked", "Blocked", B.blocked, "qty", total=True), C("free", "Available", FREE, "qty", total=True), C("incoming", "Incoming", func.coalesce(way.c.n, 0), "qty", total=True), C("in_transit", "In transit", B.in_transit, "qty", total=True),
         C("damaged", "Damaged", B.damaged, "qty", total=True), C("reorder_level", "Reorder at", X.reorder_level, "qty"), *cost_col(ctx, C("value", "Value", B.value, "money", total=True)), C("state", "Level", state, "status")],
-        J(B, (P, P.id == B.product_id), (W, W.id == B.warehouse_id), (G, G.id == P.category_id), (X, and_(X.product_id == P.id, X.warehouse_id == W.id, X.active))), [B.company_id == ctx.cid, *ctx.in_wh(B.warehouse_id)], [P.sku, P.name, P.brand],
-        {"warehouse_id": B.warehouse_id, "category_id": P.category_id, "product_id": P.id, "state": lambda v: state.in_(v.split(",")), "damaged": lambda v: B.damaged > 0, "reserved": lambda v: B.reserved > 0, "transit": lambda v: B.in_transit > 0}, sort="name")
+        J(B, (P, P.id == B.product_id), (W, W.id == B.warehouse_id), (G, G.id == P.category_id), (U, U.id == P.unit_id), (way, and_(way.c.warehouse_id == B.warehouse_id, way.c.product_id == B.product_id)), (X, and_(X.product_id == P.id, X.warehouse_id == W.id, X.active))), [B.company_id == ctx.cid, *ctx.in_wh(B.warehouse_id)], [P.sku, P.name, P.brand],
+        {"warehouse_id": B.warehouse_id, "category_id": P.category_id, "product_id": P.id, "state": lambda v: state.in_(v.split(",")), "brand": P.brand, "unit_id": P.unit_id, "location_id": lambda v: has(Lot.location_id == int(v)), "held": lambda v: B.on_hand > 0, "coming": lambda v: way.c.n > 0, "negative": lambda v: or_(B.on_hand < 0, FREE < 0),
+         "batch": lambda v: has(Lot.batch_id.in_(select(m.StockBatch.id).where(m.StockBatch.company_id == ctx.cid, m.StockBatch.batch_no.ilike(f"%{v}%")))), "serial": lambda v: select(m.StockSerial.id).where(m.StockSerial.product_id == B.product_id, m.StockSerial.warehouse_id == B.warehouse_id, m.StockSerial.status == "in_stock", m.StockSerial.serial_no.ilike(f"%{v}%")).correlate(B).exists(), "damaged": lambda v: B.damaged > 0, "reserved": lambda v: B.reserved > 0, "transit": lambda v: B.in_transit > 0}, sort="name")
 
 
 @api.get("/stock/ledger")
@@ -835,6 +840,12 @@ def post_return(id: int, ctx: Ctx = need("grn.post")):
 class QtyLine(BaseModel):
     product_id: int
     qty: Decimal = Field(gt=0)
+    unit: str | None = None  # another unit than the product's own needs a conversion for this product
+
+
+def in_stock_units(ctx, items):
+    for i in items:
+        i.qty = stock.to_stock(ctx, i.product_id, i.qty, i.unit)
 
 
 @api.get("/transfers")
@@ -854,6 +865,7 @@ def create_transfer(from_warehouse_id: int = Body(), to_warehouse_id: int = Body
     ctx.check_wh(from_warehouse_id, to_warehouse_id)
     if len({i.product_id for i in items}) != len(items):
         fail("List each product once.")
+    in_stock_units(ctx, items)
     t = m.StockTransfer(company_id=ctx.cid, no=next_no(ctx, "ST"), from_warehouse_id=from_warehouse_id, to_warehouse_id=to_warehouse_id, reason=reason, status="draft", items=[m.StockTransferItem(product_id=i.product_id, qty=i.qty) for i in items])
     ctx.db.add(t)
     ctx.db.flush()
@@ -937,6 +949,10 @@ class AdjustLine(BaseModel):
     location_id: int | None = None
     batch_no: str | None = None
     expires_on: date | None = None
+    unit: str | None = None
+
+
+WRITE_OFF = ("decrease", "damage", "expired", "missing")  # stock that leaves the books needs the owner
 
 
 class AdjustIn(BaseModel):
@@ -953,13 +969,13 @@ def adjustments(q: ListQ = Depends(), ctx: Ctx = need("adjust.edit", "stock.view
                    C("by", "Asked by", User2.name, "person"), C("posted_at", "Posted", A.posted_at, "datetime"), C("status", "Status", A.status, "status")], J(A, (W, W.id == A.warehouse_id), (User2, User2.id == A.created_by)), [A.company_id == ctx.cid, *ctx.in_wh(A.warehouse_id)], [A.no, A.reason], {"status": A.status, "kind": A.kind, "warehouse_id": A.warehouse_id}, A.created_at)
 
 
-def adjustment_doc(ctx, warehouse_id, kind, reason, rows, audit_id=None):
+def adjustment_doc(ctx, warehouse_id, kind, reason, rows, audit_id=None, reverses_id=None):
     """rows: (product id, signed qty, unit cost or None, location, batch no, expiry)"""
-    a = m.StockAdjustment(company_id=ctx.cid, no=next_no(ctx, "SA"), warehouse_id=warehouse_id, kind=kind, reason=reason, audit_id=audit_id, status="draft")
+    a = m.StockAdjustment(company_id=ctx.cid, no=next_no(ctx, "SA"), warehouse_id=warehouse_id, kind=kind, reason=reason, audit_id=audit_id, reverses_id=reverses_id, status="draft")
     amount = ZERO
     for pid, q, cost, loc, bat, exp in rows:
         p = ctx.db.get(P, pid) or fail("Unknown product.")
-        if p.track_batch and q > 0 and not bat and kind != "count":
+        if p.track_batch and q > 0 and not bat and kind not in ("count", "reversal"):
             fail(f"{p.name}: enter the batch number.")
         if p.track_serial and kind != "count":
             fail(f"{p.name} is tracked by serial number. Use a goods receipt or a customer return.")
@@ -973,7 +989,12 @@ def adjustment_doc(ctx, warehouse_id, kind, reason, rows, audit_id=None):
     a.amount = amount
     ctx.db.add(a)
     ctx.db.flush()
-    submit(ctx, a, amount, f"{kind.capitalize()}: {reason}"[:300])
+    title = f"{kind.capitalize()}: {reason}"[:300]
+    if kind in WRITE_OFF:
+        set_status(ctx, a, "pending_approval")
+        ask(ctx, a, SimpleNamespace(level=9, role_id=ctx.db.scalar(select(m.Role.id).where(m.Role.key == "owner"))), amount, title)
+    else:
+        submit(ctx, a, amount, title)
     return a
 
 
@@ -982,8 +1003,89 @@ def create_adjustment(d: AdjustIn, ctx: Ctx = need("adjust.edit")):
     ctx.get(W, d.warehouse_id)
     ctx.check_wh(d.warehouse_id)
     sign = 1 if d.kind in ("increase", "opening") else -1
+    in_stock_units(ctx, d.items)
     a = adjustment_doc(ctx, d.warehouse_id, d.kind, d.reason, [(i.product_id, sign * i.qty, i.unit_cost if sign > 0 else None, i.location_id, i.batch_no, i.expires_on) for i in d.items])
     return {"id": a.id, "open": f"/app/doc/adjustment/{a.id}"}
+
+
+@api.post("/adjustments/{id}/reverse")
+def reverse_adjustment(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx = need("adjust.edit")):
+    """A posted adjustment is never edited. This asks for the opposite movement, which needs its own approval."""
+    A = m.StockAdjustment
+    a = ctx.get(A, id, lock=True)
+    ctx.check_wh(a.warehouse_id)
+    expect(a, "posted")
+    if a.reverses_id:
+        fail("This is already a reversal. Make a new adjustment instead.")
+    if ctx.db.scalar(select(A.id).where(A.reverses_id == id, A.status != "rejected")):
+        fail("This adjustment was already reversed, or its reversal waits for approval.", 409)
+    b = adjustment_doc(ctx, a.warehouse_id, "reversal", f"Reversal of {a.no}: {reason}"[:300], [(i.product_id, -i.qty, i.unit_cost if i.qty < 0 else None, i.location_id, i.batch_no, i.expires_on) for i in a.items], reverses_id=id)
+    return {"id": b.id, "open": f"/app/doc/adjustment/{b.id}"}
+
+
+# ---------------------------------------------------------------- opening stock from Excel
+OPENING = [("sku", "SKU"), ("qty", "Quantity"), ("unit", "Unit"), ("unit_cost", "Unit cost"), ("bin", "Bin"), ("batch_no", "Batch"), ("expires_on", "Expiry")]
+
+
+@api.get("/stock/opening/template")
+def opening_template(ctx: Ctx = need("adjust.edit")):
+    from .export import table_file
+    return table_file("Opening stock form", [SimpleNamespace(key=k, label=l, kind="text") for k, l in OPENING], [], "xlsx", ctx.company.name)
+
+
+@api.post("/stock/opening")
+def opening_stock(file: UploadFile = File(), warehouse_id: int = Form(), save: bool = Form(False), ctx: Ctx = need("adjust.edit")):
+    """First answers with what is wrong. Saving makes one adjustment that waits for approval; a file with a wrong row is not saved."""
+    from .ops_api import day_of, plain_key, sheet
+    ctx.get(W, warehouse_id)
+    ctx.check_wh(warehouse_id)
+    rows = sheet(file)
+    known = {plain_key(l): k for k, l in OPENING} | {plain_key(k): k for k, _ in OPENING}
+    head = {n: known[plain_key(c)] for n, c in enumerate(rows[0] if rows else []) if plain_key(c) in known}
+    if not {"sku", "qty", "unit_cost"} <= set(head.values()):
+        fail("The first row must name the columns SKU, Quantity and Unit cost.")
+    if len(rows) > 5001:
+        fail("Load at most 5,000 products at a time.")
+    prods = {p.sku.upper(): p for p in ctx.db.scalars(select(P).where(func.upper(P.sku).in_({str(r[n]).strip().upper() for r in rows[1:] for n, k in head.items() if k == "sku" and n < len(r)})))}
+    bins = {c.upper(): i for i, c in ctx.db.execute(select(m.WarehouseLocation.id, m.WarehouseLocation.code).where(m.WarehouseLocation.warehouse_id == warehouse_id, m.WarehouseLocation.active))}
+    moved = set(ctx.db.scalars(select(m.StockLedger.product_id).where(m.StockLedger.warehouse_id == warehouse_id, m.StockLedger.product_id.in_([p.id for p in prods.values()] or [0])).distinct()))
+    A = m.StockAdjustment
+    moved |= set(ctx.db.scalars(select(m.StockAdjustmentItem.product_id).join(A, A.id == m.StockAdjustmentItem.adjustment_id).where(A.warehouse_id == warehouse_id, A.kind == "opening", A.status == "pending_approval")))
+    good, out, seen = [], [], set()
+    for n, r in enumerate(rows[1:], 2):
+        v = {k: (r[i] if i < len(r) else None) for i, k in head.items()}
+        why = None
+        try:
+            p = prods.get(str(v.get("sku") or "").strip().upper())
+            if not p or not p.active:
+                fail("No active product has this SKU.")
+            if p.id in moved:
+                fail("This product already has stock movements here. Count it instead.")
+            key = (p.id, str(v.get("bin") or ""), str(v.get("batch_no") or ""))
+            if key in seen:
+                fail("This product is listed twice.")
+            q, c = (Decimal(str(v.get(k) or 0).replace(",", "")) for k in ("qty", "unit_cost"))
+            if q <= 0 or c < 0 or v.get("unit_cost") in (None, ""):
+                fail("The quantity must be more than 0 and the unit cost must be filled.")
+            if p.track_serial or (p.track_batch and not v.get("batch_no")):
+                fail("This product is tracked by serial number. Use a goods receipt." if p.track_serial else "Enter the batch.")
+            loc = bins.get(str(v["bin"]).strip().upper()) if v.get("bin") else None
+            if v.get("bin") and not loc:
+                fail(f"There is no bin {v['bin']} here.")
+            factor = stock.to_stock(ctx, p.id, Decimal(1), str(v["unit"]).strip() if v.get("unit") else None)
+            good.append((p.id, r3(q * factor), c / factor, loc, str(v["batch_no"]).strip() if v.get("batch_no") else None, date.fromisoformat(day_of(v["expires_on"])) if v.get("expires_on") else None))
+            seen.add(key)
+        except HTTPException as e:
+            why = e.detail["message"] if isinstance(e.detail, dict) else str(e.detail)
+        except (ArithmeticError, ValueError):
+            why = "The quantity or cost is not a number."
+        out.append(dict(id=n, row=n, state="problem" if why else "new", note=why or "", about=" | ".join(str(c) for c in r if c not in (None, ""))[:160]))
+    bad, open_ = sum(o["state"] == "problem" for o in out), None
+    if save:
+        if bad or not good:
+            fail("Correct the wrong rows first. Nothing was saved.")
+        open_ = f"/app/doc/adjustment/{adjustment_doc(ctx, warehouse_id, 'opening', f'Opening stock from {file.filename}'[:300], good).id}"
+    return dict(saved=save, new=len(good), open=open_, already=0, problems=bad, columns=[dict(OPENING)[k] for k in head.values()], rows=sorted(out, key=lambda o: o["state"] == "new")[:500], message=f"{len(good)} product(s) wait for approval." if save else None)
 
 
 @decision("adjustment")
@@ -998,11 +1100,15 @@ def adjustment_decided(ctx, a, ok, reason):
         b = stock.batch(ctx, i.product_id, i.batch_no, None, i.expires_on) if i.qty > 0 else None
         v = stock.move(ctx, warehouse_id=a.warehouse_id, product_id=i.product_id, qty=i.qty, kind="opening" if a.kind == "opening" else "adjustment", ref=ref, key=f"adjust:{i.id}", unit_cost=i.unit_cost if i.qty > 0 else None, location_id=i.location_id, batch_id=b, reason=a.reason)
         net += v if i.qty > 0 else -v
+        old = ctx.db.get(m.StockAdjustment, a.reverses_id) if a.reverses_id else None
+        if old and old.kind == "damage":
+            stock.move(ctx, warehouse_id=a.warehouse_id, product_id=i.product_id, qty=-i.qty, kind="adjustment", ref=ref, key=f"adjust-damaged:{i.id}", bucket="damaged", unit_cost=0, reason=a.reason)
         if a.kind == "damage":
             stock.move(ctx, warehouse_id=a.warehouse_id, product_id=i.product_id, qty=-i.qty, kind="adjustment", ref=ref, key=f"adjust-damaged:{i.id}", bucket="damaged", unit_cost=0, reason=a.reason)
     a.posted_at = now()
     set_status(ctx, a, "posted", reason)
-    other = "Opening balances" if a.kind == "opening" else ADJ
+    was = ctx.db.get(m.StockAdjustment, a.reverses_id).kind if a.reverses_id else a.kind
+    other = "Opening balances" if was == "opening" else ADJ
     journal(ctx, ref, f"adjustment:{a.id}", [(INV, net, 0, None), (other, 0, net, None)] if net > 0 else [(other, -net, 0, None), (INV, 0, -net, None)], a.reason)
     if a.audit_id:
         set_status(ctx, ctx.db.get(m.StockAudit, a.audit_id), "closed", a.no)
@@ -1023,15 +1129,21 @@ def counts(q: ListQ = Depends(), ctx: Ctx = need("count.edit", "stock.view")):
 
 
 @api.post("/counts")
-def create_count(warehouse_id: int = Body(), category_id: int | None = Body(None), assigned_to: int | None = Body(None), ctx: Ctx = need("count.edit")):
+def create_count(warehouse_id: int = Body(), category_id: int | None = Body(None), assigned_to: int | None = Body(None), how_many: int | None = Body(None, ge=1, le=5000), ctx: Ctx = need("count.edit")):
     w = ctx.get(W, warehouse_id)
     ctx.check_wh(warehouse_id)
     if ctx.db.scalar(select(m.StockAudit.id).where(m.StockAudit.warehouse_id == warehouse_id, m.StockAudit.status.in_(("counting", "review", "approval")))):
         fail("A count is already open in this warehouse.", 409)
-    rows = ctx.db.execute(select(B.product_id, B.on_hand).join(P, P.id == B.product_id).where(B.warehouse_id == warehouse_id, *([P.category_id == category_id] if category_id else [])).order_by(P.name)).all()
+    q = select(B.product_id, B.on_hand).join(P, P.id == B.product_id).where(B.warehouse_id == warehouse_id, *([P.category_id == category_id] if category_id else []))
+    if how_many:  # a cycle count: the products whose last count is the longest ago, or that were never counted
+        last = select(func.max(m.StockAudit.created_at)).join(m.StockAuditItem, m.StockAuditItem.audit_id == m.StockAudit.id).where(m.StockAudit.warehouse_id == warehouse_id, m.StockAudit.status == "closed", m.StockAuditItem.product_id == B.product_id).correlate(B).scalar_subquery()
+        q = q.order_by(last.nulls_first(), P.name).limit(how_many)
+    rows = ctx.db.execute(q if how_many else q.order_by(P.name)).all()
     if not rows:
         fail("There is no stock record to count here.")
     cat = ctx.db.scalar(select(m.ProductCategory.name).where(m.ProductCategory.id == category_id)) if category_id else "All products"
+    if how_many:
+        cat = f"Cycle count of {len(rows)}, {cat}"
     a = m.StockAudit(company_id=ctx.cid, no=next_no(ctx, "SC"), warehouse_id=warehouse_id, assigned_to=assigned_to or ctx.uid, scope=cat, status="counting", items=[m.StockAuditItem(product_id=p, system_qty=q) for p, q in rows])
     ctx.db.add(a)
     set_status(ctx, a, "counting")
@@ -1063,7 +1175,7 @@ def save_count(id: int, lines: list[CountLine] = Body(), finish: bool = Body(Fal
         off = sum(1 for i in a.items if i.counted != i.system_qty)
         set_status(ctx, a, "review" if off else "closed", f"{off} difference(s)" if off else "Everything matches")
         if off:
-            notify(ctx, f"Count variance on {a.no}", f"{off} difference(s) to review.", f"/app/doc/count/{a.id}", "warn", perm="grn.approve", warehouse_id=a.warehouse_id)
+            notify(ctx, f"Count variance on {a.no}", f"{ctx.db.scalar(select(W.name).where(W.id == a.warehouse_id))}: {off} product(s) differ. Give the reasons and ask for the correction.", f"/app/doc/count/{a.id}", "warn", perm="grn.approve", warehouse_id=a.warehouse_id)
     emit(ctx.db, ctx.cid, "count", id)
     return {"message": "Count finished." if finish else "Saved."}
 
@@ -1080,12 +1192,22 @@ def recount(id: int, ctx: Ctx = need("adjust.edit")):
     return {"message": "Only the lines that differed need counting again."}
 
 
+class CountReason(BaseModel):
+    id: int
+    reason: str | None = Field(None, max_length=300)
+
+
 @api.post("/counts/{id}/adjust")
-def count_adjust(id: int, ctx: Ctx = need("adjust.edit")):
+def count_adjust(id: int, reason: str | None = Body(None, max_length=300), lines: list[CountReason] = Body([]), ctx: Ctx = need("adjust.edit")):
+    """Every difference needs a reason: its own, or the one given for all of them."""
     a = ctx.get(m.StockAudit, id, lock=True)
     expect(a, "review")
     if a.assigned_to == ctx.uid and not ctx.boss:
         fail("Someone other than the counter must ask for the correction.", 403)
+    said = {l.id: (l.reason or "").strip() for l in lines}
+    for i in a.items:
+        if i.counted != i.system_qty:
+            i.reason = said.get(i.id) or (reason or "").strip() or fail("Give a reason for every difference.")
     set_status(ctx, a, "approval")
     d = adjustment_doc(ctx, a.warehouse_id, "count", f"Differences found in {a.no}", [(i.product_id, i.counted - i.system_qty, None, None, None, None) for i in a.items if i.counted != i.system_qty], a.id)
     return {"id": d.id, "open": f"/app/doc/adjustment/{d.id}"}

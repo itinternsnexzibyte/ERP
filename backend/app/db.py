@@ -32,6 +32,13 @@ class settings:
     smtp_user = os.environ.get("SMTP_USER", "")
     smtp_password = os.environ.get("SMTP_PASSWORD", "")
     smtp_from = os.environ.get("SMTP_FROM", "")
+    brevo_key = os.environ.get("BREVO_API_KEY", "").strip()  # mail over the web, for hosts that close the mail ports
+    mail_from = (os.environ.get("MAIL_FROM") or smtp_from or smtp_user).strip()
+    mail_ready = bool(mail_from and (brevo_key or smtp_host))
+    meta_secret = os.environ.get("META_APP_SECRET", "").strip()  # Facebook, Instagram and WhatsApp: the company's own Meta app
+    meta_verify = os.environ.get("META_VERIFY_TOKEN", "").strip()
+    meta_token = os.environ.get("META_ACCESS_TOKEN", "").strip()
+    meta_version = os.environ.get("META_GRAPH_VERSION", "v23.0").strip()
     demo_password = os.environ.get("DEMO_PASSWORD", "").strip()  # see shared.py
     max_upload_mb = int(os.environ.get("MAX_UPLOAD_MB", "15"))
 

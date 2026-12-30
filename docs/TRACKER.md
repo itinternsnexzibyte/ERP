@@ -13,8 +13,10 @@
 - [x] **Accounts:** sales invoices, receipts, receivables, payables, payments, trial balance, checks between stock and accounts
 - [x] **105 registers** with forms, steps, approvals, numbering, files, import and export: accounts, banking, HR, manufacturing, service, marketing, audit and system
 - [x] **Dashboards 3 to 7 to the client's list:** Sales Manager, Field Sales, Dealer, Purchase and Inventory show only the agreed blocks, screens and alerts. [Block by block](MODULES.md)
+- [x] **Dashboards 5 to 14 to the client's specifications**, each with a developer report: [D5](D5_REPORT.md), [D6](D6_REPORT.md), [D7](D7_REPORT.md), [D8](D8_REPORT.md), [D9](D9_REPORT.md), [D10](D10_REPORT.md), [D11](D11_REPORT.md), [D12](D12_REPORT.md), [D13](D13_REPORT.md), [D14](D14_REPORT.md)
+- [x] Quotations go to the customer by e-mail with the PDF, and the customer confirms from the link (waits for a mail service)
 - [x] **Fifteen dashboards**, the owner's daily report of thirty figures, attendance with location, dealer portal, audit pack
-- [x] 93 reports as PDF, Excel, CSV and print; notifications; files on documents; search
+- [x] 207 reports as PDF, Excel, CSV and print; notifications; files on documents; search
 - [x] Light and dark, phone to desktop, reduced motion respected
 
 ## Not connected to an outside service
@@ -32,7 +34,8 @@ These have their screens and records. The outside part is done by hand or by fil
 
 ## Needs your input
 
-- [ ] SMTP details for outgoing e-mail
+- [ ] A Brevo account with a verified sender: `BREVO_API_KEY` and `MAIL_FROM`, for outgoing e-mail
+- [ ] The incentive policy, the basis of campaign return, factory overhead and GST on service work
 - [ ] HTTPS address and hosting
 - [ ] A map tile provider for heavy use: set `VITE_MAP_TILES` before building. The default is the public OpenStreetMap server, meant for light use.
 - [ ] Your accountant's check of tax and invoice layout

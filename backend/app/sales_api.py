@@ -5,6 +5,7 @@ import math
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, File, UploadFile
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, false, func, or_, select
 from sqlalchemy.orm import aliased
 
-from . import models as m, stock
+from . import crm, models as m, stock
 from .core import (C, D, F, J, ZERO, Ctx, ListQ, act, col, decision, document, emit, expect, fact, fail, link_to, listing, need, next_no, notify, now, on_day,
                    price_lines, r2, set_status, submit, withdraw_approvals)
 from .ledger import OWED, credit_state
@@ -21,6 +22,7 @@ from .nostock import raise_tickets
 api = APIRouter(tags=["Sales & CRM"])
 Owner = aliased(m.User)
 Pct = Field(Decimal(0), ge=0, le=100)
+MAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 LEAD_STEPS = ["new", "assigned", "contacted", "qualified", "proposal", "negotiation", "won"]
 
 
@@ -43,8 +45,11 @@ class LeadIn(BaseModel):
     interest: str | None = Field(None, max_length=300)
     product_id: int | None = None
     expected_value: Decimal = Field(Decimal(0), ge=0)
-    priority: Literal["low", "medium", "high"] = "medium"
+    priority: Literal["low", "medium", "high"] | None = None
     urgency: str | None = None
+    qty: Decimal | None = Field(None, ge=0)
+    campaign_id: int | None = None
+    telecaller_id: int | None = None
     owner_id: int | None = None
     next_followup_on: date | None = None
     remarks: str | None = None
@@ -75,17 +80,23 @@ def assignee(ctx, user_id):
     return user_id
 
 
+def same_person(L):
+    Z = aliased(m.Lead)
+    tel = lambda c: func.right(func.regexp_replace(c, r"\D", "", "g"), 10)
+    return and_(L.status.not_in(("won", "lost")), select(Z.id).where(Z.company_id == L.company_id, Z.id != L.id, Z.status.not_in(("won", "lost")), or_(tel(Z.phone) == tel(L.phone), func.lower(Z.email) == func.lower(L.email))).exists())
+
+
 @api.get("/leads")
 def leads(q: ListQ = Depends(), ctx: Ctx = need("lead.view")):
     L, S = m.Lead, m.LeadSource
     return listing(ctx, q, "Leads", [
         C("id", "", L.id, show=False), C("no", "Lead", L.no, "doc:lead"), C("name", "Name", L.name), C("company_name", "Company", L.company_name),
-        C("phone", "Phone", L.phone), C("source", "Source", S.name), C("owner", "Salesperson", Owner.name, "person"), C("priority", "Priority", L.priority, "status"),
+        C("phone", "Phone", L.phone), C("email", "E-mail", L.email, show=False), C("city", "City", L.city, show=False), C("interest", "Needs", L.interest, show=False), C("source", "Source", S.name), C("campaign", "Campaign", select(m.Record.title).where(m.Record.id == L.campaign_id).scalar_subquery(), show=False), C("telecaller", "Telecaller", select(m.User.name).where(m.User.id == L.telecaller_id).scalar_subquery(), "person", show=False), C("owner", "Salesperson", Owner.name, "person"), C("priority", "Priority", L.priority, "status"),
         C("expected_value", "Value", L.expected_value, "money", total=True), C("next_followup_on", "Next follow-up", L.next_followup_on, "date"),
         C("status", "Status", L.status, "status"), C("created_at", "Created", L.created_at, "date")],
         J(L, (S, S.id == L.source_id), (Owner, Owner.id == L.owner_id)),
-        [L.company_id == ctx.cid, *ctx.mine(L.owner_id, L.created_by)], [L.no, L.name, L.company_name, L.phone, L.email, L.interest],
-        {"status": L.status, "source_id": L.source_id, "owner_id": L.owner_id, "priority": L.priority, "converted": lambda v: L.converted_at.is_not(None), "converted_from": lambda v: func.date(L.converted_at) >= on_day(v), "converted_to": lambda v: func.date(L.converted_at) <= on_day(v),
+        [L.company_id == ctx.cid, *ctx.mine(L.owner_id, L.created_by), *crm.only_theirs(ctx, L.telecaller_id, L.owner_id, L.created_by)], [L.no, L.name, L.company_name, L.phone, L.email, L.interest],
+        {"status": L.status, "source_id": L.source_id, "owner_id": L.owner_id, "priority": L.priority, "campaign_id": L.campaign_id, "telecaller_id": L.telecaller_id, "late": lambda v: and_(L.next_followup_on < date.today(), L.status.not_in(("won", "lost"))), "twins": lambda v: same_person(L), "converted": lambda v: L.converted_at.is_not(None), "converted_from": lambda v: func.date(L.converted_at) >= on_day(v), "converted_to": lambda v: func.date(L.converted_at) <= on_day(v),
          "unassigned": lambda v: L.owner_id.is_(None), "segment_id": lambda v: L.product_id.in_(select(m.Product.id).where(m.Product.category_id == int(v)))}, L.created_at)
 
 
@@ -99,7 +110,11 @@ def new_lead(ctx, d: LeadIn):
         ctx.require("lead.assign")
         assignee(ctx, d.owner_id)
     owner = d.owner_id or (ctx.uid if ctx.role.scope == "own" else None)
-    lead = m.Lead(company_id=ctx.cid, no=next_no(ctx, "LD"), status="new", **{**clean(d, exclude={"force"}), "owner_id": owner})
+    lead = m.Lead(company_id=ctx.cid, no=next_no(ctx, "LD"), status="new", **{**clean(d, exclude={"force"}), "owner_id": owner, "priority": d.priority or crm.priority_for(ctx, d.urgency) or "medium"})
+    if d.campaign_id and ctx.get(m.Record, d.campaign_id).kind != "campaign":
+        fail("Choose a campaign.")
+    if d.telecaller_id:
+        assignee(ctx, d.telecaller_id)
     ctx.db.add(lead)
     set_status(ctx, lead, "assigned" if owner else "new")
     if owner:
@@ -153,11 +168,22 @@ def import_leads(file: UploadFile = File(...), ctx: Ctx = need("lead.edit")):
     return {"created": made, "errors": errors}
 
 
+def lead_money(ctx, id):
+    """The quotations, orders, invoices and receipts this lead led to, each with its link."""
+    from .mis import q
+    F = {"a": date(2000, 1, 1), "b": date.today()}
+    out = q(ctx, "select 'Quotation' what, z.no, z.quote_on on_date, z.total, z.status, '/app/doc/quotation/'||z.id link from quotations z join opportunities p on p.id=z.opportunity_id where p.lead_id=:id and z.company_id=:cid order by z.id", id=id)
+    out += q(ctx, f"with {crm.FLOW} select 'Order' what, o.no, o.order_on on_date, o.total, o.status, '/app/doc/order/'||o.id link from ord join sales_orders o on o.id=ord.id where ord.lead=:id order by o.id", id=id, **F)
+    out += q(ctx, f"with {crm.FLOW} select 'Invoice' what, i.no, i.invoice_on on_date, i.total, case when i.paid+i.credited>=i.total then 'paid' when i.paid>0 then 'part_paid' else i.status end status, '/app/doc/invoice/'||i.id link from inv join sales_invoices i on i.id=inv.id where inv.lead=:id order by i.id", id=id, **F)
+    return out + q(ctx, f"with {crm.FLOW} select 'Receipt' what, r.no, r.received_on on_date, al.amount total, r.status, '/app/doc/receipt/'||r.id link from inv join receipt_allocations al on al.invoice_id=inv.id join receipts r on r.id=al.receipt_id where inv.lead=:id and r.status='posted' order by r.id", id=id, **F)
+
+
 @api.get("/leads/{id}")
 def lead_detail(id: int, ctx: Ctx = need("lead.view")):
     db, L = ctx.db, m.Lead
     lead = ctx.get(L, id)
     ctx.check_owner(lead.owner_id, lead.created_by)
+    crm.may_see(ctx, lead)
     A, H, G, V = m.Activity, m.StatusHistory, m.LeadAssignment, m.FieldVisit
     who = dict(db.execute(select(m.User.id, m.User.name).join(m.EmployeeProfile, m.EmployeeProfile.user_id == m.User.id).where(m.EmployeeProfile.company_id == ctx.cid)).all())
     time = [dict(at=a.done_at or a.created_at, kind=a.kind, title=a.subject, body=a.outcome or a.notes, by=who.get(a.owner_id), status=a.status)
@@ -171,6 +197,7 @@ def lead_detail(id: int, ctx: Ctx = need("lead.view")):
     data = {c.key: getattr(lead, c.key) for c in L.__table__.columns}
     return {**data, "owner": who.get(lead.owner_id), "source": db.scalar(select(m.LeadSource.name).where(m.LeadSource.id == lead.source_id)),
             "product": db.scalar(select(m.Product.name).where(m.Product.id == lead.product_id)), "steps": LEAD_STEPS,
+            "campaign": db.scalar(select(m.Record.title).where(m.Record.id == lead.campaign_id)), "telecaller": who.get(lead.telecaller_id), "money": lead_money(ctx, id),
             "timeline": sorted(time, key=lambda t: t["at"], reverse=True), "duplicates": lead_twins(ctx, lead.phone, lead.email, id),
             "can": {"edit": ctx.can("lead.edit"), "assign": ctx.can("lead.assign"), "convert": ctx.can("lead.edit") and not lead.customer_id and lead.status != "lost"}}
 
@@ -179,17 +206,32 @@ def lead_detail(id: int, ctx: Ctx = need("lead.view")):
 def edit_lead(id: int, d: LeadIn, ctx: Ctx = need("lead.edit")):
     lead = ctx.get(m.Lead, id, lock=True)
     ctx.check_owner(lead.owner_id, lead.created_by)
-    for k, v in clean(d, exclude={"force", "owner_id"}).items():
+    crm.may_see(ctx, lead)
+    for k, v in clean(d, exclude={"force", "owner_id", *({"telecaller_id"} if not ctx.can("lead.assign") else ()), *({"priority"} if d.priority is None else ())}).items():
         setattr(lead, k, v)
+    if d.campaign_id and ctx.get(m.Record, d.campaign_id).kind != "campaign":
+        fail("Choose a campaign.")
+    if d.telecaller_id and lead.telecaller_id == d.telecaller_id:
+        assignee(ctx, d.telecaller_id)
     emit(ctx.db, ctx.cid, "lead", id)
     return {"id": id}
 
 
 @api.post("/leads/assign")
-def assign_leads(ids: list[int] = Body(), owner_id: int = Body(), reason: str | None = Body(None), ctx: Ctx = need("lead.assign")):
-    assignee(ctx, owner_id)
+def assign_leads(ids: list[int] = Body(), owner_id: int | None = Body(None), telecaller_id: int | None = Body(None), reason: str | None = Body(None), ctx: Ctx = need("lead.assign")):
+    owner_id or telecaller_id or fail("Choose a person.")
+    for who in filter(None, (owner_id, telecaller_id)):
+        assignee(ctx, who)
     for id in ids[:200]:
         lead = ctx.get(m.Lead, id, lock=True)
+        if telecaller_id and lead.telecaller_id != telecaller_id:
+            ctx.check_owner(lead.owner_id, lead.created_by, telecaller_id)
+            ctx.db.add(m.LeadAssignment(company_id=ctx.cid, lead_id=id, from_user_id=lead.telecaller_id, to_user_id=telecaller_id, reason=f"To call. {reason or ''}".strip()))
+            lead.telecaller_id = telecaller_id
+            emit(ctx.db, ctx.cid, "lead", id)
+            notify(ctx, f"Lead to call: {lead.name}", reason or lead.interest or "", f"/app/sales/leads/{id}", users=[telecaller_id])
+        if not owner_id:
+            continue
         ctx.check_owner(lead.owner_id, lead.created_by, owner_id)
         if lead.owner_id == owner_id:
             continue
@@ -208,6 +250,7 @@ def assign_leads(ids: list[int] = Body(), owner_id: int = Body(), reason: str | 
 def lead_status(id: int, status: str = Body(), note: str | None = Body(None), ctx: Ctx = need("lead.edit")):
     lead = ctx.get(m.Lead, id, lock=True)
     ctx.check_owner(lead.owner_id, lead.created_by)
+    crm.may_see(ctx, lead)
     if status not in (*LEAD_STEPS, "lost"):
         fail("That is not a lead status.")
     if status == "won":
@@ -238,6 +281,7 @@ def convert_lead(id: int, d: ConvertIn, ctx: Ctx = need("lead.edit")):
     db = ctx.db
     lead = ctx.get(m.Lead, id, lock=True)
     ctx.check_owner(lead.owner_id, lead.created_by)
+    crm.may_see(ctx, lead)
     if lead.customer_id:
         fail("This lead has already been converted.", 409)
     if lead.status == "lost":
@@ -320,7 +364,19 @@ def customers(q: ListQ = Depends(), ctx: Ctx = need("customer.view", "accounts.v
         {"active": K.active, "category": K.category, "owner_id": K.owner_id, "owing": lambda v: balance_of(K.id) > 0})
 
 
+def need_mail(k, given=None):
+    """Nobody is quoted or sold to without an e-mail address. What is typed while ordering is kept on the customer."""
+    given = (given or "").strip()
+    if given and (len(given) > 160 or not MAIL.fullmatch(given)):
+        fail("Enter a full e-mail address, such as name@company.com.", 422, fields={"email": "Enter a full e-mail address."})
+    if given and given != k.email:
+        k.email = given
+    if not (k.email or "").strip():
+        fail("Ask the customer for their e-mail address. It is needed for this.", 422, fields={"email": "This is needed."})
+
+
 def save_customer(ctx, k, d):
+    need_mail(SimpleNamespace(email=None), d.email)
     if not d.force:
         tests = [func.lower(m.Customer.name) == d.name.strip().lower()]
         if d.gstin:
@@ -570,6 +626,7 @@ def create_activity(d: ActivityIn, ctx: Ctx = need("activity.edit")):
     if d.lead_id:
         lead = ctx.get(m.Lead, d.lead_id, lock=True)
         ctx.check_owner(lead.owner_id, lead.created_by)
+        crm.may_see(ctx, lead)
         if d.due_at and not d.done:
             lead.next_followup_on = d.due_at.date()
         if d.done and d.kind != "task" and not lead.first_contact_at:
@@ -780,7 +837,7 @@ def price_check(customer_id: int | None = Body(None), warehouse_id: int | None =
                 free = stock.available(ctx.db, ctx.cid, [o.id for o in others], warehouse_id)
                 alt = [dict(id=o.id, sku=o.sku, name=o.name, free=free[o.id]) for o in others if free[o.id] >= l.qty][:3]
             out.append(dict(product_id=p.id, name=p.name, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], alternatives=alt))
-    return {"lines": out, "credit": credit_state(ctx, customer) if customer else None}
+    return {"lines": out, "credit": credit_state(ctx, customer) if customer else None, "customer": dict(id=customer.id, email=customer.email) if customer else None}
 
 
 def sale_items(ctx, Model, lines, customer):
@@ -808,6 +865,7 @@ class QuoteIn(BaseModel):
     payment_terms: str | None = None
     delivery_terms: str | None = None
     notes: str | None = None
+    email: str | None = None
     items: list[LineIn]
 
 
@@ -834,8 +892,9 @@ def create_quote(d: QuoteIn, ctx: Ctx = need("quotation.edit")):
     ctx.check_owner(k.owner_id, k.created_by)
     if d.opportunity_id and ctx.get(m.Opportunity, d.opportunity_id).customer_id != k.id:
         fail("That deal belongs to another customer.")
+    need_mail(k, d.email)
     x = m.Quotation(company_id=ctx.cid, no=next_no(ctx, "QT"), owner_id=ctx.uid, quote_on=date.today(), status="draft",
-                    **{**clean(d, exclude={"items"}), "valid_until": d.valid_until or date.today() + timedelta(days=15)})
+                    **{**clean(d, exclude={"items", "email"}), "valid_until": d.valid_until or date.today() + timedelta(days=15)})
     if x.valid_until < date.today():
         fail("The validity date is in the past.")
     fill(x, *sale_items(ctx, m.QuotationItem, d.items, k))
@@ -879,7 +938,8 @@ def edit_quote(id: int, d: QuoteIn, ctx: Ctx = need("quotation.edit")):
     expect(x, "draft")
     k = ctx.get(m.Customer, d.customer_id)
     ctx.check_owner(k.owner_id, k.created_by)
-    for f, v in clean(d, exclude={"items"}).items():
+    need_mail(k, d.email)
+    for f, v in clean(d, exclude={"items", "email"}).items():
         if not (f == "valid_until" and v is None):
             setattr(x, f, v)
     fill(x, *sale_items(ctx, m.QuotationItem, d.items, k))
@@ -893,25 +953,54 @@ def submit_quote(id: int, ctx: Ctx = need("quotation.edit")):
     x = own_quote(ctx, id)
     expect(x, "draft")
     auto = submit(ctx, x, x.max_discount_pct, f"Quotation with {x.max_discount_pct}% discount", x.total)
-    return {"message": "Approved within your limit." if auto else "Sent for approval."}
+    if not auto:
+        return {"message": "Sent for approval. The customer gets it by e-mail as soon as it is approved."}
+    return {"message": f"Quotation {x.no} is on its way to {ctx.db.get(m.Customer, x.customer_id).email}." if x.status == "sent" else "Approved. Outgoing e-mail is not set up yet, so download the PDF and send it yourself."}
 
 
 @decision("quotation")
 def quote_decided(ctx, x, ok, reason):
+    """An approved quotation goes to the customer at once."""
     set_status(ctx, x, "approved" if ok else "draft", reason if ok else f"Sent back: {reason}")
+    if ok and x.valid_until >= date.today():
+        to_customer(ctx, x)
+
+
+def to_customer(ctx, x):
+    from .quote_mail import mail_quote
+    if not mail_quote(ctx, x):
+        return False
+    x.sent_at = now()
+    set_status(ctx, x, "sent", f"E-mailed to {ctx.db.get(m.Customer, x.customer_id).email}")
+    return True
 
 
 @api.post("/quotations/{id}/send")
 def send_quote(id: int, ctx: Ctx = need("quotation.edit")):
-    from .core import email
     x = own_quote(ctx, id)
     expect(x, "approved")
-    k = ctx.db.get(m.Customer, x.customer_id)
+    if to_customer(ctx, x):
+        return {"message": f"On its way to {ctx.db.get(m.Customer, x.customer_id).email}."}
     x.sent_at = now()
     set_status(ctx, x, "sent")
-    if k.email:
-        email(ctx.db, ctx.cid, k.email, f"Quotation {x.no} from {ctx.company.name}", f"Dear {k.name},\n\nQuotation {x.no} for {x.total:,.2f} is valid until {x.valid_until:%d %b %Y}.\n\n{ctx.user.name}\n{ctx.company.name}")
-    return {"message": f"Marked as sent. E-mail queued for {k.email}." if k.email else "Marked as sent. This customer has no e-mail, so share the PDF yourself."}
+    return {"message": "Marked as sent. Outgoing e-mail is not set up yet, so send the PDF yourself."}
+
+
+@api.post("/quotations/{id}/mail")
+def mail_again(id: int, email: str | None = Body(None, embed=True), ctx: Ctx = need("quotation.edit")):
+    """Once more, or to a corrected address."""
+    from .quote_mail import mail_quote
+    x = own_quote(ctx, id)
+    expect(x, "sent")
+    if x.valid_until < date.today():
+        fail("This quotation has expired. Revise it first.")
+    k = ctx.db.get(m.Customer, x.customer_id)
+    need_mail(k, email)
+    if not mail_quote(ctx, x):
+        fail("Outgoing e-mail is not set up yet. Download the PDF and send it yourself.", 409)
+    x.sent_at = now()
+    set_status(ctx, x, "sent", f"E-mailed again to {k.email}")
+    return {"message": f"On its way to {k.email}."}
 
 
 @api.post("/quotations/{id}/accept")
@@ -961,6 +1050,7 @@ class OrderIn(BaseModel):
     payment_terms: str | None = None
     customer_ref: str | None = None
     notes: str | None = None
+    email: str | None = None
     items: list[LineIn]
 
 
@@ -997,8 +1087,9 @@ def create_order(d: OrderIn, ctx: Ctx = need("order.edit")):
     ctx.check_owner(k.owner_id, k.created_by)
     if not k.active:
         fail("This customer is inactive.")
+    need_mail(k, d.email)
     ctx.get(m.Warehouse, d.warehouse_id)
-    x = m.SalesOrder(company_id=ctx.cid, no=next_no(ctx, "SO"), owner_id=ctx.uid, order_on=date.today(), status="draft", **clean(d, exclude={"items"}))
+    x = m.SalesOrder(company_id=ctx.cid, no=next_no(ctx, "SO"), owner_id=ctx.uid, order_on=date.today(), status="draft", **clean(d, exclude={"items", "email"}))
     fill(x, *sale_items(ctx, m.SalesOrderItem, d.items, k))
     ctx.db.add(x)
     set_status(ctx, x, "draft")
@@ -1018,8 +1109,9 @@ def edit_order(id: int, d: OrderIn, ctx: Ctx = need("order.edit")):
     if x.quotation_id:
         fail("Lines come from the accepted quotation. Revise the quotation to change them.")
     k = ctx.get(m.Customer, d.customer_id)
+    need_mail(k, d.email)
     ctx.get(m.Warehouse, d.warehouse_id)
-    for f, v in clean(d, exclude={"items"}).items():
+    for f, v in clean(d, exclude={"items", "email"}).items():
         setattr(x, f, v)
     fill(x, *sale_items(ctx, m.SalesOrderItem, d.items, k))
     emit(ctx.db, ctx.cid, "order", id)
@@ -1265,7 +1357,9 @@ class TargetIn(BaseModel):
     team_id: int | None = None
     product_id: int | None = None
     category_id: int | None = None
-    metric: Literal["revenue", "orders", "conversions", "visits"] = "revenue"
+    customer_id: int | None = None
+    brand: str | None = Field(None, max_length=80)
+    metric: Literal["revenue", "collection", "margin", "orders", "conversions", "visits"] = "revenue"
     starts_on: date
     ends_on: date
     target: Decimal = Field(gt=0)
@@ -1279,13 +1373,9 @@ def achieved(ctx, t):
 
     def own(c):
         return [] if users is None else [c.in_(users)]
-    if t.metric == "revenue":
-        I, L = m.SalesInvoice, m.SalesInvoiceItem
-        base = [I.company_id == ctx.cid, I.invoice_on.between(t.starts_on, t.ends_on), *own(I.owner_id)]
-        if t.product_id or t.category_id:
-            only = L.product_id == t.product_id if t.product_id else L.product_id.in_(select(m.Product.id).where(m.Product.category_id == t.category_id))
-            return db.scalar(select(func.coalesce(func.sum(L.amount), 0)).join(I, I.id == L.invoice_id).where(only, *base))
-        return db.scalar(select(func.coalesce(func.sum(I.subtotal), 0)).where(*base))
+    if t.metric in ("revenue", "collection", "margin"):
+        from .perf import measure, scope
+        return measure(ctx, t.metric, t.starts_on, t.ends_on, **scope(t))
     M, when, who, extra = {"orders": (m.SalesOrder, m.SalesOrder.confirmed_at, m.SalesOrder.owner_id, m.SalesOrder.status != "cancelled"),
                            "conversions": (m.Lead, m.Lead.converted_at, m.Lead.owner_id, True),
                            "visits": (m.FieldVisit, m.FieldVisit.out_at, m.FieldVisit.user_id, m.FieldVisit.status == "completed")}[t.metric]
@@ -1302,7 +1392,7 @@ def targets(period: str = "current", ctx: Ctx = need("target.view")):
         where.append(T.user_id == ctx.uid)
     elif ids is not None:
         where.append(or_(T.user_id.in_(ids), T.team_id == ctx.profile.team_id))
-    rows = ctx.db.execute(select(T, m.User.name, m.Team.name, m.Product.name, m.ProductCategory.name).outerjoin(m.User, m.User.id == T.user_id).outerjoin(m.Team, m.Team.id == T.team_id)
+    rows = ctx.db.execute(select(T, m.User.name, m.Team.name, func.coalesce(m.Product.name, T.brand, m.Customer.name), m.ProductCategory.name).outerjoin(m.Customer, m.Customer.id == T.customer_id).outerjoin(m.User, m.User.id == T.user_id).outerjoin(m.Team, m.Team.id == T.team_id)
                           .outerjoin(m.Product, m.Product.id == T.product_id).outerjoin(m.ProductCategory, m.ProductCategory.id == T.category_id).where(*where).order_by(T.starts_on.desc(), T.id).limit(200)).all()
     out = []
     for t, user, team, product, segment in rows:
@@ -1321,8 +1411,14 @@ def create_target(d: TargetIn, ctx: Ctx = need("target.manage")):
         fail("Set the target for a person or a team, not both.")
     if d.product_id and d.category_id:
         fail("Set the target for a product or a segment, not both.")
-    if (d.product_id or d.category_id) and d.metric != "revenue":
-        fail("A target for a product or a segment counts revenue.")
+    d.brand = d.brand or None
+    if sum(bool(x) for x in (d.product_id, d.category_id, d.brand, d.customer_id)) > 1:
+        fail("Choose one of product, segment, brand or customer.")
+    if (d.product_id or d.category_id or d.brand) and d.metric not in ("revenue", "margin"):
+        fail("A target for a product, a brand or a segment counts revenue or margin.")
+    if d.customer_id:
+        d.metric in ("revenue", "margin", "collection") or fail("A target for a customer counts money.")
+        ctx.get(m.Customer, d.customer_id)
     if d.category_id and not ctx.db.get(m.ProductCategory, d.category_id):
         fail("Choose a segment from the list.")
     if d.user_id:
@@ -1330,6 +1426,9 @@ def create_target(d: TargetIn, ctx: Ctx = need("target.manage")):
     if d.team_id:
         ctx.get(m.Team, d.team_id)
     t = m.SalesTarget(company_id=ctx.cid, **d.model_dump())
+    from .perf import overlaps
+    if o := overlaps(ctx, t):
+        fail(f"There is already a target for the same thing from {o.starts_on:%d %b %Y} to {o.ends_on:%d %b %Y}. Change the dates, or remove that one first.", 409)
     ctx.db.add(t)
     ctx.db.flush()
     emit(ctx.db, ctx.cid, "target", t.id)
@@ -1346,24 +1445,93 @@ def delete_target(id: int, ctx: Ctx = need("target.manage")):
     return {"ok": True}
 
 
+class SlabIn(BaseModel):
+    reach: Decimal = Field(ge=0, le=10000)
+    rate: Decimal = Field(Decimal(0), ge=0, le=100)
+    fixed: Decimal = Field(Decimal(0), ge=0)
+
+
 class RuleIn(BaseModel):
     name: str = Field(min_length=2)
     min_achievement: Decimal = Field(Decimal(100), ge=0)
     rate_pct: Decimal = Field(Decimal(0), ge=0, le=100)
     fixed_amount: Decimal = Field(Decimal(0), ge=0)
+    basis: Literal["revenue", "collection", "margin"] = "revenue"
+    slabs: list[SlabIn] = Field([], max_length=20)
+    starts_on: date | None = None
+    ends_on: date | None = None
+    role_id: int | None = None
+    team_id: int | None = None
 
 
 @api.get("/incentive-rules")
 def rules(ctx: Ctx = need("target.view")):
-    R = m.IncentiveRule
-    return {"items": [dict(id=r.id, name=r.name, min_achievement=r.min_achievement, rate_pct=r.rate_pct, fixed_amount=r.fixed_amount, active=r.active) for r in
-                      ctx.db.scalars(select(R).where(R.company_id == ctx.cid).order_by(R.min_achievement))]}
+    R, U = m.IncentiveRule, m.User
+    rows = ctx.db.execute(select(R, U.name, m.Role.name, m.Team.name).outerjoin(U, U.id == R.approved_by).outerjoin(m.Role, m.Role.id == R.role_id).outerjoin(m.Team, m.Team.id == R.team_id).where(R.company_id == ctx.cid).order_by(R.active.desc(), R.name, R.version.desc()))
+    return {"items": [dict(id=r.id, name=r.name, min_achievement=r.min_achievement, rate_pct=r.rate_pct, fixed_amount=r.fixed_amount, active=r.active, basis=r.basis, slabs=[dict(reach=s["from"], rate=s["rate"], fixed=s.get("fixed") or 0) for s in r.slabs or []], starts_on=r.starts_on, ends_on=r.ends_on,
+                           version=r.version, role=role, team=team, role_id=r.role_id, team_id=r.team_id, approved_by=by, can_approve=not r.approved_by and may_agree(ctx, r)) for r, by, role, team in rows],
+            "roles": [dict(value=i, label=n) for i, n in ctx.db.execute(select(m.Role.id, m.Role.name).where(m.Role.key.not_in(("supplier", "dealer"))).order_by(m.Role.name))]}
+
+
+def may_agree(ctx, r):
+    """A rule counts once somebody other than its writer agreed to it. The owner needs nobody."""
+    return ctx.role.key == "owner" or (ctx.can("target.manage") and r.created_by != ctx.uid)
+
+
+def save_rule(ctx, d, **more):
+    v = d.model_dump(exclude={"slabs"})
+    if d.starts_on and d.ends_on and d.ends_on < d.starts_on:
+        fail("The end date is before the start date.")
+    if len({s.reach for s in d.slabs}) != len(d.slabs):
+        fail("Two steps start at the same percentage.")
+    if d.role_id and not ctx.db.get(m.Role, d.role_id):
+        fail("Choose a role from the list.")
+    if d.team_id:
+        ctx.get(m.Team, d.team_id)
+    steps = sorted(d.slabs, key=lambda s: s.reach)
+    if steps:
+        v.update(min_achievement=steps[0].reach, rate_pct=steps[0].rate, fixed_amount=steps[0].fixed)
+    r = m.IncentiveRule(company_id=ctx.cid, created_by=ctx.uid, approved_by=ctx.uid if ctx.role.key == "owner" else None, slabs=[{"from": float(s.reach), "rate": float(s.rate), "fixed": float(s.fixed)} for s in steps] or None, **v, **more)
+    ctx.db.add(r)
+    ctx.db.flush()
+    if not r.approved_by:
+        notify(ctx, f"Incentive rule to agree: {r.name}", f"Version {r.version}. It does not count before that.", "/app/sales/targets", "warn", perm="target.manage")
+    return r
 
 
 @api.post("/incentive-rules")
 def add_rule(d: RuleIn, ctx: Ctx = need("target.manage")):
-    ctx.db.add(m.IncentiveRule(company_id=ctx.cid, approved_by=ctx.uid, **d.model_dump()))
-    return {"ok": True}
+    r = save_rule(ctx, d)
+    return {"id": r.id, "message": "Rule saved." if r.approved_by else "Rule saved. It counts once somebody else agrees to it."}
+
+
+@api.post("/incentive-rules/{id}/version")
+def next_version(id: int, d: RuleIn, ctx: Ctx = need("target.manage")):
+    """A rule is never rewritten: the new version starts on a date, and the old one ends the day before. Incentives already worked out keep theirs."""
+    old = ctx.get(m.IncentiveRule, id, lock=True)
+    root = old.root_id or old.id
+    R = m.IncentiveRule
+    if ctx.db.scalar(select(R.id).where(R.root_id == root, R.version > old.version)):
+        fail("There is already a newer version. Change that one.", 409)
+    if not d.starts_on or (old.starts_on and d.starts_on <= old.starts_on):
+        fail("Say from which day the new version counts, after the start of the old one.", fields={"starts_on": "Needed."})
+    r = save_rule(ctx, d, version=old.version + 1, root_id=root)
+    if r.approved_by:
+        old.ends_on = min(old.ends_on or d.starts_on, d.starts_on - timedelta(days=1))
+    return {"id": r.id, "message": f"Version {r.version} saved."}
+
+
+@api.post("/incentive-rules/{id}/approve")
+def agree_rule(id: int, ctx: Ctx = need("target.manage")):
+    r = ctx.get(m.IncentiveRule, id, lock=True)
+    may_agree(ctx, r) or fail("Somebody else has to agree to this rule.", 403)
+    if r.approved_by:
+        fail("This rule is already agreed.", 409)
+    r.approved_by = ctx.uid
+    old = ctx.db.scalar(select(m.IncentiveRule).where(m.IncentiveRule.version == r.version - 1, or_(m.IncentiveRule.root_id == r.root_id, m.IncentiveRule.id == r.root_id))) if r.root_id else None
+    if old:
+        old.ends_on = min(old.ends_on or r.starts_on, r.starts_on - timedelta(days=1))
+    return {"message": "The rule counts from now on."}
 
 
 @api.post("/incentive-rules/{id}/toggle")
@@ -1381,28 +1549,28 @@ def incentives(q: ListQ = Depends(), ctx: Ctx = need("target.view")):
                    J(N, (R, R.id == N.rule_id), (Owner, Owner.id == N.user_id)), [N.company_id == ctx.cid, *ctx.mine(N.user_id)], [N.no], {"status": N.status})
 
 
+@api.get("/targets/{id}/incentive")
+def preview_incentive(id: int, ctx: Ctx = need("target.manage")):
+    """What it would be today. Nothing is saved."""
+    from .perf import shown, workings
+    return shown(workings(ctx, ctx.get(m.SalesTarget, id)))
+
+
 @api.post("/targets/{id}/incentive")
 def calculate(id: int, ctx: Ctx = need("target.manage")):
-    """Best matching rule wins. The result waits for approval."""
+    """The highest step reached counts. The result waits for approval, and exists once for each target."""
+    from .perf import run_incentive
     t = ctx.get(m.SalesTarget, id, lock=True)
-    if not t.user_id or t.metric != "revenue":
-        fail("Incentives are calculated for one person's revenue target.")
-    a = achieved(ctx, t)
-    pct = r2(a / t.target * 100)
-    R = m.IncentiveRule
-    rule = ctx.db.scalar(select(R).where(R.company_id == ctx.cid, R.active, R.min_achievement <= pct).order_by(R.min_achievement.desc()))
-    if not rule:
-        fail(f"No incentive rule applies at {pct}% of target.")
-    if ctx.db.scalar(select(m.IncentiveRun.id).where(m.IncentiveRun.target_id == id)):
-        fail("This target already has an incentive.", 409)
-    n = m.IncentiveRun(company_id=ctx.cid, no=next_no(ctx, "IC"), user_id=t.user_id, target_id=id, rule_id=rule.id, achieved=a, achievement_pct=pct, amount=r2(a * rule.rate_pct / 100 + rule.fixed_amount), status="draft")
-    ctx.db.add(n)
-    ctx.db.flush()
-    submit(ctx, n, n.amount, f"Incentive at {pct}% of target")
+    if t.ends_on > date.today() and not ctx.setting("incentive_early"):
+        fail(f"This target runs until {t.ends_on:%d %b %Y}. Work the incentive out after that day, or allow it earlier in Settings.")
+    n = run_incentive(ctx, t)
     return {"id": n.id, "open": f"/app/doc/incentive/{n.id}"}
 
 
 @decision("incentive")
 def incentive_decided(ctx, n, ok, reason):
     set_status(ctx, n, "approved" if ok else "rejected", reason)
+    if ok:
+        emit(ctx.db, ctx.cid, "incentive.approved", n.id)
+        notify(ctx, f"Incentive {n.no} is ready for payroll", "The next payroll takes it once.", f"/app/doc/incentive/{n.id}", perm="payroll.run")
     notify(ctx, f"Incentive {n.no} {n.status}", f"{n.amount:,.2f}", "/app/sales/targets", "good" if ok else "bad", users=[n.user_id])

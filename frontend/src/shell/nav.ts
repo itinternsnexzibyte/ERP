@@ -37,12 +37,12 @@ export const SPACES: Space[] = [
     ['Books', [i('/app/accounts/books', 'Trial balance and checks', 'scale', ['accounts.view']), i('/app/accounts/journals', 'Journal', 'book', ['accounts.view'])]],
   ] },
   { key: 'bank', label: 'Banking', icon: 'banknote', home: '/app/bank', need: ['bank.view'], groups: [['', [i('/app/bank', 'Overview', 'dashboard', ['bank.view'], { end: true })]], ['Invoices', [i('/app/bank/receivables', 'Customer invoices due', 'arrow-down-left', ['accounts.view']), i('/app/bank/payables', 'Supplier invoices due', 'arrow-up-right', ['accounts.view'])]]] },
-  { key: 'hr', label: 'HR and payroll', icon: 'users', home: '/app/hr', need: ['hr.view'], groups: [['', [i('/app/hr', 'Overview', 'dashboard', ['hr.view'], { end: true })]]] },
-  { key: 'performance', label: 'Performance', icon: 'trophy', home: '/app/performance', need: ['perf.view'], groups: [['', [i('/app/performance', 'Overview', 'dashboard', ['perf.view'], { end: true }), i('/app/performance/targets', 'Targets', 'target', ['target.view'])]]] },
+  { key: 'hr', label: 'HR and payroll', icon: 'users', home: '/app/hr', need: ['hr.view'], groups: [['', [i('/app/hr', 'Overview', 'dashboard', ['hr.view'], { end: true }), i('/app/hr/week', 'Week plan', 'calendar-range', ['hr.view'])]]] },
+  { key: 'performance', label: 'Performance', icon: 'trophy', home: '/app/performance', need: ['perf.view'], groups: [['', [i('/app/performance', 'Overview', 'dashboard', ['perf.view'], { end: true }), i('/app/performance/targets', 'Targets', 'target', ['target.view']), i('/app/performance/incentives', 'Incentives', 'star', ['target.view'])]]] },
   { key: 'make', label: 'Manufacturing', icon: 'factory', home: '/app/make', need: ['make.view'], groups: [['', [i('/app/make', 'Overview', 'dashboard', ['make.view'], { end: true })]]] },
   { key: 'service', label: 'Service', icon: 'wrench', home: '/app/service', need: ['service.view'], groups: [['', [i('/app/service', 'Overview', 'dashboard', ['service.view'], { end: true })]]] },
   { key: 'marketing', label: 'Marketing', icon: 'megaphone', home: '/app/marketing', need: ['marketing.view'], groups: [['', [i('/app/marketing', 'Overview', 'dashboard', ['marketing.view'], { end: true }), i('/app/marketing/ai-calls', 'AI calling', 'bot', ['marketing.view'])]], ['Find', [i('/app/marketing/leads', 'Leads', 'user-plus', ['lead.view']), i('/app/marketing/customers', 'Customers', 'building', ['customer.view']), i('/app/marketing/followups', 'Follow-ups', 'calendar-clock', ['activity.edit'])]]] },
-  { key: 'audit', label: 'Audit', icon: 'search-check', home: '/app/audit', need: ['audit.remark', 'audit.view'], groups: [['', [i('/app/audit', 'Overview', 'dashboard', ['audit.view'], { end: true }), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view'])]], ['Read-only books', [i('/app/audit/books', 'Trial balance and checks', 'scale', ['accounts.view']), i('/app/audit/journals', 'Journal', 'book', ['accounts.view']), i('/app/audit/invoices', 'Sales invoices', 'receipt-text', ['accounts.view']), i('/app/audit/payables', 'Supplier invoices', 'file-text', ['accounts.view']), i('/app/audit/orders', 'Sales orders', 'shopping-cart', ['order.view']), i('/app/audit/customers', 'Customers', 'building', ['customer.view']), i('/app/audit/stock', 'Stock on hand', 'boxes', ['stock.view'])]]] },
+  { key: 'audit', label: 'Audit', icon: 'search-check', home: '/app/audit', need: ['audit.remark', 'audit.view'], groups: [['', [i('/app/audit', 'Overview', 'dashboard', ['audit.view'], { end: true }), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view']), i('/app/m/audit_pack', 'Audit packs', 'archive', ['audit.view'])]], ['Read-only books', [i('/app/audit/books', 'Trial balance and checks', 'scale', ['accounts.view']), i('/app/audit/journals', 'Journal', 'book', ['accounts.view']), i('/app/audit/invoices', 'Sales invoices', 'receipt-text', ['accounts.view']), i('/app/audit/payables', 'Supplier invoices', 'file-text', ['accounts.view']), i('/app/audit/orders', 'Sales orders', 'shopping-cart', ['order.view']), i('/app/audit/customers', 'Customers', 'building', ['customer.view']), i('/app/audit/stock', 'Stock on hand', 'boxes', ['stock.view'])]]] },
   { key: 'admin', label: 'Administration', icon: 'settings', home: '/app/admin/users', need: ['user.manage', 'settings.manage', 'it.view'], groups: [
     ['', [i('/app/system', 'System overview', 'monitor', ['it.view'], { end: true }), i('/app/system/sessions', 'Signed-in devices', 'smartphone', ['it.view', 'user.manage']), i('/app/admin/users', 'Users', 'users', ['user.manage']), i('/app/admin/roles', 'Roles and access', 'shield', ['user.manage']), i('/app/admin/settings', 'Rules and company', 'settings', ['settings.manage']), i('/app/admin/setup', 'Lists and stages', 'list-checks', ['settings.manage', 'sales.config']), i('/app/admin/audit', 'Audit trail', 'scroll', ['audit.view']), i('/app/admin/outbox', 'Outgoing e-mail', 'mail', ['settings.manage'])]],
   ] },
@@ -58,27 +58,28 @@ export const SHORT: Record<string, { label: string; items: Item[]; more: string[
   inventory: { label: 'Inventory and warehouse', items: [i('/app/inventory', 'Warehouse home', 'dashboard', undefined, { end: true }), i('/app/inventory/receive', 'Receive goods', 'package-check'), i('/app/inventory/pick', 'Pick and pack', 'list-checks'), i('/app/inventory/dispatch', 'Dispatch', 'send'), i('/app/inventory/counts', 'Count', 'clipboard-check'), i('/app/inventory/ledger', 'Stock ledger', 'scroll')],
     more: ['stock', 'products', 'receipts', 'transfers', 'adjustments', 'dispatches', 'health', 'backorders'] },
 }
-export const SHARED: Item[] = [i('/app/mine', 'Attendance and requests', 'calendar-check'), i('/app/assistant', 'Assistant', 'bot'), i('/app/approvals', 'Approvals', 'stamp', undefined, { badge: 'approvals' }), i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase', 'report.accounts', 'report.hr', 'report.make', 'report.marketing'])]
+export const SHARED: Item[] = [i('/app/mine', 'Attendance and requests', 'calendar-check'), i('/app/assistant', 'Assistant', 'bot'), i('/app/approvals', 'Approvals', 'stamp', undefined, { badge: 'approvals' }), i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase', 'report.accounts', 'report.hr', 'report.make', 'report.marketing', 'report.perf', 'report.bank'])]
 export const PORTAL: Space = { key: 'supplier', label: 'Supplier portal', icon: 'truck', home: '/supplier', need: [], groups: [['', [
   i('/supplier', 'Overview', 'dashboard', undefined, { end: true }), i('/supplier/products', 'Your products', 'package'), i('/supplier/rfqs', 'Requests to quote', 'file-question'), i('/supplier/orders', 'Purchase orders', 'shopping-cart'), i('/supplier/invoices', 'Invoices', 'receipt-text'), i('/supplier/payments', 'Payments', 'banknote'), i('/supplier/returns', 'Returns', 'undo-2'), i('/supplier/profile', 'Profile and documents', 'building')]]] }
 
 export const DEALER: Space = { key: 'dealer', label: 'Dealer portal', icon: 'store', home: '/dealer', need: [], groups: [['', [
-i('/dealer', 'Home', 'dashboard', undefined, { end: true }), i('/dealer/ledger', 'Ledger and ageing', 'scroll'), i('/dealer/orders', 'Orders', 'shopping-cart'), i('/dealer/payments', 'Payment submission', 'banknote'), i('/dealer/targets', 'Targets and purchases', 'target'), i('/dealer/documents', 'Documents', 'file-text')]]] }
+i('/dealer', 'Home', 'dashboard', undefined, { end: true }), i('/dealer/ledger', 'Ledger and ageing', 'scroll'), i('/dealer/orders', 'Orders', 'shopping-cart'), i('/dealer/payments', 'Payment submission', 'banknote'), i('/dealer/targets', 'Targets and purchases', 'target'), i('/dealer/documents', 'Documents', 'file-text'), i('/dealer/profile', 'My details', 'building')]]] }
 
 /** Which department a register belongs to, so that its pages keep that department's menu and colour. */
 const REGISTERS: Record<string, string> = {
   accounts: 'account cost_centre voucher expense note advance interest period budget commitment einvoice eway itc gst_return tds tds_challan asset asset_care depreciation dispute compliance interco interco_in dealer_payment',
-  bank: 'bank_account bank_txn cheque settlement loan',
-  hr: 'employee attendance leave shift holiday opening candidate onboarding staff_doc payroll payslip review training',
+  bank: 'bank_account bank_import bank_txn bank_recon cheque settlement loan',
+  performance: 'attribution clawback',
+  hr: 'employee attendance leave leave_rule shift roster holiday opening candidate interview offer onboarding staff_doc payroll pay_item staff_loan payslip review training',
   make: 'work_centre bom plan work_order downtime quality',
   service: 'service_request job_card warranty_rule warranty claim amc amc_visit',
-  marketing: 'campaign spend connector assignment_rule template consent message call_campaign call dnc voice_order alias market_account sku_map market_order market_return market_settlement',
+  marketing: 'campaign spend connector source_map event escalation assignment_rule template consent message call_campaign call dnc voice_order alias market_account sku_map market_order market_return market_settlement',
   sales: 'contract scheme territory route ticket price_change dealer_target',
   purchase: 'supplier_claim rate_contract',
   inventory: 'stock_ticket unit_rule tree vehicle trip label',
   owner: 'alert',
   admin: 'workflow workflow_run task automation offline_work report_plan integration api_key access_review backup conflict release incident policy notify_choice',
-  audit: 'legal_hold finding',
+  audit: 'audit_grant audit_pack finding legal_hold',
 }
 const AREA_OF: Record<string, string> = Object.fromEntries(Object.entries(REGISTERS).flatMap(([a, l]) => l.split(' ').map((k) => [k, a])))
 

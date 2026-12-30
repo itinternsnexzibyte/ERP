@@ -25,6 +25,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/adjustments` | Adjustments |
 | POST | `/api/adjustments` | Create Adjustment |
+| POST | `/api/adjustments/{id}/reverse` | A posted adjustment is never edited. This asks for the opposite movement, which needs its own approval. |
 
 ## admin
 
@@ -60,7 +61,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/audit/pack` | The auditor's file: every statement and register for one period, each as an Excel workbook. |
+| POST | `/api/audit/packs` | Asks for a pack. It is made in the background and stays for a few days. |
+| GET | `/api/audit/packs/{id}/file` | Only for the person who asked for it, or for those who approve in Accounts; not after its last day. |
 
 ## auth
 
@@ -107,7 +109,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/counts` | Create Count |
 | POST | `/api/counts/{id}/save` | System stock is read when each count is saved, so sales during the count do not create false differences. |
 | POST | `/api/counts/{id}/recount` | Recount |
-| POST | `/api/counts/{id}/adjust` | Count Adjust |
+| POST | `/api/counts/{id}/adjust` | Every difference needs a reason: its own, or the one given for all of them. |
 
 ## customers
 
@@ -136,6 +138,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/dealer/dashboard` | D5 of the specification: nine blocks, each only about the signed-in dealer. |
+| GET | `/api/dealer/profile` | What the company has on file about this dealer. Only the company changes it. |
 | GET | `/api/dealer/ledger` | Ledger |
 | GET | `/api/dealer/purchases` | Purchases |
 | GET | `/api/dealer/purchases/{id}` | Product Invoices |
@@ -148,6 +151,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/dealer/orders` | Orders |
 | GET | `/api/dealer/payments` | Payments |
 | POST | `/api/dealer/payments` | Pay |
+| POST | `/api/dealer/payments/{id}/proof` | A picture or PDF of the transfer, for Accounts to look at while the payment is still pending. |
 | GET | `/api/dealer/doc/{kind}/{id}` | Doc |
 | GET | `/api/dealer/pdf/{kind}/{id}` | Paper |
 
@@ -228,12 +232,17 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/hooks/meta` | Meta asks once, with the word that was agreed, whether this address is ours. |
+| POST | `/api/hooks/meta` | Facebook and Instagram lead forms, and WhatsApp messages. Unsigned or changed requests are refused. |
 | POST | `/api/hooks/lead` | A website form posts here with 'Authorization: Bearer <key>'. Each enquiry becomes exactly one lead. |
 
 ## hr
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/hr/week` | Week |
+| POST | `/api/hr/roster` | Puts people on a shift for some days, or takes the plan away when no shift is chosen. |
+| GET | `/api/hr/me` | Everything a person may see about themself, and what waits for them as a manager. |
 | POST | `/api/hr/punch/code` | Send Code |
 | GET | `/api/hr/today` | Punch State |
 | POST | `/api/hr/punch` | In the first time, out the second. In the field, and for field and office sales staff everywhere, a photo, a location and a one-time code are needed; at the office the distance is checked. |
@@ -244,6 +253,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/incentive-rules` | Rules |
 | POST | `/api/incentive-rules` | Add Rule |
+| POST | `/api/incentive-rules/{id}/version` | A rule is never rewritten: the new version starts on a date, and the old one ends the day before. Incentives already worked out keep theirs. |
+| POST | `/api/incentive-rules/{id}/approve` | Agree Rule |
 | POST | `/api/incentive-rules/{id}/toggle` | Toggle Rule |
 
 ## incentives
@@ -460,7 +471,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/purchase-orders` | Purchase Orders |
 | POST | `/api/purchase-orders` | Create Po |
 | PUT | `/api/purchase-orders/{id}` | Edit Po |
-| POST | `/api/purchase-orders/{id}/submit` | Submit Po |
+| POST | `/api/purchase-orders/{id}/submit` | A rate that differs from the agreed one needs a written reason and an approval, whatever the order is worth. |
 | POST | `/api/purchase-orders/{id}/amend` | Keep the old version, apply the change, and go through approval again. |
 | POST | `/api/purchase-orders/{id}/cancel` | Cancel Po |
 | POST | `/api/purchase-orders/{id}/close` | Close Po |
@@ -482,10 +493,19 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | PUT | `/api/quotations/{id}` | Edit Quote |
 | POST | `/api/quotations/{id}/submit` | Submit Quote |
 | POST | `/api/quotations/{id}/send` | Send Quote |
+| POST | `/api/quotations/{id}/mail` | Once more, or to a corrected address. |
 | POST | `/api/quotations/{id}/accept` | Accept Quote |
 | POST | `/api/quotations/{id}/decline` | Decline Quote |
 | POST | `/api/quotations/{id}/revise` | Revise Quote |
 | POST | `/api/quotations/{id}/convert` | Quote To Order |
+
+## quote
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/quote/{key}` | Read |
+| GET | `/api/quote/{key}/pdf` | Pdf |
+| POST | `/api/quote/{key}/confirm` | Confirm |
 
 ## receipts
 
@@ -590,6 +610,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/stock/batches` | Batches |
 | GET | `/api/stock/serials` | Serials |
 | POST | `/api/stock/block` | Block |
+| GET | `/api/stock/opening/template` | Opening Template |
+| POST | `/api/stock/opening` | First answers with what is wrong. Saving makes one adjustment that waits for approval; a file with a wrong row is not saved. |
 
 ## supplier-changes
 
@@ -613,7 +635,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/suppliers/{id}/ledger` | M09: every bill, payment and debit of a supplier in date order, with the balance we owe after each. |
+| GET | `/api/suppliers/{id}/ledger` | M09: every bill, payment and debit of a supplier in date order, with the balance we owe after each. Also as a statement PDF. |
 | GET | `/api/suppliers` | Suppliers |
 | POST | `/api/suppliers` | Create Supplier |
 | PUT | `/api/suppliers/{id}` | Edit Supplier |
@@ -645,7 +667,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/targets` | Targets |
 | POST | `/api/targets` | Create Target |
 | DELETE | `/api/targets/{id}` | Delete Target |
-| POST | `/api/targets/{id}/incentive` | Best matching rule wins. The result waits for approval. |
+| GET | `/api/targets/{id}/incentive` | What it would be today. Nothing is saved. |
+| POST | `/api/targets/{id}/incentive` | The highest step reached counts. The result waits for approval, and exists once for each target. |
 
 ## tasks
 

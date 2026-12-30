@@ -9,7 +9,6 @@ import { FormSheet, useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
 import { Btn, Empty, Failed, Loading, Page, Panel, Segmented, Sheet, Tag, useToast } from '@/ui/kit'
 import { DataTable, Rows } from '@/ui/table'
-import { FormBtn } from './lists'
 
 const use = (path: string) => useQuery({ queryKey: ['dealer', path], queryFn: () => api(`/dealer/${path}`) })
 const Wait = ({ q }: { q: any }) => (q.error ? <Failed error={q.error} retry={q.refetch} /> : <Loading rows={8} />)
@@ -26,7 +25,7 @@ const More = ({ to, children = 'See all' }: { to: string; children?: ReactNode }
 const None = ({ children }: { children: ReactNode }) => <p className="soft px-[18px] pt-1 pb-5">{children}</p>
 /** One line of a panel: a name, what it means, a figure. */
 const Line_ = ({ a, b, c, to, onClick, side }: { a: ReactNode; b?: ReactNode; c?: ReactNode; to?: string; onClick?: () => void; side?: ReactNode }) => { const nav = useNavigate(), go = onClick ?? (to ? () => nav(to) : undefined); return <li className="flex items-center gap-3 border-b px-[18px] py-2.5 last:border-0 rule"><button className="min-w-0 flex-1 text-left enabled:hover:underline" disabled={!go} onClick={go}><b className="block truncate font-semibold">{a}</b>{b && <span className="soft block text-[13px]">{b}</span>}</button>{c && <span className="num font-bold">{c}</span>}{side}</li> }
-const Ages = ({ rows }: { rows: any[] }) => <dl className="grid grid-cols-2 gap-2 px-[18px] pt-1 pb-3 sm:grid-cols-4">{rows.map((x) => <div key={x.label} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px]">{x.label}</dt><dd className="num mt-0.5 font-bold">{money(x.value, false)}</dd></div>)}</dl>
+const Ages = ({ rows }: { rows: any[] }) => <dl className="grid grid-cols-2 gap-2 px-[18px] pt-1 pb-3 sm:grid-cols-3">{rows.map((x) => <div key={x.label} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px]">{x.label}</dt><dd className="num mt-0.5 font-bold">{money(x.value, false)}</dd></div>)}</dl>
 function Goals({ rows }: { rows: any[] }) {
   const nav = useNavigate()
   if (!rows.length) return <None>No target is set for this period.</None>
@@ -46,15 +45,20 @@ function Availability() {
     {!data ? <Loading rows={3} /> : !data.items.length ? <None>No product matches.</None> : <ul className="pb-2">{data.items.slice(0, 5).map((p: any) => <Line_ key={p.id} a={p.name} b={p.sku} side={<Tag v={p.stock === 'available' ? 'In stock' : 'On order'} tone={p.stock === 'available' ? 'good' : 'warn'} />} />)}</ul>}</>
 }
 
+const Alerts = ({ rows }: { rows: any[] }) => { const nav = useNavigate(); return rows?.length ? <ul className="mb-4 grid gap-2">{rows.map((x) => <li key={x.text}><button className="w-full rounded-2xl px-4 py-3 text-left font-medium hover:underline" style={{ background: `var(--${x.tone}-bg)`, color: `var(--${x.tone})` }} onClick={() => nav(x.link)}>{x.text}</button></li>)}</ul> : null }
+/** What is late and what credit is left. A dealer without a limit is told so. */
+const Credit = ({ c }: { c: any }) => <dl className="grid grid-cols-2 gap-2 px-[18px] pb-2">{[['Overdue', money(c.overdue, false), Number(c.overdue) > 0 ? 'var(--bad)' : undefined], ['Credit left', c.available === null ? 'No limit set' : money(c.available, false), c.available !== null && Number(c.available) < 0 ? 'var(--bad)' : undefined]].map(([a, b, color]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px]">{a}</dt><dd className="num mt-0.5 font-bold" style={{ color }}>{b}</dd></div>)}</dl>
+
 /** Dashboard D5 of the specification: nine panels and nothing else. */
 export function Home() {
-  const [period, setPeriod] = useState('month'), q = useQuery({ queryKey: ['dealer', 'dashboard', period], queryFn: () => api(`/dealer/dashboard${qs({ period })}`), placeholderData: keepPreviousData }), d: any = q.data, me = useMe()
+  const [period, setPeriod] = useState('month'), q = useQuery({ queryKey: ['dealer', 'dashboard', period], queryFn: () => api(`/dealer/dashboard${qs({ period })}`), placeholderData: keepPreviousData }), d: any = q.data, me = useMe(), nav = useNavigate()
   if (!d) return <Wait q={q} />
   return (
-    <Page title={d.name} sub={`Your account with ${me.company.name}.`} actions={<Segmented value={period} items={PERIODS} onChange={setPeriod} />}>
+    <Page title={d.name} sub={`Account ${d.code} with ${me.company.name}.`} actions={<><Btn onClick={() => nav('/dealer/profile')}>My details</Btn><Segmented value={period} items={PERIODS} onChange={setPeriod} /></>}>
+      <Alerts rows={d.alerts} />
       <div className="grid items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        <Panel title="My account" side={<More to="/dealer/ledger">Ledger</More>}><p className="px-[18px] pt-1 pb-3"><span className="soft block text-[13px]">{Number(d.account.balance) >= 0 ? 'Outstanding' : 'In your favour'}</span><span className="display num text-[32px]">{money(Math.abs(d.account.balance))}</span></p><Ages rows={d.account.ageing} /></Panel>
-        <Panel title="Orders" side={<More to="/dealer/orders?tab=history">History</More>}><OrderWays d={d} /><ul>{d.orders.rows.map((x: any) => <Line_ key={x.id} a={x.no} b={`${day(x.on)}${x.hours !== null ? `, filled in ${hours(x.hours)}` : ''}`} c={money(x.total, false)} side={<Tag v={x.status} />} to={`/dealer/doc/order/${x.id}`} />)}</ul>{!d.orders.rows.length && <None>You have not ordered yet.</None>}<p className="soft px-[18px] pt-2 pb-4 text-[13.5px]">Average time to fill an order: <b className="num">{hours(d.orders.hours)}</b></p></Panel>
+        <Panel title="My account" side={<More to="/dealer/ledger">Ledger</More>}><p className="px-[18px] pt-1 pb-3"><span className="soft block text-[13px]">{Number(d.account.balance) >= 0 ? 'Outstanding' : 'In your favour'}</span><span className="display num text-[32px]">{money(Math.abs(d.account.balance))}</span></p><Credit c={d.account} /><Ages rows={d.account.ageing} /></Panel>
+        <Panel title="Orders" side={<More to="/dealer/orders?tab=history">History</More>}><OrderWays d={d} /><ul>{d.orders.rows.map((x: any) => <Line_ key={x.id} a={x.no} b={`${day(x.on)}${x.hours !== null ? `, filled in ${hours(x.hours)}` : ''}`} c={money(x.total, false)} side={<Tag v={x.status} />} to={`/dealer/doc/order/${x.id}`} />)}</ul>{!d.orders.rows.length && <None>You have not ordered yet.</None>}{d.orders.timed && <p className="soft px-[18px] pt-2 pb-4 text-[13.5px]">Average time to fill an order: <b className="num">{hours(d.orders.hours)}</b></p>}</Panel>
         <Panel title="Direct payment" side={<More to="/dealer/payments">Payments</More>}><div className="flex flex-wrap items-center gap-3 px-[18px] pt-1 pb-3"><Paid /><span className="soft text-[13px]">Online payment is not set up. Pay by bank or UPI, then send the reference.</span></div><ul>{d.payments.map((x: any) => <Line_ key={x.id} a={money(x.amount)} b={`${x.reference}, ${day(x.on)}`} side={<Tag v={x.status} />} to="/dealer/payments" />)}</ul></Panel>
         <Panel title="Stock position"><Availability /></Panel>
         <Panel title="Credit notes" side={<More to="/dealer/documents?kind=credit_note" />}>{d.notes.length ? <ul className="pb-2">{d.notes.map((x: any) => <Line_ key={x.kind + x.id} a={x.no} b={`${x.reason ?? ''}, ${day(x.on)}`} c={money(x.amount)} side={paper(x.kind, x)} />)}</ul> : <None>No credit note yet.</None>}</Panel>
@@ -66,11 +70,21 @@ export function Home() {
     </Page>
   )
 }
-const Paid = () => <FormBtn size={null} tone="primary" label="Submit a payment" title="Tell us about a payment" path="/dealer/payments" submit="Send" fields={[{ name: 'amount', label: 'Amount', kind: 'number', required: true, half: true }, { name: 'on_date', label: 'Paid on', kind: 'date', value: iso(), required: true, half: true }, { name: 'method', label: 'How', kind: 'select', value: 'bank', required: true, half: true, options: [['bank', 'Bank transfer'], ['upi', 'UPI'], ['cheque', 'Cheque'], ['cash', 'Cash']].map(([value, label]) => ({ value, label })) }, { name: 'reference', label: 'Reference number', required: true, half: true }, { name: 'title', label: 'For which invoices' }]} />
+const PROOF = '.pdf,.png,.jpg,.jpeg,.webp'
+const sendProof = (id: number, file: File) => { const b = new FormData(); b.append('file', file); return api(`/dealer/payments/${id}/proof`, b) }
+function Paid() {
+  const [open, set] = useState(false), client = useQueryClient(), toast = useToast()
+  return <><Btn tone="primary" onClick={() => set(true)}>Submit a payment</Btn><FormSheet open={open} onClose={() => set(false)} title="Tell us about a payment" sub="It stays pending until our accounts team finds it in the bank." label="Send" fields={[{ name: 'amount', label: 'Amount', kind: 'number', required: true, half: true }, { name: 'on_date', label: 'Paid on', kind: 'date', value: iso(), required: true, half: true }, { name: 'method', label: 'How', kind: 'select', value: 'bank', required: true, half: true, options: [['bank', 'Bank transfer'], ['upi', 'UPI'], ['cheque', 'Cheque'], ['cash', 'Cash']].map(([value, label]) => ({ value, label })) }, { name: 'reference', label: 'Reference number', required: true, half: true }, { name: 'title', label: 'For which invoices' }, { name: 'file', label: 'Proof, a picture or PDF', kind: 'file', accept: PROOF }]}
+    submit={async (v, raw) => { const { file: _, ...body } = v, r = await api('/dealer/payments', body); if (raw.file) await sendProof(r.id, raw.file).catch((e) => toast(`The payment was sent, but not the proof. ${e.message}`, 'bad')); client.invalidateQueries(); return r }} /></>
+}
+function AddProof({ id }: { id: number }) {
+  const [open, set] = useState(false), client = useQueryClient()
+  return <><Btn size="sm" onClick={() => set(true)}>Add proof</Btn><FormSheet open={open} onClose={() => set(false)} title="Add proof of payment" label="Add" fields={[{ name: 'file', label: 'A picture or PDF', kind: 'file', accept: PROOF, required: true }]} submit={async (_, raw) => { const r = await sendProof(id, raw.file); client.invalidateQueries(); return r }} /></>
+}
 /** Portal, WhatsApp or voice. Voice is a screen only: nothing listens behind it. */
 function OrderWays({ d }: { d: any }) {
   const nav = useNavigate(), [talk, set] = useState(false), n = (d.phone ?? '').replace(/\D/g, '')
-  return <div className="flex flex-wrap gap-2 px-[18px] pt-1 pb-3"><Btn tone="primary" onClick={() => nav('/dealer/orders')}><ShoppingCart size={16} />Place an order</Btn><Btn onClick={() => window.open(`https://wa.me/${n.length === 10 ? `91${n}` : n}?text=${encodeURIComponent(`Order from ${d.name}:\n`)}`, '_blank', 'noopener')}><MessageCircle size={16} />WhatsApp</Btn><Btn onClick={() => set(true)}><Mic size={16} />Voice</Btn>
+  return <div className="flex flex-wrap gap-2 px-[18px] pt-1 pb-3"><Btn tone="primary" onClick={() => nav('/dealer/orders')}><ShoppingCart size={16} />Place an order</Btn>{n && <Btn title="A message is a request. It becomes an order when you place it here or we confirm it." onClick={() => window.open(`https://wa.me/${n.length === 10 ? `91${n}` : n}?text=${encodeURIComponent(`Order from ${d.name}:\n`)}`, '_blank', 'noopener')}><MessageCircle size={16} />Ask on WhatsApp</Btn>}<Btn onClick={() => set(true)}><Mic size={16} />Voice</Btn>
     <Sheet open={talk} onClose={() => set(false)} title="Order by voice" footer={<Btn tone="primary" onClick={() => { set(false); nav('/dealer/orders') }}>Use the catalogue</Btn>}><div className="grid justify-items-center gap-4 py-8 text-center"><span className="grid size-20 place-items-center rounded-full text-(--on-line)" style={{ background: 'var(--line)', opacity: 0.55 }}><Mic size={34} /></span><p className="max-w-xs">Voice ordering is not connected yet. Please order from the catalogue.</p></div></Sheet></div>
 }
 
@@ -109,14 +123,29 @@ export function Orders() {
     {tab === 'new' ? <Catalogue /> : <DataTable api="/dealer/orders" dates filters={[st('draft pending_approval confirmed processing partially_dispatched dispatched completed cancelled')]} open={(r) => `/dealer/doc/order/${r.id}`} empty={<Empty title="No orders yet" icon="shopping-cart">Choose products and send your first order.</Empty>} />}</Page>
 }
 export function Ledger() {
-  const q = use('ledger'), d: any = q.data
+  const [from, setFrom] = useState(''), [to, setTo] = useState(''), nav = useNavigate(), range = qs({ from, to }), q = useQuery({ queryKey: ['dealer', 'ledger', from, to], queryFn: () => api(`/dealer/ledger${range}`), placeholderData: keepPreviousData }), d: any = q.data
   if (!d) return <Wait q={q} />
-  return <Page title="Ledger and ageing" sub={Number(d.balance) >= 0 ? `Outstanding ${money(d.balance)}.` : `${money(-d.balance)} is in your favour.`} actions={<Btn onClick={() => download('/dealer/ledger?export=pdf')}><Download size={16} />Statement PDF</Btn>}><div className="card mb-4 pt-4 pb-1"><Ages rows={d.ageing} /></div><div className="card overflow-hidden"><Rows columns={[{ key: 'date', label: 'Date', kind: 'date' }, { key: 'what', label: 'What', kind: 'text' }, { key: 'no', label: 'Number', kind: 'text' }, { key: 'billed', label: 'Billed', kind: 'money' }, { key: 'paid', label: 'Paid', kind: 'money' }, { key: 'balance', label: 'Balance', kind: 'money' }]} rows={d.items} empty="Nothing has been billed yet." /></div></Page>
+  const day_ = (label: string, v: string, set: (s: string) => void) => <label className="soft inline-flex items-center gap-2 text-[14px]">{label}<input type="date" className="input !w-40" value={v} onChange={(e) => set(e.target.value)} /></label>
+  return <Page title="Ledger and ageing" sub={Number(d.balance) >= 0 ? `Outstanding ${money(d.balance)}.` : `${money(-d.balance)} is in your favour.`} actions={<>{day_('From', from, setFrom)}{day_('To', to, setTo)}<Btn onClick={() => download(`/dealer/ledger${qs({ from, to, export: 'pdf' })}`)}><Download size={16} />Statement PDF</Btn></>}>
+    <div className="card mb-4 pt-4 pb-1"><Credit c={d.credit} /><Ages rows={d.ageing} /></div>
+    <div className="card overflow-hidden"><p className="flex flex-wrap justify-between gap-3 border-b px-[18px] py-3 rule"><span><span className="soft">Opening balance </span><b className="num">{money(d.opening)}</b></span><span><span className="soft">Closing balance </span><b className="num">{money(d.closing)}</b></span></p>
+      <Rows columns={[{ key: 'date', label: 'Date', kind: 'date' }, { key: 'what', label: 'What', kind: 'text' }, { key: 'no', label: 'Number', kind: 'text' }, { key: 'billed', label: 'Billed', kind: 'money' }, { key: 'paid', label: 'Paid', kind: 'money' }, { key: 'balance', label: 'Balance', kind: 'money' }]} rows={d.items} empty="Nothing in these days." onRow={(r) => (r.kind === 'invoice' ? nav(`/dealer/doc/invoice/${r.ref}`) : download(`/dealer/pdf/${r.kind}/${r.ref}`))} /></div></Page>
+}
+export function Profile() {
+  const q = use('profile'), d: any = q.data
+  if (!d) return <Wait q={q} />
+  const facts = (rows: [string, ReactNode][]) => <dl className="grid gap-2.5 px-[18px] pt-1 pb-5">{rows.filter(([, b]) => b).map(([a, b]) => <div key={a} className="flex justify-between gap-4"><dt className="soft">{a}</dt><dd className="min-w-0 text-right font-semibold break-words">{b}</dd></div>)}</dl>
+  return <Page title={d.name} sub="What we have on file about you. Call us to change it."><div className="grid items-start gap-4 lg:grid-cols-2">
+    <Panel title="Your details">{facts([['Account', d.code], ['Group', d.category], ['GSTIN', d.gstin], ['Phone', d.phone], ['E-mail', d.email], ['City', d.city], ['Salesperson', d.salesperson]])}</Panel>
+    <Panel title="Credit">{facts([['Credit days', d.payment_days], ['Credit limit', d.credit.limit ? money(d.credit.limit) : 'No limit set'], ['Orders not billed yet', money(d.credit.open_orders)], ['Credit left', d.credit.available === null ? null : money(d.credit.available)], ['Overdue', money(d.credit.overdue)]])}</Panel>
+    <Panel title="Addresses">{d.addresses.length ? <ul className="pb-2">{d.addresses.map((x: any, i: number) => <Line_ key={i} a={x.line} b={[words(x.kind), x.city, x.pincode].filter(Boolean).join(', ')} />)}</ul> : <None>No address on file.</None>}</Panel>
+    <Panel title="Contacts">{d.contacts.length ? <ul className="pb-2">{d.contacts.map((x: any, i: number) => <Line_ key={i} a={x.name} b={[x.title, x.phone, x.email].filter(Boolean).join(', ')} />)}</ul> : <None>No contact on file.</None>}</Panel>
+    <Panel title={d.company.name} className="lg:col-span-2">{facts([['Address', d.company.address], ['Phone', d.company.phone], ['E-mail', d.company.email], ['GSTIN', d.company.gstin]])}</Panel></div></Page>
 }
 export function Payments() {
   const q = use('payments'), d: any = q.data
   if (!d) return <Wait q={q} />
-  return <Page title="Payment submission" sub="A payment counts once our accounts team has found it in the bank. Then its receipt is here." actions={<Paid />}><div className="card overflow-hidden"><Rows columns={[{ key: 'no', label: 'Number', kind: 'text' }, { key: 'on', label: 'Paid on', kind: 'date' }, { key: 'amount', label: 'Amount', kind: 'money' }, { key: 'method', label: 'How', kind: 'text' }, { key: 'reference', label: 'Reference', kind: 'text' }, { key: 'status', label: 'Status', kind: 'status' }, { key: 'reason', label: 'Our answer', kind: 'text' }]} rows={d.items} action={(r) => (r.receipt_id ? paper('receipt', { id: r.receipt_id, no: r.receipt }) : null)} empty="You have not told us about a payment yet." /></div></Page>
+  return <Page title="Payment submission" sub="A payment counts once our accounts team has found it in the bank. Then its receipt is here." actions={<Paid />}><div className="card overflow-hidden"><Rows columns={[{ key: 'no', label: 'Number', kind: 'text' }, { key: 'on', label: 'Paid on', kind: 'date' }, { key: 'amount', label: 'Amount', kind: 'money' }, { key: 'method', label: 'How', kind: 'text' }, { key: 'reference', label: 'Reference', kind: 'text' }, { key: 'status', label: 'Status', kind: 'status' }, { key: 'proof', label: 'Proof', kind: 'text' }, { key: 'reason', label: 'Our answer', kind: 'text' }]} rows={d.items} action={(r) => (r.receipt_id ? paper('receipt', { id: r.receipt_id, no: r.receipt }) : r.status === 'pending' ? <AddProof id={r.id} /> : null)} empty="You have not told us about a payment yet." /></div></Page>
 }
 export function Targets() {
   const [period, set] = useState('month'), q = useQuery({ queryKey: ['dealer', 'purchases', period], queryFn: () => api(`/dealer/purchases${qs({ period })}`), placeholderData: keepPreviousData }), d: any = q.data
@@ -124,9 +153,9 @@ export function Targets() {
   return <Page title="Targets and purchases" actions={<Segmented value={period} items={PERIODS} onChange={set} />}><div className="grid gap-4 lg:grid-cols-2"><Panel title="Targets"><Goals rows={d.targets} /></Panel><Panel title="Schemes"><SchemeList items={d.schemes} /></Panel><Panel title="Purchases by product" className="lg:col-span-2"><Products rows={d.products} /></Panel></div></Page>
 }
 export function Documents() {
-  const [sp, set] = useSearchParams(), kind = sp.get('kind') ?? 'invoice', nav = useNavigate(), from = sp.get('from'), to = sp.get('to'), q = useQuery({ queryKey: ['dealer', 'documents', kind], queryFn: () => api(`/dealer/documents${qs({ kind })}`), enabled: kind !== 'price_list' }), d: any = q.data
-  const rows = (d?.items ?? []).filter((x: any) => (!from || x.on >= from) && (!to || x.on <= to))
-  return <Page title="Documents" sub={from ? `${day(from)} to ${day(to)}` : 'Every download is written down.'} actions={<Segmented value={kind} items={[['invoice', 'Invoices'], ['credit_note', 'Credit notes'], ['price_list', 'Price list and statement'], ['log', 'Downloaded']]} onChange={(k) => set({ kind: k }, { replace: true })} />}>
+  const [sp, set] = useSearchParams(), kind = sp.get('kind') ?? 'invoice', nav = useNavigate(), from = sp.get('from'), to = sp.get('to'), late = sp.get('late'), q = useQuery({ queryKey: ['dealer', 'documents', kind], queryFn: () => api(`/dealer/documents${qs({ kind })}`), enabled: kind !== 'price_list' }), d: any = q.data
+  const rows = (d?.items ?? []).filter((x: any) => (!from || x.on >= from) && (!to || x.on <= to) && (!late || (Number(x.owed) > 0 && x.due < iso())))
+  return <Page title="Documents" sub={late ? 'Only invoices past their due date.' : from ? `${day(from)} to ${day(to)}` : 'Every download is written down.'} actions={<Segmented value={kind} items={[['invoice', 'Invoices'], ['credit_note', 'Credit notes'], ['price_list', 'Price list and statement'], ['log', 'Downloaded']]} onChange={(k) => set({ kind: k }, { replace: true })} />}>
     <div className="card overflow-hidden">{kind === 'price_list' ? <ul>{[['My price list', 'Every product with your price', '/dealer/price-list'], ['Catalogue', 'Every product with its photo and your price', '/dealer/catalogue'], ['Statement of account', 'All bills, payments and credits', '/dealer/ledger?export=pdf']].map(([a, b, p]) => <Line_ key={a} a={a} b={b} side={<Btn size="sm" onClick={() => download(p)}><Download size={15} />PDF</Btn>} />)}</ul> : !d ? <Wait q={q} />
       : kind === 'log' ? <Rows columns={[{ key: 'on', label: 'When', kind: 'datetime' }, { key: 'no', label: 'File', kind: 'text' }]} rows={rows} empty="Nothing downloaded yet." />
       : kind === 'invoice' ? <Rows columns={[{ key: 'no', label: 'Invoice', kind: 'text' }, { key: 'on', label: 'Date', kind: 'date' }, { key: 'due', label: 'Due', kind: 'date' }, { key: 'amount', label: 'Total', kind: 'money' }, { key: 'owed', label: 'Still to pay', kind: 'money' }, { key: 'status', label: 'Status', kind: 'status' }]} rows={rows} onRow={(r) => nav(`/dealer/doc/invoice/${r.id}`)} action={(r) => paper('invoice', r)} empty="No invoice yet." />

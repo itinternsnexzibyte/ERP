@@ -37,6 +37,6 @@ services:
         value: Asia/Kolkata
       # Optional. DEMO_PASSWORD makes one ready login for each dashboard and shows it on
       # the sign-in pages to every visitor. Remove it before real work is recorded.
-      # Optional. For outgoing e-mail, add SMTP_HOST, SMTP_PORT, SMTP_USER,
+      # Outgoing e-mail, also for quotations to customers: add BREVO_API_KEY and MAIL_FROM. Or SMTP_HOST, SMTP_PORT, SMTP_USER,
       # SMTP_PASSWORD and SMTP_FROM on the service's Environment page.
       # For your own domain, add PUBLIC_URL there too.

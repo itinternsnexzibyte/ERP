@@ -9,7 +9,7 @@ const PlacePicker = lazy(() => import('./map'))
 
 export interface FieldDef {
   name: string; label: string; kind?: string; required?: boolean; hint?: string; value?: any; options?: { value: any; label: string; hint?: string }[]
-  pick?: string; columns?: any[]; rows?: any[]; key?: string; scan?: boolean; half?: boolean; min?: any; placeholder?: string; show?: (v: any) => boolean; step?: string
+  pick?: string; columns?: any[]; rows?: any[]; key?: string; scan?: boolean; units?: boolean; half?: boolean; min?: any; placeholder?: string; show?: (v: any) => boolean; step?: string; accept?: string
 }
 
 /** Search box that finds records on the server while you type. */
@@ -119,7 +119,7 @@ function Control({ f, value, onChange, id, invalid, small, aria }: { f: FieldDef
     case 'bool': return <button type="button" role="switch" id={id} aria-checked={!!value} aria-label={aria} onClick={() => onChange(!value)} className="relative h-7 w-12 rounded-full transition-colors" style={{ background: value ? 'var(--line)' : 'var(--rule-strong)' }}><span className="absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform duration-300" style={{ transform: value ? 'translateX(20px)' : 'none', transitionTimingFunction: 'var(--ease)' }} /></button>
     case 'tags': return <TagInput id={id} small={small} value={Array.isArray(value) ? value : []} onChange={onChange} />
     case 'photo': return <input id={id} type="file" accept="image/jpeg,image/png,image/webp" className="input" onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
-    case 'file': return <input id={id} type="file" accept=".xlsx,.csv" className="input" onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
+    case 'file': return <input id={id} type="file" accept={f.accept ?? '.xlsx,.csv'} className="input" onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
     case 'number': return <input {...p} type="number" inputMode="decimal" step={f.step ?? 'any'} min={f.min ?? 0} value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} onWheel={(e) => e.currentTarget.blur()} />
     default: return <input {...p} type={{ date: 'date', datetime: 'datetime-local', email: 'email', password: 'password' }[f.kind ?? ''] ?? 'text'} value={value ?? ''} min={f.min} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value)} />
   }
@@ -130,7 +130,7 @@ function ProductRows({ f, value, onChange }: { f: FieldDef; value: any[]; onChan
   const set = (i: number, p: any) => onChange(value.map((r, n) => (n === i ? { ...r, ...p } : r)))
   return (
     <div className="grid gap-2">
-      {value.map((r, i) => <div key={i} className="flex gap-2"><div className="flex-1"><Picker kind="product" value={r.product_id} onChange={(v) => set(i, { product_id: v })} /></div><input className="input !w-24" type="number" min={0} step="any" placeholder="Quantity" aria-label="Quantity" value={r.qty ?? ''} onChange={(e) => set(i, { qty: e.target.value === '' ? null : Number(e.target.value) })} />{f.scan && <input className="input !w-24" type="number" min={0} step="any" placeholder="Unit cost" aria-label="Unit cost, for stock added" title="Unit cost, for stock added" value={r.unit_cost ?? ''} onChange={(e) => set(i, { unit_cost: e.target.value === '' ? null : Number(e.target.value) })} />}<button type="button" className="icon-btn" onClick={() => onChange(value.length > 1 ? value.filter((_, n) => n !== i) : [{}])} aria-label="Remove this line"><X size={16} /></button></div>)}
+      {value.map((r, i) => <div key={i} className="flex gap-2"><div className="flex-1"><Picker kind="product" value={r.product_id} onChange={(v) => set(i, { product_id: v })} /></div><input className="input !w-24" type="number" min={0} step="any" placeholder="Quantity" aria-label="Quantity" title="Quantity" value={r.qty ?? ''} onChange={(e) => set(i, { qty: e.target.value === '' ? null : Number(e.target.value) })} />{f.units && <input className="input !w-24" placeholder="Unit" aria-label="Another unit" title="Leave empty for the product's own unit" value={r.unit ?? ''} onChange={(e) => set(i, { unit: e.target.value || null })} />}{f.scan && <input className="input !w-24" type="number" min={0} step="any" placeholder="Unit cost" aria-label="Unit cost, for stock added" title="Unit cost, for stock added" value={r.unit_cost ?? ''} onChange={(e) => set(i, { unit_cost: e.target.value === '' ? null : Number(e.target.value) })} />}<button type="button" className="icon-btn" onClick={() => onChange(value.length > 1 ? value.filter((_, n) => n !== i) : [{}])} aria-label="Remove this line"><X size={16} /></button></div>)}
       <button type="button" className="linkish justify-self-start" onClick={() => onChange([...value, {}])}>Add another product</button>
     </div>
   )

@@ -110,6 +110,24 @@ def move(ctx, *, warehouse_id, product_id, qty, kind, ref, key, bucket="good", u
     return value
 
 
+def to_stock(ctx, product_id, qty, unit=None):
+    """A quantity in another unit, turned into the product's own. Without a conversion for this product nothing is assumed."""
+    if not unit:
+        return qty
+    p = ctx.db.get(m.Product, product_id) or fail("Unknown product.")
+    u = unit.strip().lower()
+    names = {x.id: {x.code.lower(), x.name.lower()} for x in ctx.db.scalars(select(m.ProductUnit).where(m.ProductUnit.id.in_([p.unit_id, p.purchase_unit_id or 0])))}
+    if u in names.get(p.unit_id, ()):
+        return qty
+    if u in names.get(p.purchase_unit_id, ()):
+        return r3(qty * p.purchase_factor)
+    X = m.Record
+    k = ctx.db.scalar(select(X.data["factor"].astext).where(X.company_id == ctx.cid, X.kind == "unit_rule", X.status == "active", X.product_id == product_id, func.lower(X.data["unit"].astext) == u))
+    if not k or not D(k):
+        fail(f"{p.name} has no conversion for {unit}. Add it under Unit conversions first.", 409)
+    return r3(qty * D(k))
+
+
 # ---------------------------------------------------------------- reservations
 def reserve_item(ctx, order, item, limit=None):
     """Hold as much as is free for one order line. The locked balance row makes double booking impossible."""
@@ -216,8 +234,9 @@ def warn_low(ctx, warehouse_id, product_id):
     b = ctx.db.scalar(select(B).where(B.warehouse_id == warehouse_id, B.product_id == product_id))
     free = b.on_hand - b.reserved - b.blocked if b else ZERO
     if free <= rule.reorder_level:
-        name = ctx.db.scalar(select(m.Product.name).where(m.Product.id == product_id))
-        notify(ctx, f"Low stock: {name}", f"{free.normalize():f} free, reorder level {rule.reorder_level.normalize():f}.", "/app/inventory/health?kind=low", "warn",
+        name, sku = ctx.db.execute(select(m.Product.name, m.Product.sku).where(m.Product.id == product_id)).one()
+        house = ctx.db.scalar(select(m.Warehouse.name).where(m.Warehouse.id == warehouse_id))
+        notify(ctx, f"Low stock: {name}", f"{sku} at {house}: {free.normalize():f} free, reorder level {rule.reorder_level.normalize():f}.", "/app/inventory/health?kind=low", "warn",
                perm="inventory.dashboard", warehouse_id=warehouse_id, dedupe=f"low:{warehouse_id}:{product_id}:{now():%Y-%m-%d}")
 
 
@@ -242,7 +261,7 @@ def suggestions(ctx, warehouse_id=None):
             if position <= rule.reorder_level:
                 need = max(rule.max_stock + rule.safety_stock - position, rule.reorder_qty)
             out.append(dict(rule_id=rule.id, product_id=p, sku=sku, name=name, warehouse_id=wh, warehouse=warehouse, free=free[p], unmet=short[p], incoming=inc[p],
-                            requested=req[p], position=position, reorder_level=rule.reorder_level, max_stock=rule.max_stock, safety_stock=rule.safety_stock,
+                            requested=req[p], position=position, min_stock=rule.min_stock, reorder_level=rule.reorder_level, max_stock=rule.max_stock, safety_stock=rule.safety_stock,
                             suggested=r3(need), supplier_id=rule.preferred_supplier_id, supplier=supplier, cost=cost, value=r2(need * cost), lead_days=rule.lead_days))
     return sorted(out, key=lambda x: (x["suggested"] <= 0, -float(x["value"])))
 

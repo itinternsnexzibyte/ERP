@@ -162,6 +162,8 @@ def test_demo_w7_hire_to_pay_with_incentive(w):
     c = new(w, "candidate", title="Demo Joiner", position="Clerk")
     do(w, "candidate", c, "interview", interview_on=T)
     do(w, "candidate", c, "offer", offer_amount=18000)
+    do(w, "candidate", c, "hire", want=409, joins=YEAR_END)  # nobody joins before saying yes
+    do(w, "offer", next(x["id"] for x in w.owner.doc("candidate", c)["related"] if x["type"] == "offer"), "accept")
     do(w, "candidate", c, "hire", joins=YEAR_END)
     assert any(e["title"] == "Demo Joiner" for e in w.owner.get("/m/employee")["items"])
     s = w.sales_executive

@@ -71,6 +71,8 @@ const val: [string, string, (v: any) => string][] = [['value', 'Value', money]]
 export const Note = ({ children }: { children: ReactNode }) => <p className="soft px-[18px] pt-2.5 pb-4 text-[13.5px]">{children}</p>
 /** Two or three figures side by side at the top of a panel. */
 export const Facts = ({ rows }: { rows: [string, ReactNode, string?][] }) => <dl className="grid auto-cols-fr grid-flow-col gap-2 px-[18px] pt-1 pb-3">{rows.map(([a, b, tone]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px] leading-tight">{a}</dt><dd className="display num mt-1 text-[21px]" style={tone ? { color: `var(--${tone})` } : undefined}>{b}</dd></div>)}</dl>
+/** A strip of small figures. Each one opens the records behind it. */
+export const Strip = ({ items }: { items: any[] }) => <div className="card mb-4 grid grid-cols-2 overflow-hidden sm:grid-cols-3 xl:grid-cols-6">{items.map((k) => { const v = <><span className="soft block text-[12.5px]">{k.label}</span><b className="display num text-[21px]" title={k.kind === 'money' ? money(k.value) : undefined}>{k.value === null || k.value === undefined ? 'None yet' : k.kind === 'pct' ? `${n(k.value)}%` : show(k)(k.value)}</b></>; return k.link ? <Link key={k.key} to={k.link} className="px-4 py-3 hover:bg-(--mute-bg)" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>{v}</Link> : <div key={k.key} className="px-4 py-3" style={{ boxShadow: '1px 1px 0 var(--rule)' }}>{v}</div> })}</div>
 export const Wait = ({ q }: { q: any }) => (q.error ? <Failed error={q.error} retry={q.refetch} /> : <Loading rows={10} />)
 export const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' }
 

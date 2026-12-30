@@ -46,7 +46,7 @@ def send_code(ctx: Ctx = need()):
     code, salt = f"{secrets.randbelow(10 ** 6):06d}", secrets.token_hex(16)
     until = now() + timedelta(minutes=MINUTES)
     ctx.db.add(Code(company_id=ctx.cid, no=salt, status="new", user_id=ctx.uid, data={"hash": digest(f"{salt}:{ctx.uid}:{code}"), "until": until.isoformat(), "tries": 0}))
-    if settings.smtp_host and ctx.user.email.lower() not in shared.ADDRESSES:
+    if settings.mail_ready and ctx.user.email.lower() not in shared.ADDRESSES:
         email(ctx.db, ctx.cid, ctx.user.email, "Your attendance code", f"Your code is {code}. It works once, for {MINUTES} minutes.")
         return {"sent": "email", "minutes": MINUTES, "message": "The code is on its way to your e-mail."}
     return {"sent": "app", "code": code, "minutes": MINUTES}

@@ -93,6 +93,7 @@ export async function pocket(path: string, body?: any) {
   return {
     at: p.at,
     lines: (body?.lines ?? []).flatMap((l: any) => { const x = p.products.find((y: any) => y.id === l.product_id); if (!x) return []; const free = wh ? Number(x.free[wh] ?? 0) : sum(x); return [{ ...x, product_id: x.id, free, elsewhere: sum(x) - free, incoming: 0, alternatives: [] }] }),
+    customer: k ? { id: k.id, email: k.email ?? null } : null,
     credit: k ? { outstanding: k.owed, overdue: k.overdue, blocked: Number(k.overdue) > 0, limit: Number(k.limit), available: Number(k.limit) - Number(k.owed) - Number(k.open_orders) } : null,
   }
 }

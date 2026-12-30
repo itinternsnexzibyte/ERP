@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable
 
 from fastapi import Cookie, Depends, HTTPException, Query, Request
-from sqlalchemy import and_, asc, desc, event, func, inspect, or_, select, text as sql
+from sqlalchemy import false, and_, asc, desc, event, func, inspect, or_, select, text as sql
 from sqlalchemy.orm import Session as Db, outerjoin
 
 from . import models as m
@@ -53,7 +53,7 @@ def get_db():
 
 NO_AUDIT = (m.ProductPhoto, m.AuditLog, m.Session, m.PasswordReset, m.Notification, m.StatusHistory, m.DocSequence, m.OutboxMessage, m.StockLedger,
             m.InventoryValuation, m.StockLot, m.StockBalance, m.JournalLine)
-SECRET = {"password_hash"}
+SECRET = {"password_hash", "confirm_key"}
 
 
 def plain(v):
@@ -111,6 +111,13 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def day_of(o):
+    """The date that decides which financial year a document belongs to."""
+    if getattr(o, "kind", None) in ("finding", "audit_pack", "audit_grant", "period"):
+        return None
+    return next((v for k in ("entry_on", "invoice_on", "received_on", "paid_on", "order_on", "quote_on", "po_on", "return_on", "on_date") if (v := getattr(o, k, None))), None)
+
+
 @dataclass
 class Ctx:
     db: Db
@@ -121,6 +128,21 @@ class Ctx:
     perms: set
     session: Any = None
     _team: list = field(default=None, repr=False)
+    years: list = None  # the stretches of days an auditor may see. None: no such limit
+    parts: set = None
+    grant: Any = None
+
+    def in_years(self, d):
+        return self.years is None or any(a <= d <= b for a, b in self.years)
+
+    def window(self, a, b, strict=False):
+        """The asked days, kept inside an auditor's years."""
+        if self.years is None or any(s <= a and b <= e for s, e in self.years):
+            return a, b
+        if strict or not self.years:
+            fail("These days are outside the financial years you may see.", 403)
+        s, e = next(((s, e) for s, e in reversed(self.years) if s <= b and a <= e), self.years[-1])
+        return max(a, s) if a <= e else s, min(b, e) if b >= s else e
 
     @property
     def uid(self):
@@ -154,6 +176,8 @@ class Ctx:
         if hasattr(model, "company_id"):
             q = q.where(model.company_id == self.cid)
         o = self.db.scalar(q.with_for_update(of=model).execution_options(populate_existing=True) if lock else q)
+        if o and self.years is not None and (d := day_of(o)) and not self.in_years(d):
+            fail(missing, 404)
         return o or fail(missing, 404)
 
     def team_ids(self):
@@ -222,6 +246,9 @@ def current(request: Request, db: Db = Depends(get_db, scope="function"), erp_se
     ctx = build_ctx(db, s.user_id, s.company_id, s, request.client.host if request.client else None)
     if ctx.profile.customer_id and not request.url.path.startswith(DEALER_MAY) and not re.fullmatch(r"/api/products/\d+/photo", request.url.path):
         fail("Not found", 404)  # a dealer's login opens the dealer portal and nothing else
+    if ctx.role.key == "auditor":
+        from .auditor import gate
+        gate(ctx, request)
     return ctx
 
 
@@ -234,7 +261,7 @@ def need(*perms):
 
 
 # ---------------------------------------------------------------- company settings
-CHOICES = {"dealer_fill_rule": {"": "Not decided yet", "received_dispatched": "From received to fully dispatched", "confirmed_dispatched": "From confirmed to fully dispatched", "received_delivered": "From received to delivered"}}
+CHOICES = {"roi_basis": {"": "Not decided yet", "collected": "Money collected", "invoiced": "Invoiced amount", "margin": "Margin before tax"}, "weekly_off": {"": "Not decided yet", "none": "No fixed day off", "sunday": "Sunday", "saturday_sunday": "Saturday and Sunday"}, "dealer_fill_rule": {"": "Not decided yet", "received_dispatched": "From received to fully dispatched", "confirmed_dispatched": "From confirmed to fully dispatched", "received_delivered": "From received to delivered"}}
 # key: (default, label, help, kind)
 SETTINGS = {
     "credit_block_days": (30, "Block new orders when an invoice is this many days past its date", "Client rule. Set 0 to switch the block off.", "number"),
@@ -257,6 +284,18 @@ SETTINGS = {
     "einvoice": (False, "E-invoice number (IRN) needed before goods leave", "Switch this on if your turnover needs e-invoicing.", "bool"),
     "mis_hour": (21, "Hour of the day when the owner's daily report is made", "0 to 23, Indian time.", "number"),
     "attendance_hour": (10, "Attendance must be approved before this hour", "Client rule: before 10:00. After it, managers are alerted.", "number"),
+    "weekly_off": ("", "Weekly days off", "Needed to count absent days in payroll. Until it is set, no absent day is counted.", "choice"),
+    "absence_unpaid": (False, "Take absent days off the pay", "Days without approved attendance, leave or holiday. Off: payroll only shows them.", "bool"),
+    "returns_reduce_sales": (False, "Returned goods lower sales in targets", "Off: a target and an incentive count what was invoiced. On: goods that came back are taken off.", "bool"),
+    "target_risk_points": (20, "Target at risk, points behind", "A target is at risk when the part of its days gone is this many points above the part reached.", "number"),
+    "incentive_early": (True, "Work out incentives before the target ends", "Off: only after the last day of the target.", "bool"),
+    "bank_match_days": (3, "Days to match a bank line", "Bank lines and settlements that stay open longer raise an alert.", "number"),
+    "overhead_pct": (0, "Factory overhead, % of labour", "Added to the cost of each stage. 0 means no overhead is counted.", "number"),
+    "service_gst": ("", "GST % of service jobs", "Filled in on new job cards. Empty: it is entered on each job.", "number"),
+    "lead_high_days": (15, "High priority when needed within, days", "An enquiry that needs the goods this soon is high priority.", "number"),
+    "lead_medium_days": (60, "Medium priority when needed within, days", "Later than this is low priority.", "number"),
+    "roi_basis": ("", "Return of a campaign is measured on", "Return = (this amount - approved spend) / approved spend. Nothing is shown until you choose.", "choice"),
+    "pack_days": (7, "Days an audit pack can be downloaded", "Then the file is deleted.", "number"),
     "device_binding": (False, "Field sales staff can use one phone only", "The first phone they sign in with becomes theirs. An administrator releases it before another one works.", "bool"),
     "field_code": (True, "One-time code needed to mark attendance in the field", "It goes to the person's e-mail when e-mail is connected, and is shown in the app until then.", "bool"),
     "office_lat": (0, "Office latitude", "Set both to check that people are at the office when they mark attendance.", "number"),
@@ -348,9 +387,9 @@ def notify(ctx_or_db, title, body="", link=None, tone="info", users=(), perm=Non
         emit(db, cid, "notification", user_id=u)
 
 
-def email(db, company_id, to, subject, body):
+def email(db, company_id, to, subject, body, **more):
     if to and to.strip().lower() not in shared.ADDRESSES:
-        db.add(m.OutboxMessage(company_id=company_id, to_address=to, subject=subject, body=body))
+        db.add(m.OutboxMessage(company_id=company_id, to_address=to, subject=subject, body=body, **more))
 
 
 # ---------------------------------------------------------------- lists, with exports
@@ -420,6 +459,8 @@ def listing(ctx, q: ListQ, title, cols, frm, where=(), search=(), filters=None, 
             where.append(func.date(on_date) >= d)
         if d := q.date("to"):
             where.append(func.date(on_date) <= d)
+        if ctx.years is not None:
+            where.append(or_(false(), *[func.date(on_date).between(a, b) for a, b in ctx.years]))
     stmt = select(*[c.expr.label(c.key) for c in cols]).select_from(frm).where(*where)
     if group_by:
         stmt = stmt.group_by(*group_by)
@@ -521,13 +562,15 @@ def ask(ctx, doc, rule, amount, title):
                                  role_id=rule.role_id, requested_by=ctx.uid))
     P = m.EmployeeProfile
     users = ctx.db.scalars(select(P.user_id).where(P.company_id == ctx.cid, P.role_id == rule.role_id, P.active)).all()
-    notify(ctx, f"Approval needed: {doc.no}", title, f"/app/doc/{kind}/{doc.id}", "warn", users=[u for u in users if u != ctx.uid])
+    lead = [ctx.profile.manager_id] if kind == "leave" else []
+    notify(ctx, f"Approval needed: {doc.no}", title, f"/app/doc/{kind}/{doc.id}", "warn", users=[u for u in {*users, *lead} if u != ctx.uid])
     emit(ctx.db, ctx.cid, "approval")
 
 
-def submit(ctx, doc, measure, title, amount=None):
-    """Start approval. With no matching rule the document is approved straight away."""
-    rules = levels(ctx, TYPE_OF[type(doc)], measure)
+def submit(ctx, doc, measure, title, amount=None, always=False):
+    """Start approval. With no matching rule the document is approved straight away.
+    always: it needs the first approver whatever its value, as a rate that nobody agreed does."""
+    rules = levels(ctx, TYPE_OF[type(doc)], measure) or (levels(ctx, TYPE_OF[type(doc)], D("1e14"))[:1] if always else [])
     if not rules:
         ON_DECISION[TYPE_OF[type(doc)]](ctx, doc, True, "Within limits, no approval needed")
         return True
@@ -550,7 +593,8 @@ def may_decide(ctx):
                                                                          G.starts_on <= today, G.ends_on >= today)
     if ctx.role.key == "owner":
         return and_(A.company_id == ctx.cid)
-    who = or_(A.role_id == ctx.role.id, A.role_id.in_(lent))
+    led = select(P.user_id).where(P.company_id == ctx.cid, P.manager_id == ctx.uid, P.active)  # a manager decides the leave of the people who report to them
+    who = or_(A.role_id == ctx.role.id, A.role_id.in_(lent), and_(A.doc_type == "leave", A.requested_by.in_(led)))
     return and_(A.company_id == ctx.cid, A.requested_by != ctx.uid, who)
 
 

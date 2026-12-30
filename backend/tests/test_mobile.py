@@ -165,7 +165,8 @@ def test_nobody_writes_their_own_attendance(w):  # M15
     s.post(f"/m/attendance/{id}/do/fix", dict(fix_in="08:45", fix_why="The phone had no signal"))
     assert s.get("/hr/today")["record"]["in_at"] == was and "08:45" in str(s.doc("attendance", id)["facts"])
     w.seller2.post(f"/m/attendance/{id}/do/fix", dict(fix_in="08:45", fix_why="Not mine"), want=404)
-    w.owner.call("PUT", f"/m/attendance/{id}", json={"in_at": "08:45"})
+    w.owner.post(f"/m/attendance/{id}/do/approve", want=400)  # the correction comes first
+    w.owner.post(f"/m/attendance/{id}/do/accept_fix")
     w.owner.post(f"/m/attendance/{id}/do/approve")
     assert s.get("/hr/today")["record"]["in_at"] == "08:45"
 

@@ -206,6 +206,12 @@ class OutboxMessage(Base):
     attempts = mapped_column(Integer, nullable=False, default=0)
     next_try_at = when()
     error = text(500)
+    html = long()
+    reply_to = text(200)
+    file_name = text(200)
+    file = mapped_column(LargeBinary, deferred=True)  # emptied once the mail has left
+    tell_id = mapped_column(ForeignKey("users.id"))  # who hears about it when it cannot be delivered
+    link = text(200)
     at = mapped_column(DateTime(timezone=True), default=now, server_default=func.now(), nullable=False)
 
 
@@ -437,6 +443,10 @@ class Lead(Base, Owned):
     customer_id = fk("customers.id", True)
     converted_at = when()
     remarks = long()
+    qty = mapped_column(Numeric(14, 3))
+    campaign_id = fk("records.id", True)
+    telecaller_id = fk("users.id", True)
+    external_id = text(120, index=True)  # the platform's own number of the enquiry
 
 
 class LeadAssignment(Base, Owned):
@@ -539,6 +549,7 @@ class Quotation(Base, Owned):
     sent_at = when()
     decided_at = when()
     reject_reason = text(300)
+    confirm_key = text(64, unique=True, index=True)  # the customer's own link
     items = lines("QuotationItem", "quotation_id")
     __table_args__ = (UniqueConstraint("company_id", "no", "revision"),)
 
@@ -660,7 +671,9 @@ class SalesTarget(Base, Owned):
     team_id = fk("teams.id", True)
     product_id = fk("products.id", True)
     category_id = fk("product_categories.id", True)  # a segment
-    metric = text(20, null=False, default="revenue")  # revenue, orders, conversions, visits
+    customer_id = fk("customers.id", True)
+    brand = text(80)
+    metric = text(20, null=False, default="revenue")  # revenue, collection, margin, orders, conversions, visits
     starts_on = day(False)
     ends_on = day(False)
     target = money()
@@ -674,6 +687,15 @@ class IncentiveRule(Base, Owned):
     fixed_amount = money()
     active = flag(True)
     approved_by = fk("users.id", True)
+    # A rule is never changed in place: a new version starts on a date and the old one ends the day before
+    basis = text(20, null=False, default="revenue")  # revenue, collection, margin
+    slabs = mapped_column(JSONB(none_as_null=True))  # [{"from": 80, "rate": 0.5, "fixed": 0}], the achievement % from which a rate counts
+    starts_on = day()
+    ends_on = day()
+    version = mapped_column(Integer, nullable=False, default=1)
+    root_id = fk("incentive_rules.id", True)
+    role_id = fk("roles.id", True)  # who it is for. Empty means everybody
+    team_id = fk("teams.id", True)
 
 
 class IncentiveRun(Base, Owned):
@@ -686,6 +708,8 @@ class IncentiveRun(Base, Owned):
     achievement_pct = mapped_column(Numeric(8, 2), nullable=False, default=0)
     amount = money()
     status = status("pending_approval")
+    work = mapped_column(JSONB(none_as_null=True))  # the rule as it was, what was counted, what was left out and why
+    payroll_id = fk("records.id", True)  # the payroll that took it over, so it is paid once
     __table_args__ = (UniqueConstraint("target_id", "user_id"),)
 
 
@@ -741,7 +765,7 @@ class StockLedger(Base):
     reason = text(300)
     user_id = fk("users.id", True)
     key = text(120, null=False, unique=True)  # the same posting can never happen twice
-    __table_args__ = (Index("ix_ledger_ref", "ref_type", "ref_id"),)
+    __table_args__ = (Index("ix_ledger_ref", "ref_type", "ref_id"), Index("ix_ledger_place", "product_id", "warehouse_id", "at"))
 
 
 class StockBatch(Base, Owned):
@@ -926,6 +950,7 @@ class StockAdjustment(Base, Owned):
     status = status()
     reason = text(300, null=False)
     audit_id = fk("stock_audits.id", True)
+    reverses_id = fk("stock_adjustments.id", True)  # the posted adjustment that this one takes back
     amount = money()
     posted_at = when()
     items = lines("StockAdjustmentItem", "adjustment_id")
@@ -960,6 +985,7 @@ class StockAuditItem(Base):
     system_qty = num()
     counted = num(null=True, default=None)
     first_count = num(null=True, default=None)
+    reason = text(300)  # why the count differs, asked before the stock is corrected
 
 
 class InventoryValuation(Base):
@@ -1180,6 +1206,7 @@ class PurchaseOrder(Base, Owned):
     promised_on = day()
     supplier_note = text(500)
     cancel_reason = text(300)
+    rate_reason = text(500)  # why a rate differs from the agreed one
     items = lines("PurchaseOrderItem", "po_id")
     __table_args__ = (UniqueConstraint("company_id", "no"),)
 

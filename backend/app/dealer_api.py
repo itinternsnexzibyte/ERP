@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from sqlalchemy import func, or_, select
 
 from . import docs_api, flows, models as m, photos
@@ -11,7 +11,7 @@ from .core import C, Ctx, ListQ, ON_STATUS, fail, listing, need, notify
 from .dash_api import span
 from .engine import R, find, make
 from .export import table_file
-from .ledger import OWED
+from .ledger import OWED, credit_state
 from .sales_api import LineIn, OrderIn, create_order, price_for
 
 api = APIRouter(prefix="/dealer", tags=["Dealer portal"])
@@ -25,17 +25,35 @@ def me(ctx):
 
 def ageing(ctx, k):
     age = date.today() - I.invoice_on
-    parts = (("0 to 15 days", age <= 15), ("16 to 30 days", age.between(16, 30)), ("31 to 60 days", age.between(31, 60)), ("Over 60 days", age > 60))
+    parts = (("0 to 15 days", age <= 15), ("16 to 30 days", age.between(16, 30)), ("31 to 60 days", age.between(31, 60)), ("61 to 90 days", age.between(61, 90)), ("Over 90 days", age > 90))  # the steps Accounts uses
     x = ctx.db.execute(select(*[func.coalesce(func.sum(OWED).filter(c), 0) for _, c in parts]).where(I.company_id == ctx.cid, I.customer_id == k.id, OWED > 0)).one()
     return [dict(label=a, value=v) for (a, _), v in zip(parts, x)]
 
 
+def standing(ctx, k):
+    """What is overdue and how much credit is left, by the rules that decide whether an order is released."""
+    c = credit_state(ctx, k)
+    late, bills = ctx.db.execute(select(func.coalesce(func.sum(OWED), 0), func.count()).where(I.company_id == ctx.cid, I.customer_id == k.id, OWED > 0, I.due_on < date.today())).one()
+    left, say = c["available"], []
+    if c["blocked"]:
+        say.append(dict(tone="bad", text=f"New orders wait for our approval: {c['overdue']:,.2f} is unpaid for more than {c['block_days']} days.", link="/dealer/ledger"))
+    elif late:
+        say.append(dict(tone="warn", text=f"{late:,.2f} on {bills} invoice{'s' if bills > 1 else ''} is past its due date.", link="/dealer/documents?kind=invoice&late=1"))
+    if left is not None and left < 0:
+        say.append(dict(tone="bad", text=f"You are {-left:,.2f} past your credit limit. New orders wait for our approval.", link="/dealer/ledger"))
+    if not k.active:
+        say.append(dict(tone="bad", text="Your account is on hold. Please call us.", link="/dealer/profile"))
+    return dict(overdue=late, late_bills=bills, limit=c["limit"] or None, open_orders=c["open_orders"], available=left, blocked=c["blocked"]), say
+
+
 def order_times(ctx, k, limit=200):
-    """My orders with the time from placing one until all of it was dispatched."""
-    H = m.StatusHistory
-    sent = select(func.min(H.at)).where(H.company_id == O.company_id, H.doc_type == "order", H.doc_id == O.id, H.to_status == "dispatched").correlate(O).scalar_subquery()
-    return [dict(id=a, no=b, on=c, total=d, status=e, hours=round((f - c).total_seconds() / 3600, 1) if f else None) for a, b, c, d, e, f in
-            ctx.db.execute(select(O.id, O.no, O.created_at, O.total, O.status, sent).where(O.company_id == ctx.cid, O.customer_id == k.id).order_by(O.id.desc()).limit(limit))]
+    """My orders, each with the time it took to fill. The clock follows the rule the company chose; until it chooses, no time is shown."""
+    H, rule = m.StatusHistory, ctx.setting("dealer_fill_rule")
+    ends = "completed" if rule == "received_delivered" else "dispatched"
+    done = select(func.min(H.at)).where(H.company_id == O.company_id, H.doc_type == "order", H.doc_id == O.id, H.to_status == ends).correlate(O).scalar_subquery()
+    start = O.confirmed_at if rule == "confirmed_dispatched" else O.created_at
+    return [dict(id=a, no=b, on=c, total=d, status=e, hours=round((f - g).total_seconds() / 3600, 1) if rule and f and g else None) for a, b, c, d, e, f, g in
+            ctx.db.execute(select(O.id, O.no, O.created_at, O.total, O.status, done, start).where(O.company_id == ctx.cid, O.customer_id == k.id).order_by(O.id.desc()).limit(limit))]
 
 
 def bought(ctx, k, a, b, limit=100):
@@ -66,22 +84,36 @@ def dashboard(period: str = "month", ctx: Ctx = use):
     k, (a, b, _, _) = me(ctx), span(period)
     d, times = ledger_of(ctx, k.id), order_times(ctx, k)
     done = [x["hours"] for x in times if x["hours"] is not None]
-    return dict(name=k.name, phone=ctx.company.phone, voice=False, gateway=False,
-                account=dict(balance=d["balance"], ageing=ageing(ctx, k), last=d["items"][:3]),  # M18, M11
-                orders=dict(rows=times[:4], hours=round(sum(done) / len(done), 1) if done else None),  # M18
+    credit, say = standing(ctx, k)
+    return dict(name=k.name, code=k.code, alerts=say, phone=ctx.company.phone, voice=False, gateway=False,
+                account=dict(balance=d["balance"], ageing=ageing(ctx, k), last=d["items"][:3], **credit),  # M18, M11, M07
+                orders=dict(rows=times[:4], timed=bool(ctx.setting("dealer_fill_rule")), hours=round(sum(done) / len(done), 1) if done else None),  # M18
                 payments=payments(ctx)["items"][:3],  # M18, M12
                 notes=credit_notes(ctx, k)[:3],  # M06
                 targets=goals(ctx, k), schemes=schemes(ctx)["items"], products=bought(ctx, k, a, b, 6))  # M18
 
 
+@api.get("/profile")
+def profile(ctx: Ctx = use):
+    """What the company has on file about this dealer. Only the company changes it."""
+    k, c = me(ctx), ctx.company
+    seller = ctx.db.get(m.User, k.owner_id) if k.owner_id else None
+    return dict(name=k.name, code=k.code, category=k.category, gstin=k.gstin, phone=k.phone, email=k.email, city=k.city, state_code=k.state_code, active=k.active, payment_days=k.payment_days, credit=standing(ctx, k)[0],
+                contacts=[dict(name=x.name, title=x.title, phone=x.phone, email=x.email) for x in k.contacts], addresses=[dict(kind=x.kind, line=x.line, city=x.city, state_code=x.state_code, pincode=x.pincode) for x in k.addresses],
+                salesperson=seller and seller.name, company=dict(name=c.name, gstin=c.gstin, address=c.address, phone=c.phone, email=c.email))
+
+
 @api.get("/ledger")
-def ledger(export: str = "", ctx: Ctx = use):
+def ledger(export: str = "", start: date | None = Query(None, alias="from"), end: date | None = Query(None, alias="to"), ctx: Ctx = use):
     k = me(ctx)
-    d = ledger_of(ctx, k.id)
+    if start and end and start > end:
+        fail("The first date is after the last date.")
+    d = ledger_of(ctx, k.id, start, end)
     if export:
         kept(ctx, "statement")
-        return table_file(f"Statement of {k.name}", cols(("date", "Date", "date"), ("what", "Entry", "text"), ("no", "Number", "text"), ("billed", "Billed", "money"), ("paid", "Paid", "money"), ("balance", "Balance", "money")), d["items"][::-1], "pdf", ctx.company.name)
-    return d | {"ageing": ageing(ctx, k), "notes": credit_notes(ctx, k)}
+        lines = [dict(date=start, what="Opening balance", no="", billed=None, paid=None, balance=d["opening"]), *d["items"][::-1], dict(date=end or date.today(), what="Closing balance", no="", billed=None, paid=None, balance=d["closing"])]
+        return table_file(f"Statement of {k.name}", cols(("date", "Date", "date"), ("what", "Entry", "text"), ("no", "Number", "text"), ("billed", "Billed", "money"), ("paid", "Paid", "money"), ("balance", "Balance", "money")), lines, "pdf", ctx.company.name)
+    return d | {"items": d["items"][:500], "ageing": ageing(ctx, k), "notes": credit_notes(ctx, k), "credit": standing(ctx, k)[0]}
 
 
 @api.get("/purchases")
@@ -176,12 +208,14 @@ def place(items: list[LineIn] = Body(min_length=1), deliver_by: date | None = Bo
         p = ctx.db.get(m.Product, l.product_id)
         if p and not price_for(ctx, p, k, l.qty):
             fail(f"{p.name} has no price yet. Ask your salesperson.")
-    seller = replace(ctx, perms={"order.edit"}, role=SimpleNamespace(key="dealer", scope="all"))
-    o = create_order(OrderIn(customer_id=k.id, warehouse_id=w, deliver_by=deliver_by, delivery_address=delivery_address, customer_ref=customer_ref, notes=notes, items=plain), seller)
+    seller = replace(ctx, perms={"order.edit"}, role=SimpleNamespace(id=ctx.role.id, key="dealer", scope="all"))
+    o = create_order(OrderIn(customer_id=k.id, warehouse_id=w, deliver_by=deliver_by, delivery_address=delivery_address, customer_ref=customer_ref, notes=notes, items=plain, email=None if k.email else ctx.user.email), seller)
     x = ctx.db.get(O, o["id"])
     x.owner_id = k.owner_id or x.owner_id
-    notify(ctx, f"Dealer order {x.no} from {k.name}", f"{x.total:,.2f}. Check it and confirm.", f"/app/doc/order/{x.id}", "warn", users=[k.owner_id] if k.owner_id else [], perm="order.confirm")
-    return {"id": x.id, "message": f"Order {x.no} was sent. We will confirm it soon.", "open": f"/dealer/doc/order/{x.id}"}
+    c = credit_state(ctx, k)
+    wait = c["blocked"] or (c["available"] is not None and x.total > c["available"])
+    notify(ctx, f"Dealer order {x.no} from {k.name}", f"{x.total:,.2f}. Check it and confirm." + (" It is past the credit rules." if wait else ""), f"/app/doc/order/{x.id}", "warn", users=[k.owner_id] if k.owner_id else [], perm="order.confirm")
+    return {"id": x.id, "message": f"Order {x.no} was sent. " + ("It is past your credit terms, so it waits for our approval." if wait else "We will confirm it soon."), "held": bool(wait), "open": f"/dealer/doc/order/{x.id}"}
 
 
 @api.get("/orders")
@@ -190,22 +224,35 @@ def orders(q: ListQ = Depends(), ctx: Ctx = use):
                    O, [O.company_id == ctx.cid, O.customer_id == me(ctx).id], [O.no, O.customer_ref], {"status": O.status}, O.order_on)
 
 
-def ledger_of(ctx, customer_id):
-    """Bills, payments and credits in date order with the running balance."""
+def ledger_of(ctx, customer_id, start=None, end=None):
+    """Bills, payments and credits in date order with the running balance, and the balance before and after the chosen days."""
     from .mis import q
-    rows, left = q(ctx, """select on_, what, no, billed, paid from (select invoice_on on_, case kind when 'debit_note' then 'Debit note' else 'Invoice' end what, no, total billed, 0::numeric paid, 0 s from sales_invoices where company_id=:cid and customer_id=:k
-        union all select received_on, 'Payment', no, 0, amount+discount, 1 from receipts where company_id=:cid and customer_id=:k and status='posted'
-        union all select posted_at::date, 'Credit note', no, 0, amount, 1 from sales_returns where company_id=:cid and customer_id=:k and posted_at is not null
-        union all select on_date, 'Credit note', no, 0, amount+round(amount*coalesce((data->>'tax_rate')::numeric,0)/100,2), 1 from records where company_id=:cid and customer_id=:k and kind='note' and status='posted' and data->>'type'='customer_credit') x order by on_, s, no""", k=customer_id), 0.0
+    rows, left = q(ctx, """select on_, what, no, billed, paid, kind, ref from (select invoice_on on_, case kind when 'debit_note' then 'Debit note' else 'Invoice' end what, no, total billed, 0::numeric paid, 0 s, 'invoice' kind, id ref from sales_invoices where company_id=:cid and customer_id=:k
+        union all select received_on, 'Payment', no, 0, amount+discount, 1, 'receipt', id from receipts where company_id=:cid and customer_id=:k and status='posted'
+        union all select posted_at::date, 'Credit note', no, 0, amount, 1, 'sales_return', id from sales_returns where company_id=:cid and customer_id=:k and posted_at is not null
+        union all select on_date, 'Credit note', no, 0, amount+round(amount*coalesce((data->>'tax_rate')::numeric,0)/100,2), 1, 'note', id from records where company_id=:cid and customer_id=:k and kind='note' and status='posted' and data->>'type'='customer_credit') x order by on_, s, no""", k=customer_id), 0.0
+    opening, closing, shown = 0.0, 0.0, []
     for i, r in enumerate(rows):
-        left += float(r["billed"] or 0) - float(r["paid"] or 0)
-        r.update(id=i, date=r.pop("on_"), balance=round(left, 2))
-    return dict(items=rows[::-1][:500], balance=round(left, 2))
+        left = round(left + float(r["billed"] or 0) - float(r["paid"] or 0), 2)
+        on = r.pop("on_")
+        r.update(id=i, date=on, balance=left)
+        if start and on < start:
+            opening = left
+        if not end or on <= end:
+            closing = left
+            if not start or on >= start:
+                shown.append(r)
+    return dict(items=shown[::-1], balance=left, opening=opening, closing=closing)
+
+
+def proof_of(ctx, x):
+    A = m.Attachment
+    return ctx.db.scalar(select(A.filename).where(A.company_id == ctx.cid, A.entity == "dealer_payment", A.entity_id == x.id, A.kind == "proof").order_by(A.id.desc()).limit(1))
 
 
 @api.get("/payments")
 def payments(ctx: Ctx = use):
-    return {"items": [dict(id=x.id, no=x.no, on=x.on_date, amount=x.amount, method=x.data["method"], reference=x.data["reference"], status=x.status, reason=x.data.get("reason"), receipt=x.data.get("receipt"), receipt_id=ctx.db.scalar(select(m.Receipt.id).where(m.Receipt.company_id == ctx.cid, m.Receipt.no == x.data["receipt"])) if x.data.get("receipt") else None) for x in find(ctx, "dealer_payment", R.customer_id == me(ctx).id, order=R.id.desc(), limit=200)]}
+    return {"items": [dict(id=x.id, no=x.no, on=x.on_date, amount=x.amount, method=x.data["method"], reference=x.data["reference"], status="pending" if x.status == "submitted" else x.status, proof=proof_of(ctx, x), reason=x.data.get("reason"), receipt=x.data.get("receipt"), receipt_id=ctx.db.scalar(select(m.Receipt.id).where(m.Receipt.company_id == ctx.cid, m.Receipt.no == x.data["receipt"])) if x.data.get("receipt") else None) for x in find(ctx, "dealer_payment", R.customer_id == me(ctx).id, order=R.id.desc(), limit=200)]}
 
 
 @api.post("/payments")
@@ -220,7 +267,27 @@ def pay(values: dict = Body(), ctx: Ctx = use):
     if x.amount <= 0:
         fail("Enter the amount you paid.")
     notify(ctx, f"{k.name} says {x.amount:,.2f} was paid", f"Reference {ref}. Check the bank, then verify it.", f"/app/doc/dealer_payment/{x.id}", "warn", perm="receipt.post")
-    return {"message": "Sent. It counts once our accounts team has found it in the bank."}
+    return {"id": x.id, "status": "pending", "message": "Sent. It is pending until our accounts team has found it in the bank."}
+
+
+def my_payment(ctx, id):
+    x = ctx.get(m.Record, id, lock=True)
+    return x if x.kind == "dealer_payment" and x.customer_id == me(ctx).id else fail("Not found", 404)
+
+
+@api.post("/payments/{id}/proof")
+def add_proof(id: int, file: UploadFile = File(), ctx: Ctx = use):
+    """A picture or PDF of the transfer, for Accounts to look at while the payment is still pending."""
+    from .admin_api import keep_file
+    x = my_payment(ctx, id)
+    if x.status != "submitted":
+        fail("This payment was already checked.", 409)
+    if not (file.filename or "").lower().endswith((".pdf", ".png", ".jpg", ".jpeg", ".webp")):
+        fail("Send a picture or a PDF.")
+    if ctx.db.scalar(select(func.count()).select_from(m.Attachment).where(m.Attachment.company_id == ctx.cid, m.Attachment.entity == "dealer_payment", m.Attachment.entity_id == x.id)) >= 5:
+        fail("Five files are the most for one payment.", 409)
+    keep_file(ctx, "dealer_payment", x.id, file, "proof")
+    return {"message": "The proof was added."}
 
 
 def own(ctx, kind, id):
@@ -251,7 +318,7 @@ def paper(kind: str, id: int, ctx: Ctx = use):
     kept(ctx, kind, id, x.no)
     if kind == "receipt":
         return table_file(f"Receipt {x.no}", cols(("a", "Detail", "text"), ("b", "Value", "text")), [dict(a=a, b=b) for a, b in (("Received from", k.name), ("Date", f"{x.received_on:%d %b %Y}"), ("Amount", f"{x.amount:,.2f}"), ("Paid by", x.method), ("Reference", x.reference or ""))], "pdf", ctx.company.name)
-    return docs_api.pdf(kind, id, replace(ctx, perms={"order.view", "accounts.view", "invoice.post", "return.edit"}, role=SimpleNamespace(key="dealer", scope="all")))
+    return docs_api.pdf(kind, id, ctx=replace(ctx, perms={"order.view", "accounts.view", "invoice.post", "return.edit"}, role=SimpleNamespace(id=ctx.role.id, key="dealer", scope="all")))
 
 
 # ---------------------------------------------------------------- alerts

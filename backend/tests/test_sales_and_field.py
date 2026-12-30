@@ -8,7 +8,7 @@ T = date.today().isoformat()
 def test_first_quotation_and_order_move_the_lead(w):
     s, pid = w.sales_executive, w.product("SF-1")
     w.stock(pid, 20)
-    lead = s.post("/leads", name="Follow Me", phone="9111100001", interest="Panels")["id"]
+    lead = s.post("/leads", name="Follow Me", phone="9111100001", email="follow@buyers.test", interest="Panels")["id"]
     cust = s.post(f"/leads/{lead}/convert", state_code="36")["customer_id"]
     q = s.post("/quotations", customer_id=cust, items=[dict(product_id=pid, qty=2, unit_price=1000)])["id"]
     assert s.get(f"/leads/{lead}")["status"] == "proposal"
@@ -268,7 +268,7 @@ def test_d3_late_lead_reaches_the_sales_manager(w):  # alert: SLA breach, althou
 
 def test_d4_widgets(w):
     s = w.sales_executive
-    lead = s.post("/leads", name="Seen In The Field", phone="9111100003")["id"]
+    lead = s.post("/leads", name="Seen In The Field", phone="9111100003", email="seen@field.test")["id"]
     v = s.post("/visits", lead_id=lead, planned_at=datetime.now().astimezone().isoformat(), purpose="Show samples")["id"]
     s.post(f"/visits/{v}/checkin")
     d = s.get("/dashboards/sales/me")
@@ -335,7 +335,7 @@ def deal_of(s, title):
 
 
 def lead_with_deal(s, name, phone):
-    lead = s.post("/leads", name=name, phone=phone)["id"]
+    lead = s.post("/leads", name=name, phone=phone, email=f"{phone}@buyers.test")["id"]
     return lead, s.post(f"/leads/{lead}/convert", title=f"Deal of {name}", value=500)
 
 

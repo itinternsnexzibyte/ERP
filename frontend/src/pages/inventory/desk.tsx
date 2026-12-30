@@ -6,7 +6,7 @@ import { qty, shortDay, words, type Col } from '@/lib/format'
 import { useLookups, useSession } from '@/lib/session'
 import { Failed, Loading, Page, Panel, Segmented, Tag } from '@/ui/kit'
 import { DataTable, Rows } from '@/ui/table'
-import { All, Facts, G, Items, Lines, useDash, Wait } from '../dashboards'
+import { All, Facts, G, Items, Lines, Strip, useDash, Wait } from '../dashboards'
 import { FormBtn, GoBtn, Post } from '../lists'
 
 /** Dashboard D7 (Inventory and Warehouse): the seven panels and six screens of the specification. */
@@ -20,6 +20,7 @@ export function Inventory() {
   if (!d) return <Wait q={q} />
   return (
     <Page title="Warehouse home" actions={d.can.receive && <GoBtn to={`${A}/receive`}>Receive goods</GoBtn>}>
+      <Strip items={d.totals} />
       <G>
         <Panel title="Stock by location" className="lg:col-span-2 xl:col-span-3" side={<All to={`${A}/stock`} />}><div className="px-[18px] pt-1 pb-3"><Segmented value={by} items={PLACES} onChange={setBy} /></div>
           <Rows max={320} rows={d.places[by]} onRow={(r) => r.link && go(r.link)} empty="No stock here yet." columns={[c('label', PLACES.find((x) => x[0] === by)![1]), c('hand', 'On hand', 'qty'), ...(by === 'bin' ? [] : [c('reserved', 'Reserved', 'qty'), c('incoming', 'Incoming', 'qty'), c('free', 'Available', 'qty')])]} />{by === 'bin' && <p className="soft px-[18px] pt-2 pb-4 text-[13.5px]">Stock is reserved and ordered for a warehouse, not for a single bin.</p>}</Panel>
@@ -74,15 +75,20 @@ export function Dispatch() {
 }
 
 export function Health() {
-  const [sp, set] = useSearchParams(), kind = sp.get('kind') ?? 'low', q = use(`/warehouse/health${qs({ kind })}`), d: any = q.data, go = useNavigate()
+  const [sp, set] = useSearchParams(), kind = sp.get('kind') ?? 'low', pick = { kind, warehouse_id: sp.get('warehouse_id'), category_id: sp.get('category_id'), brand: sp.get('brand'), q: sp.get('q') }, q = use(`/warehouse/health${qs(pick)}`), d: any = q.data, l = useLookups(), go = useNavigate()
+  const put = (k: string, v: string) => set((p) => { v ? p.set(k, v) : p.delete(k); return p }, { replace: true })
   if (!d) return <Load q={q} />
-  const extra: Record<string, Col[]> = { low: [c('reorder_level', 'Minimum', 'qty')], excess: [c('max_stock', 'Maximum', 'qty')], slow: [c('last_out', 'Last sent', 'datetime')], old: [c('old', 'Older than 90 days', 'qty')], negative: [] }
-  return <Page title="Stock health" sub={{ slow: 'On hand, and not sent to a customer for the number of days in Settings.', old: 'Assuming the oldest stock leaves first.', negative: 'The system refuses to go below zero, so this list should stay empty.' }[kind]} actions={<Segmented value={kind} items={d.kinds.map((x: any) => [x.key, x.label])} onChange={(k) => set({ kind: k }, { replace: true })} />}>
-    <Card><Rows rows={d.items} onRow={(r) => go(r.link)} empty="No product is on this list." columns={[c('sku', 'Code'), c('name', 'Product'), c('warehouse', 'Warehouse'), c('on_hand', 'On hand', 'qty'), c('free', 'Available', 'qty'), ...(extra[kind] ?? [])]} /></Card></Page>
+  const extra: Record<string, Col[]> = { low: [c('reorder_level', 'Minimum', 'qty')], excess: [c('max_stock', 'Maximum', 'qty')], slow: [c('last_out', 'Last sent', 'datetime')], old: [c('old', 'Older than 90 days', 'qty')], negative: [], out: [c('reorder_level', 'Minimum', 'qty')], still: [c('first_in', 'First came in', 'datetime')], fast: [c('sent', 'Sent', 'qty')], reorder: [c('incoming', 'Incoming', 'qty'), c('suggested', 'Suggested', 'qty'), c('supplier', 'Supplier')] }
+  return <Page title="Stock health" sub={({ slow: 'On hand, and not sent to a customer for the number of days in Settings.', old: 'Assuming the oldest stock leaves first.', negative: 'The system refuses to go below zero, so this list should stay empty.', still: 'Here longer than the slow-moving days in Settings and never sent to a customer.', fast: `Units sent in the last ${d.days} days, the most first.`, reorder: 'From the reorder levels, less what is already on order.' } as Record<string, string>)[kind]} actions={<Segmented value={kind} items={d.kinds.map((x: any) => [x.key, x.label])} onChange={(k) => put('kind', k)} />}>
+    <div className="card no-print mb-4 flex flex-wrap items-end gap-3 p-4">
+      <label className="grid gap-1"><span className="label">Product</span><input className="input input-sm !w-52" type="search" defaultValue={pick.q ?? ''} onBlur={(e) => put('q', e.target.value.trim())} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></label>
+      {([['warehouse_id', 'Warehouse', l.warehouses], ['category_id', 'Segment', l.categories], ['brand', 'Brand', d.brands.map((b: string) => ({ value: b, label: b }))]] as [string, string, any[]][]).map(([key, label, list]) => <label key={key} className="grid gap-1"><span className="label">{label}</span><select className="input input-sm !w-44" value={sp.get(key) ?? ''} onChange={(e) => put(key, e.target.value)}><option value="">All</option>{(list ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>)}
+    </div>
+    <Card><Rows rows={d.items} onRow={(r) => go(r.link)} empty="No product is on this list." columns={[c('sku', 'Code'), c('name', 'Product'), c('warehouse', 'Warehouse'), ...(kind === 'reorder' ? [] : [c('on_hand', 'On hand', 'qty')]), c('free', 'Available', 'qty'), ...(extra[kind] ?? [])]} /></Card></Page>
 }
 
 export function Waiting() {
   const q = use('/warehouse/backorders'), d: any = q.data, go = useNavigate()
   if (!d) return <Load q={q} />
-  return <Page title="Backorders" sub="Customers waiting for stock, the longest wait first."><Card><Rows rows={d.items} onRow={(r) => go(r.link)} empty="No customer is waiting for stock." columns={[c('product', 'Product'), c('missing', 'Missing', 'qty'), c('free', 'Available now', 'qty'), c('customer', 'Customer'), c('no', 'Order'), c('deliver_by', 'Deliver by', 'date')]} action={(r) => d.can.allocate && Number(r.free) > 0 && <Post path={`/orders/${r.order_id}/allocate`}>Allocate stock</Post>} /></Card></Page>
+  return <Page title="Backorders" sub="Customers waiting for stock, the longest wait first."><Card><Rows rows={d.items} onRow={(r) => go(r.link)} empty="No customer is waiting for stock." columns={[c('product', 'Product'), c('customer', 'Customer'), c('no', 'Order'), c('confirmed_at', 'Waiting since', 'date'), c('qty', 'Ordered', 'qty'), c('missing', 'Missing', 'qty'), c('free', 'Available now', 'qty'), c('incoming', 'On order', 'qty'), c('due', 'Expected', 'date'), c('status', 'Status', 'status')]} action={(r) => d.can.allocate && Number(r.free) > 0 && <Post path={`/orders/${r.order_id}/allocate`}>Allocate stock</Post>} /></Card></Page>
 }

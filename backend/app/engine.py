@@ -124,7 +124,7 @@ class Step:
 
 class Module:
     def __init__(self, key, one, many, area, prefix, fields, start="active", flow="", steps=(), view=None, edit=None, cols=None, help="", icon="file-text", title=None, own=False, editable=None, on_new=None, unique=None,
-                 calc=None, panels=None, make=True, pdf=False, approve=None, auto=False, totals=None, shared=None):
+                 calc=None, panels=None, make=True, pdf=False, approve=None, auto=False, totals=None, shared=None, team=False, secret=()):
         self.key, self.one, self.many, self.area, self.prefix, self.help, self.icon = key, one, many, area, prefix, help, icon
         self.fields = [Fd(f) for f in fields]
         self.by = {f.name: f for f in self.fields}
@@ -132,6 +132,8 @@ class Module:
         self.view, self.edit = view or f"{area}.view", edit or f"{area}.edit"
         self.cols = (cols or " ".join(f.name for f in self.fields if f.kind not in ("textarea", "rows", "place", "multi"))).split()[:9]
         self.title_of, self.own, self.editable, self.on_new, self.unique, self.calc, self.panels, self.make, self.pdf, self.approve, self.auto, self.totals = title, own, (editable or start).split(), on_new, unique, calc, panels, make, pdf, approve, auto, totals
+        self.team = team  # a person's manager may see and decide it
+        self.secret = secret  # cost figures, shown only with stock.cost
         self.shared = shared  # a state everyone at the company may read
         self.cls = type("Rec_" + key, (R,), {"__mapper_args__": {"polymorphic_identity": key}})
         CLS[key], REG[key], DOCS[key], TYPE_OF[self.cls] = self.cls, self, self.cls, key
@@ -158,6 +160,8 @@ def col_of(f):
     if f.real:
         return getattr(R, f.name)
     e = R.data[f.name].astext
+    if f.kind == "masked":
+        return func.repeat("X", func.greatest(func.length(e) - 4, 0)).concat(func.right(e, 4))
     return {"number": cast(e, Numeric), "money": cast(e, Numeric), "percent": cast(e, Numeric), "date": cast(e, Date), "bool": cast(e, Boolean)}.get(f.kind, e)
 
 
@@ -177,8 +181,18 @@ def mine_only(ctx, s):
     return (s.own or s.shared) and not ctx.can(s.view, s.edit)
 
 
-def value(x, f):
-    return getattr(x, f.name) if f.real else x.data.get(f.name)
+def crew(ctx):
+    """The people who report to this user."""
+    P = m.EmployeeProfile
+    return list(ctx.db.scalars(select(P.user_id).where(P.company_id == ctx.cid, P.manager_id == ctx.uid, P.active, P.user_id != ctx.uid)))
+
+
+def value(x, f, raw=False):
+    """What is shown. A masked number is whole only in the form of somebody who may change it."""
+    v = getattr(x, f.name) if f.real else x.data.get(f.name)
+    if f.kind == "masked" and v and not raw:
+        return "X" * max(len(str(v)) - 4, 0) + str(v)[-4:]
+    return v
 
 
 def put(ctx, s, x, values, partial=False):
@@ -242,7 +256,7 @@ def rows(kind: str, q: ListQ = Depends(), ctx: Ctx = need()):
     cols.append(C("status", "Status", R.status, "status"))
     where = [R.company_id == ctx.cid, R.kind == kind]
     if mine_only(ctx, s):
-        where.append(or_(R.user_id == ctx.uid, R.created_by == ctx.uid) if s.own else R.status == s.shared)
+        where.append(or_(R.user_id == ctx.uid, R.created_by == ctx.uid, *([R.user_id.in_(crew(ctx) or [0])] if s.team else [])) if s.own else R.status == s.shared)
     filters = {"status": R.status, "customer_id": R.customer_id, "supplier_id": R.supplier_id, "product_id": R.product_id, "user_id": R.user_id, "parent_id": R.parent_id, "warehouse_id": R.warehouse_id,
                "overdue": lambda v: and_(R.due_on < date.today(), R.status.not_in(DONE)), "due_by": lambda v: R.due_on <= date.fromisoformat(v), "mine": lambda v: or_(R.user_id == ctx.uid, R.created_by == ctx.uid)}
     for f in s.fields:
@@ -269,7 +283,7 @@ def form(kind: str, id: int | None = None, ctx: Ctx = need()):
     x = ctx.get(s.cls, id) if id else None
     if x:
         may_open(ctx, s, x)
-    return {"title": s.one, "help": s.help, "fields": [f.form(ctx, value(x, f) if x else date.today() if f.name == "on_date" else ctx.uid if f.name == "user_id" and s.own else None) for f in s.fields if not (f.name == "user_id" and mine_only(ctx, s))]}
+    return {"title": s.one, "help": s.help, "fields": [f.form(ctx, value(x, f, ctx.can(s.edit)) if x else date.today() if f.name == "on_date" else ctx.uid if f.name == "user_id" and s.own else None) for f in s.fields if not (f.name == "user_id" and mine_only(ctx, s))]}
 
 
 @api.post("/m/{kind}")
@@ -286,7 +300,7 @@ def add(kind: str, values: dict = Body(), ctx: Ctx = need()):
 
 
 def may_open(ctx, s, x):
-    if mine_only(ctx, s) and not (s.own and ctx.uid in (x.user_id, x.created_by)) and x.status != s.shared and not asked(ctx, x):
+    if mine_only(ctx, s) and not (s.own and ctx.uid in (x.user_id, x.created_by)) and x.status != s.shared and not (s.team and x.user_id in crew(ctx)) and not asked(ctx, x):
         fail("Not found", 404)
 
 
@@ -321,7 +335,7 @@ def press(kind: str, id: int, key: str, values: dict = Body({}), ctx: Ctx = need
     expect(x, *step.frm)
     if step.when and not step.when(ctx, x):
         fail("This cannot be done now.", 409)
-    if step.check and x.created_by == ctx.uid and ctx.role.key != "owner":
+    if step.check and (x.created_by == ctx.uid or (s.team and x.user_id == ctx.uid)) and ctx.role.key != "owner":
         fail("The person who entered this cannot also approve it.", 403)
     given = {f.name: f.clean(ctx, values.get(f.name)) for f in step.ask}
     if step.approval:
@@ -340,7 +354,9 @@ def press(kind: str, id: int, key: str, values: dict = Body({}), ctx: Ctx = need
 def allowed(ctx, s, step, x):
     if step.perm == "own":
         return ctx.can(s.edit) or ctx.uid in (x.user_id, x.created_by)
-    return ctx.can(*(step.perm or s.edit).split())
+    if step.approval and s.own is True and x.created_by == ctx.uid:  # who may write it may also send it
+        return True
+    return ctx.can(*(step.perm or s.edit).split()) or (s.team and step.perm == "hr.approve" and x.user_id in crew(ctx))
 
 
 def ready(ctx, step, x):
@@ -380,7 +396,7 @@ def detail(ctx, x):
     asked = {f.name: f for t in s.steps for f in t.ask}
     for k, v in x.data.items():  # what later steps added
         f = asked.get(k)
-        if k in s.by or k == "lines" or v in (None, ""):
+        if k in s.by or k == "lines" or v in (None, "") or (k in s.secret and not ctx.can("stock.cost")):
             continue
         if f and (f.kind in LINKS or f.kind == "record"):
             M, attr = label_of(f)

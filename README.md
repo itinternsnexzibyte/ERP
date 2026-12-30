@@ -17,7 +17,7 @@
 <img src="docs/images/new.svg" width="100%" alt="Three new parts. Work without internet: visits are saved on the phone and sent when it is back. One-time code: needed for attendance in the field, it works once. Your own workflows: drag the steps into order, and records wait for the yes.">
 
 - **Field sales without internet.** Check-ins, check-outs, finished follow-ups and new leads are saved on the phone and sent by themselves later, with the time they were done. Pages opened earlier can still be read. The first opening on a phone needs internet. New orders, attendance and photos do too.
-- **One-time code for attendance in the field.** It goes to the person's e-mail once `SMTP_*` is set, and is shown in the app until then. The owner can switch it off under Rules and company.
+- **One-time code for attendance in the field.** It goes to the person's e-mail once outgoing e-mail is set up, and is shown in the app until then. The owner can switch it off under Rules and company.
 - **Your own workflows.** Under Administration, Workflows: choose what starts it and drag approvals, tasks, messages and waiting days into order. The record waits until the approval is given.
 - **Stock on the quotation.** Each product shows what is in stock and what is out of stock. If something is missing, saving the quotation raises a ticket to Inventory, who can ask Purchase to buy it. The salesperson is told when it arrives. The customer's copy shows none of this.
 - **Supplier Portal** has its own ready login and Autofill bar.
@@ -52,7 +52,7 @@ Each dashboard stands alone: it shows only its own pages, and an invoice opens i
 | **Auditor** | Read-only books, unusual entries, remarks, audit pack |
 | **System Administrator** | Users, roles, rules, access keys, devices, health, backups |
 
-Suppliers have a portal of their own as well. Every figure opens the records behind it. 93 reports download as PDF, Excel or CSV.
+Suppliers have a portal of their own as well. Every figure opens the records behind it. 207 reports download as PDF, Excel or CSV.
 
 **Letting people in:** a person the administrator adds under Users signs in directly. The first time, they choose a password and confirm a code sent to their e-mail. Only the Owner and System Administrator pages have a sign-up, and a new account there waits for approval.
 
@@ -130,12 +130,12 @@ Anyone can sign up with an e-mail address, a password and the code Neon sends. P
 
 While nobody uses the app, Neon goes to sleep; reminders and e-mail then run once an hour. To run them every minute, set `DB_SLEEPS` to `0`, which keeps Neon running all day.
 
-For reminder e-mail, add the `SMTP_*` values on the service's Environment page. With your own domain, set `PUBLIC_URL` and add the domain in Neon too.
+For outgoing e-mail (quotations with their PDF, reminders, codes), add `BREVO_API_KEY` and `MAIL_FROM` on the service's Environment page. This uses the web and works on a free Render service, where the mail ports 25, 465 and 587 are closed. On a paid service the `SMTP_*` values work too. With your own domain, set `PUBLIC_URL` and add the domain in Neon too.
 
 ## Before others use it over the internet
 
 1. Serve it over HTTPS and set `HTTPS=1` and `PUBLIC_URL` in `backend/.env`.
-2. Fill in the `SMTP_*` values, so reminder e-mail is sent.
+2. Fill in `BREVO_API_KEY` and `MAIL_FROM`, or the `SMTP_*` values, so quotations and reminders are sent.
 3. Back up the database and `backend/storage` every day.
 4. Run one server process. Reminders and e-mail run inside it.
 

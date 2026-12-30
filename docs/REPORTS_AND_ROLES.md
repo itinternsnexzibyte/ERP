@@ -35,6 +35,11 @@ Every report has filters and downloads as PDF, Excel or CSV, and prints.
 | purchase | Monthly purchases |  |
 | purchase | Purchases by supplier |  |
 | purchase | Purchases by product |  |
+| purchase | Purchases by brand |  |
+| purchase | Purchases by segment |  |
+| purchase | Price variance | Each rate against the rate agreed with that supplier. |
+| purchase | Short, damaged and rejected goods | Order lines received so far. Short is what was ordered and has not been accepted. |
+| purchase | Supplier deliveries | Orders with a delivery date. An order is on time when its last receipt came by that date. |
 | purchase | Purchase orders |  |
 | purchase | Pending purchase orders | Ordered and not yet received. |
 | purchase | Delivery delays | Promised date against the last receipt, or today when goods are still due. |
@@ -49,6 +54,7 @@ Every report has filters and downloads as PDF, Excel or CSV, and prints.
 | accounts | Supplier ageing | Days past the due date. |
 | accounts | Trial balance |  |
 | accounts | GST on sales | Tax charged by rate. Check with your accountant before filing. |
+| purchase | Supplier ageing | Days past the due date. |
 | accounts | Account ledger | Every entry of an account. Choose one, or leave it empty for all. |
 | accounts | Day book | Every journal in date order. |
 | accounts | Cash book | Cash accounts with the running balance. |
@@ -97,6 +103,114 @@ Every report has filters and downloads as PDF, Excel or CSV, and prints.
 | marketing | Message register |  |
 | marketing | Marketplace sales |  |
 | marketing | Marketplace settlements |  |
+| inventory | Closing stock by warehouse | Metres and numbers are added up apart. Value is the weighted average cost. |
+| inventory | Closing stock by brand |  |
+| inventory | Stock that never moved | On hand, never sent to a customer, and here longer than the slow-moving days in Settings. |
+| inventory | Reorder list | Products at or below their reorder level. |
+| inventory | Count differences | Finished counts, each product that differed. |
+| inventory | Receipts not posted yet |  |
+| inventory | Stock without a bin | Received stock in a warehouse that has bins, not put away yet. |
+| inventory | Orders to pick | Held stock that is not on a pick yet. |
+| inventory | Packed, not dispatched |  |
+| inventory | Backorders | Confirmed order lines without stock, the longest wait first. |
+| inventory | Stock in other units | Only products with a conversion of their own appear. |
+| hr | Employees by department |  |
+| hr | Late arrivals and early leaving |  |
+| hr | Days without an out time |  |
+| hr | Attendance corrections | The time first marked stays on the record. |
+| hr | Shift plan |  |
+| hr | Shifts by month | Planned days. |
+| hr | Statutory deductions | From approved payrolls, with the rates in Settings. Check them with your consultant before paying. |
+| hr | Hiring pipeline |  |
+| hr | Joining and leaving tasks |  |
+| hr | Assets with employees |  |
+| hr | Assets given out and taken back |  |
+| hr | Asset maintenance |  |
+| hr | Depreciation | Straight line over the useful life set on each asset, from posted runs. |
+| perf | Sales by employee, invoice by invoice | Before tax. Returned goods count against the invoice they came from. |
+| perf | Sales by employee and product | Before tax, after returns. |
+| perf | Sales by employee and brand | Before tax, after returns. |
+| perf | Sales by employee and segment | Before tax, after returns. |
+| perf | Sales by employee and customer | Before tax, after returns. |
+| perf | Sales by team |  |
+| perf | Margin and discount by employee | Margin is sales less returns less the cost of the goods sent, for lines whose cost is known. Discount is the price before discount less what was invoiced. |
+| perf | Targets and what was reached | Targets that touch these dates and count sales. Reached is taken over the whole target. |
+| perf | From lead to order by employee | Qualified and won are shares of the leads created in these dates. Accepted is a share of the quotations dated in them. |
+| perf | Collection by employee | Money that came in for the invoices of each employee, and what is still owed today. |
+| perf | Payment promises by employee | Missed means the day has passed and the follow-up is still open. |
+| perf | Incentives |  |
+| perf | Incentive rules and versions |  |
+| perf | Incentives to recover | Goods that came back after an incentive was approved. |
+| perf | Sales claimed |  |
+| bank | Bank statement lines |  |
+| bank | Bank lines not matched |  |
+| bank | Bank lines matched |  |
+| bank | Age of open bank lines |  |
+| bank | Bank and books, account by account | The last imported statement balance beside the balance in the books today. |
+| bank | Bank reconciliations |  |
+| bank | Entries not at the bank yet | From each reconciliation: what stood in the books only. |
+| bank | Statement imports |  |
+| bank | Cheque register |  |
+| bank | Cheques returned unpaid |  |
+| bank | Card and UPI settlements |  |
+| bank | Settlements that are missing or differ |  |
+| bank | Bank and gateway charges |  |
+| bank | Cash expected | What is due, not what has been received. Late bills count as due today. |
+| bank | Loans and deposits |  |
+| make | Production plan |  |
+| make | Planned and finished |  |
+| make | Bills of materials |  |
+| make | Material used by order |  |
+| make | Material taken and given back |  |
+| make | Material short for open orders | Need of all planned and running orders, less stock and open purchase orders. Bills of the order; extra material and substitutes are not counted here. |
+| make | Stages worked |  |
+| make | Rework and scrap |  |
+| make | Finished goods received |  |
+| make | Cost of work orders |  |
+| make | Work centres: time used |  |
+| make | Service requests |  |
+| make | Open jobs |  |
+| make | Work by technician |  |
+| make | How long jobs took |  |
+| make | Parts used in service |  |
+| make | Parts short for open jobs |  |
+| make | Service labour |  |
+| make | Estimates and answers |  |
+| make | Products that came back | The same customer and product with more than one job. With serial numbers, only the same piece counts. |
+| make | Service history by customer |  |
+| make | Warranties ending |  |
+| make | Warranty claims |  |
+| make | Contracts to renew |  |
+| make | Maintenance visits |  |
+| make | Service bills |  |
+| marketing | From campaign to collection | An order counts for a lead through the quotation of its deal, or when the customer was first made from the lead. Invoiced is not collected. |
+| marketing | Results by channel | An order counts for a lead through the quotation of its deal, or when the customer was first made from the lead. Invoiced is not collected. |
+| marketing | Qualification by channel and campaign | An order counts for a lead through the quotation of its deal, or when the customer was first made from the lead. Invoiced is not collected. |
+| marketing | Lead to order | An order counts for a lead through the quotation of its deal, or when the customer was first made from the lead. Invoiced is not collected. |
+| marketing | Lead to invoice and collection | An order counts for a lead through the quotation of its deal, or when the customer was first made from the lead. Invoiced is not collected. |
+| marketing | Campaign cost and return | Only approved spend. The return as a percentage is on the dashboard once its basis is chosen in Settings. |
+| marketing | Campaign spend |  |
+| marketing | Leads by person | Open leads now, and who has none. |
+| marketing | Age of overdue follow-ups |  |
+| marketing | Calls by outcome | Reached means that somebody spoke. Calls are written down by people; no calling service is connected. |
+| marketing | Promises to pay from calls | A promise is not a receipt. Received counts receipts from the day of the call. |
+| marketing | Escalations |  |
+| marketing | Channel events |  |
+| accounts | Trial balance with opening and closing |  |
+| accounts | Profit and loss, compared with last year | Minus figures are costs. |
+| accounts | Input credit check | The imported GSTR-2B lines beside our bills. |
+| accounts | E-invoice register |  |
+| accounts | E-way bill register |  |
+| accounts | GST returns prepared | Prepared here, filed by a person on the government portal. |
+| accounts | GST exceptions | Found by comparing the records. Check each with your tax adviser. |
+| accounts | TDS by supplier |  |
+| accounts | TDS payable by section | Challans are paid by section, not by supplier. |
+| accounts | TDS challans |  |
+| accounts | TDS register against the books | Salaries post TDS in the books too, so payroll can show here as a difference. |
+| audit | Audit trail | Newest first, at most 20,000. The database refuses any change to it. |
+| audit | Approvals |  |
+| audit | Audit remarks |  |
+| audit | What auditors opened and downloaded |  |
 
 # Roles
 
@@ -104,9 +218,9 @@ Starting roles. The owner can change them under Administration, Roles and access
 
 | Role | Sees | Permissions |
 |---|---|---|
-| Owner | everything in the company | 93 |
-| Administrator | everything in the company | 93 |
-| Sales Manager | everything in the company | 34 |
+| Owner | everything in the company | 101 |
+| Administrator | everything in the company | 101 |
+| Sales Manager | everything in the company | 35 |
 | Sales Team Leader | their team | 24 |
 | Sales Executive | their own records | 20 |
 | Field Sales Executive | their own records | 20 |
@@ -125,19 +239,19 @@ Starting roles. The owner can change them under Administration, Roles and access
 | Procurement Officer | their own records | 14 |
 | Purchase Approver | everything in the company | 9 |
 | Purchase Accounts Executive | everything in the company | 9 |
-| Accountant | everything in the company | 20 |
-| Accounts Manager | everything in the company | 25 |
-| Bank and Treasury Executive | everything in the company | 4 |
-| HR Manager | everything in the company | 7 |
-| HR Executive | everything in the company | 3 |
-| Performance Manager | everything in the company | 2 |
+| Accountant | everything in the company | 23 |
+| Accounts Manager | everything in the company | 30 |
+| Bank and Treasury Executive | everything in the company | 5 |
+| HR Manager | everything in the company | 10 |
+| HR Executive | everything in the company | 5 |
+| Performance Manager | everything in the company | 5 |
 | Production Manager | everything in the company | 10 |
 | Quality Inspector | everything in the company | 4 |
-| Service Manager | everything in the company | 6 |
+| Service Manager | everything in the company | 7 |
 | Technician | everything in the company | 5 |
-| Marketing Manager | everything in the company | 11 |
+| Marketing Manager | everything in the company | 12 |
 | Telecaller | everything in the company | 7 |
-| Auditor | everything in the company | 17 |
+| Auditor | everything in the company | 20 |
 | IT Administrator | everything in the company | 4 |
 | Supplier | their own records | 1 |
 | Dealer | their own records | 1 |

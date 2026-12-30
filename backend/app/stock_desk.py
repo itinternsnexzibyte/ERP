@@ -51,6 +51,16 @@ def by_place(ctx):
                 bin=[dict(id=f"{x['warehouse_id']}-{x['location_id']}", label=f"{x['warehouse']}, {x['code'] or 'not placed yet'}", hand=x["hand"], reserved=None, incoming=None, free=None, link=f"{A}/stock?warehouse_id={x['warehouse_id']}") for x in bins])
 
 
+def totals(ctx):
+    """The figures at the top. Value is the weighted average cost that Accounts uses."""
+    n = ctx.db.execute(select(func.count(func.distinct(B.product_id)).filter(B.on_hand > 0), tot(B.on_hand), tot(FREE), tot(B.reserved), tot(B.value)).where(B.company_id == ctx.cid, *ctx.in_wh(B.warehouse_id))).one()
+    out = [("skus", "Products in stock", n[0], "qty", f"{A}/stock?held=1"), ("hand", "On hand", n[1], "qty", f"{A}/stock?held=1"), ("free", "Available", n[2], "qty", f"{A}/stock"), ("reserved", "Reserved", n[3], "qty", f"{A}/reservations?status=active"),
+           ("incoming", "Incoming", sum(x["incoming"] for x in by_warehouse(ctx)), "qty", f"{A}/receive")]
+    if ctx.can("stock.cost"):
+        out.insert(2, ("value", "Stock value", n[4], "money", "/app/reports?key=stock_valuation" if ctx.can("report.inventory") else f"{A}/stock"))
+    return [dict(zip(("key", "label", "value", "kind", "link"), x)) for x in out]
+
+
 # ---------------------------------------------------------------- receipts and put-away (M10, M08)
 def receipts(ctx, limit=5):
     S = m.Supplier
@@ -144,27 +154,46 @@ def counts(ctx):
 
 
 # ---------------------------------------------------------------- stock health (M10)
-HEALTH = {"low": "Low stock", "negative": "Negative stock", "slow": "Slow and not moving", "old": "Older than 90 days", "excess": "More than the maximum"}
+HEALTH = {"low": "Low stock", "out": "Out of stock", "reorder": "To reorder", "negative": "Negative stock", "slow": "Slow moving", "still": "Never moved", "old": "Older than 90 days", "excess": "More than the maximum", "fast": "Moving fastest"}
 
 
-def health(ctx, kind, limit=500):
+def health(ctx, kind, limit=500, warehouse_id=None, category_id=None, brand=None, q_=None):
+    """Every limit is one the company already set: reorder rules per product, and the slow-moving days in Settings."""
     H, t = m.ReorderRule, now()
-    at = lambda f, *c: select(f(T.at)).where(T.product_id == B.product_id, T.warehouse_id == B.warehouse_id, *c).correlate(B).scalar_subquery()
-    out, first = at(func.max, T.kind == "dispatch"), at(func.min, T.bucket == "good")
-    fresh = select(tot(T.qty)).where(T.product_id == B.product_id, T.warehouse_id == B.warehouse_id, T.bucket == "good", T.qty > 0, T.kind != "putaway", T.at > t - timedelta(days=90)).correlate(B).scalar_subquery()
-    test = {"low": FREE <= H.reorder_level, "negative": or_(B.on_hand < 0, FREE < 0), "slow": and_(B.on_hand > 0, func.coalesce(out, first) < t - timedelta(days=int(ctx.setting("slow_days")))),
-            "old": B.on_hand > fresh, "excess": and_(H.max_stock > 0, B.on_hand > H.max_stock)}.get(kind)
-    if test is None:
+    since = t - timedelta(days=int(ctx.setting("slow_days")))
+    if kind not in HEALTH:
         fail("Not found", 404)
-    q = select(B.id, P.id.label("product_id"), P.sku, P.name, W.name.label("warehouse"), B.on_hand, FREE.label("free"), H.reorder_level, H.max_stock, out.label("last_out"), (B.on_hand - fresh).label("old")).join(P, P.id == B.product_id).join(W, W.id == B.warehouse_id).outerjoin(H, and_(H.product_id == B.product_id, H.warehouse_id == B.warehouse_id, H.active)).where(B.company_id == ctx.cid, P.active, *ctx.in_wh(B.warehouse_id), test)
+    pick = [B.company_id == ctx.cid, P.active, *ctx.in_wh(B.warehouse_id), *([B.warehouse_id == warehouse_id] if warehouse_id else []), *([P.category_id == category_id] if category_id else []), *([P.brand == brand] if brand else []), *([or_(P.name.ilike(f"%{q_}%"), P.sku.ilike(f"%{q_}%"))] if q_ else [])]
+    if kind == "reorder":
+        want = {(x["product_id"], x["warehouse_id"]): x for x in stock.suggestions(ctx, warehouse_id) if x["suggested"] > 0}
+        if limit is None and not (category_id or brand or q_):
+            return len(want)
+        ok = {i for i in ctx.db.scalars(select(P.id).where(P.id.in_([k[0] for k in want] or [0]), *([P.category_id == category_id] if category_id else []), *([P.brand == brand] if brand else []), *([or_(P.name.ilike(f"%{q_}%"), P.sku.ilike(f"%{q_}%"))] if q_ else [])))}
+        out = [dict(id=x["rule_id"], product_id=x["product_id"], sku=x["sku"], name=x["name"], warehouse=x["warehouse"], on_hand=None, free=x["free"], incoming=x["incoming"], suggested=x["suggested"], supplier=x["supplier"], link=f"{A}/reorder") for x in want.values() if x["product_id"] in ok]
+        return len(out) if limit is None else out[:limit]
+    # one pass over the ledger for all products, instead of one look for each
+    seen = select(T.product_id, T.warehouse_id, func.max(T.at).filter(T.kind == "dispatch").label("out"), func.min(T.at).filter(T.bucket == "good").label("first"), func.sum(T.qty).filter(T.bucket == "good", T.qty > 0, T.kind != "putaway", T.at > t - timedelta(days=90)).label("fresh"),
+                  func.sum(-T.qty).filter(T.kind == "dispatch", T.bucket == "good", T.at > since).label("sent")).where(T.company_id == ctx.cid).group_by(T.product_id, T.warehouse_id).subquery()
+    L = seen.c
+    test = {"low": FREE <= H.reorder_level, "out": and_(FREE <= 0, or_(H.id.is_not(None), L.first.is_not(None))), "negative": or_(B.on_hand < 0, FREE < 0), "slow": and_(B.on_hand > 0, L.out < since), "still": and_(B.on_hand > 0, L.out.is_(None), L.first < since),
+            "old": B.on_hand > func.coalesce(L.fresh, 0), "excess": and_(H.max_stock > 0, B.on_hand > H.max_stock), "fast": L.sent > 0}[kind]
+    q = select(B.id, P.id.label("product_id"), P.sku, P.name, W.name.label("warehouse"), B.on_hand, FREE.label("free"), H.reorder_level, H.max_stock, L.out.label("last_out"), L.first.label("first_in"), (B.on_hand - func.coalesce(L.fresh, 0)).label("old"), func.coalesce(L.sent, 0).label("sent")).select_from(B).join(P, P.id == B.product_id).join(W, W.id == B.warehouse_id).outerjoin(H, and_(H.product_id == B.product_id, H.warehouse_id == B.warehouse_id, H.active)).outerjoin(seen, and_(L.product_id == B.product_id, L.warehouse_id == B.warehouse_id)).where(*pick, test)
     if limit is None:
         return ctx.db.scalar(select(func.count()).select_from(q.subquery()))
-    return [x | {"link": f"{A}/products/{x['product_id']}"} for x in rows(ctx.db, q.order_by(P.name, W.name).limit(limit))]
+    return [x | {"link": f"{A}/products/{x['product_id']}"} for x in rows(ctx.db, q.order_by(*([L.sent.desc()] if kind == "fast" else []), P.name, W.name).limit(limit))]
 
 
 @api.get("/warehouse/health")
-def health_report(kind: str = "low", ctx: Ctx = floor):
-    return {"items": health(ctx, kind), "kinds": [dict(key=k, label=v) for k, v in HEALTH.items()]}
+def health_report(kind: str = "low", warehouse_id: int | None = None, category_id: int | None = None, brand: str | None = None, q: str | None = None, ctx: Ctx = floor):
+    brands = ctx.db.scalars(select(P.brand).join(B, B.product_id == P.id).where(B.company_id == ctx.cid, P.brand.is_not(None), P.brand != "").distinct().order_by(P.brand).limit(200)).all()
+    return {"items": health(ctx, kind, 500, warehouse_id, category_id, brand, q), "kinds": [dict(key=k, label=v) for k, v in HEALTH.items()], "brands": brands, "days": int(ctx.setting("slow_days"))}
+
+
+def gate_shut(ctx):
+    """Called by the regular check: a packed order that may not leave says which paper is missing."""
+    for x in at_gate(ctx):
+        if x["state"] == "blocked":
+            notify(ctx, f"Dispatch blocked: {x['no']}", f"{x['customer']}, {x['order']}. {' '.join(x['why'])}", x["link"], "bad", perm="dispatch.do", dedupe=f"gate:{x['id']}:{'|'.join(x['why'])}"[:120])
 
 
 def below_zero(ctx):
@@ -175,10 +204,14 @@ def below_zero(ctx):
 
 # ---------------------------------------------------------------- backorders (M06)
 def backorders(ctx):
-    keep = ("id", "order_id", "no", "customer", "product", "product_id", "missing", "deliver_by", "link")
+    keep = ("id", "order_id", "no", "customer", "product", "product_id", "missing", "deliver_by", "link", "qty", "incoming", "due", "request", "purchase", "confirmed_at")
     wait = [x for x in waiting_lines(ctx) if ctx.profile.warehouse_ids in (None, []) or x["warehouse_id"] in ctx.profile.warehouse_ids]
     free = {(p, w): f for p, w, f in ctx.db.execute(select(B.product_id, B.warehouse_id, FREE).where(B.company_id == ctx.cid, B.product_id.in_({x["product_id"] for x in wait} or {0})))}
-    return [{k: x[k] for k in keep} | {"free": free.get((x["product_id"], x["warehouse_id"]), 0)} for x in wait]
+    out = []
+    for x in wait:
+        f = free.get((x["product_id"], x["warehouse_id"]), 0)
+        out.append({k: x[k] for k in keep} | {"free": f, "status": "can_allocate" if f > 0 else "on_order" if x["purchase"] else "requested" if x["request"] else "waiting"})
+    return out
 
 
 @api.get("/warehouse/backorders")
@@ -189,6 +222,6 @@ def backorder_list(ctx: Ctx = floor):
 @api.get("/dashboards/inventory")
 def inventory(ctx: Ctx = floor):
     pick, gates, wait = to_pick(ctx), at_gate(ctx), backorders(ctx)
-    return dict(places=by_place(ctx), receipts=receipts(ctx), dispatch=dict(orders=len(pick), ready=sum(x["state"] == "ready" for x in gates), stopped=sum(x["state"] != "ready" for x in gates), pick=pick[:3], gate=gates[:4]),
+    return dict(totals=totals(ctx), places=by_place(ctx), receipts=receipts(ctx), dispatch=dict(orders=len(pick), ready=sum(x["state"] == "ready" for x in gates), stopped=sum(x["state"] != "ready" for x in gates), pick=pick[:3], gate=gates[:4]),
                 moves=moves(ctx), counts=counts(ctx), health=[dict(key=k, label=v, value=health(ctx, k, None), link=f"{A}/health?kind={k}") for k, v in HEALTH.items()],
                 backorders=dict(count=len(wait), rows=wait[:4]), can=dict(receive=ctx.can("grn.edit"), allocate=ctx.can("reserve.manage")))
