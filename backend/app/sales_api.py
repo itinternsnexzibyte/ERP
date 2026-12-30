@@ -973,7 +973,7 @@ def order_sql(ctx):
     going = select(func.coalesce(func.sum(N.total), 0)).where(N.company_id == O.company_id, N.customer_id == O.customer_id, N.status.in_(("confirmed", "processing"))).correlate(O).scalar_subquery()
     late = owed(X.invoice_on < date.today() - timedelta(days=days)) > 0 if days else false()
     return {"sure": O.status == "confirmed", "held": and_(live, line(I.reserved > 0), ~line(I.qty > I.dispatched + I.reserved)), "part": O.status == "partially_dispatched", "pending": and_(live, line(I.reserved > 0)),
-            "credit": and_(O.status == "draft", or_(late, and_(K.credit_limit > 0, owed() + going + O.total > K.credit_limit)))}
+            "credit": or_(and_(O.status == "draft", or_(late, and_(K.credit_limit > 0, owed() + going + O.total > K.credit_limit))), and_(live, O.credit_override_by.is_(None), late))}
 
 
 @api.get("/orders")
@@ -1051,7 +1051,7 @@ def confirm(id: int, override_reason: str | None = Body(None, embed=True), ctx: 
         why = (f"{k.name} has {cr['overdue']:,.2f} older than {cr['block_days']} days. Collect that amount to release the order." if cr["blocked"]
                else f"This order takes {k.name} past the credit limit of {k.credit_limit:,.2f}.")
         if not (override_reason or "").strip():
-            notify(ctx, f"Credit block: {x.no}", why, f"/app/doc/order/{x.id}", "bad", users=[x.owner_id], perm="credit.override", dedupe=f"credit:{x.id}")
+            notify(ctx, f"Credit block: {x.no}", why, f"/app/doc/order/{x.id}", "bad", users=[x.owner_id], perm="sales.dashboard", dedupe=f"credit:{x.id}")
             ctx.db.commit()  # keep the alert although the order is refused
             fail(why, 409, blocked=True, can_override=ctx.can("credit.override"))
         ctx.require("credit.override")
@@ -1264,6 +1264,7 @@ class TargetIn(BaseModel):
     user_id: int | None = None
     team_id: int | None = None
     product_id: int | None = None
+    category_id: int | None = None
     metric: Literal["revenue", "orders", "conversions", "visits"] = "revenue"
     starts_on: date
     ends_on: date
@@ -1281,8 +1282,9 @@ def achieved(ctx, t):
     if t.metric == "revenue":
         I, L = m.SalesInvoice, m.SalesInvoiceItem
         base = [I.company_id == ctx.cid, I.invoice_on.between(t.starts_on, t.ends_on), *own(I.owner_id)]
-        if t.product_id:
-            return db.scalar(select(func.coalesce(func.sum(L.amount), 0)).join(I, I.id == L.invoice_id).where(L.product_id == t.product_id, *base))
+        if t.product_id or t.category_id:
+            only = L.product_id == t.product_id if t.product_id else L.product_id.in_(select(m.Product.id).where(m.Product.category_id == t.category_id))
+            return db.scalar(select(func.coalesce(func.sum(L.amount), 0)).join(I, I.id == L.invoice_id).where(only, *base))
         return db.scalar(select(func.coalesce(func.sum(I.subtotal), 0)).where(*base))
     M, when, who, extra = {"orders": (m.SalesOrder, m.SalesOrder.confirmed_at, m.SalesOrder.owner_id, m.SalesOrder.status != "cancelled"),
                            "conversions": (m.Lead, m.Lead.converted_at, m.Lead.owner_id, True),
@@ -1298,13 +1300,13 @@ def targets(period: str = "current", ctx: Ctx = need("target.view")):
         where += [T.starts_on <= today, T.ends_on >= today]
     if ids is not None:
         where.append(or_(T.user_id.in_(ids), T.team_id == ctx.profile.team_id))
-    rows = ctx.db.execute(select(T, m.User.name, m.Team.name, m.Product.name).outerjoin(m.User, m.User.id == T.user_id).outerjoin(m.Team, m.Team.id == T.team_id)
-                          .outerjoin(m.Product, m.Product.id == T.product_id).where(*where).order_by(T.starts_on.desc(), T.id).limit(200)).all()
+    rows = ctx.db.execute(select(T, m.User.name, m.Team.name, m.Product.name, m.ProductCategory.name).outerjoin(m.User, m.User.id == T.user_id).outerjoin(m.Team, m.Team.id == T.team_id)
+                          .outerjoin(m.Product, m.Product.id == T.product_id).outerjoin(m.ProductCategory, m.ProductCategory.id == T.category_id).where(*where).order_by(T.starts_on.desc(), T.id).limit(200)).all()
     out = []
-    for t, user, team, product in rows:
+    for t, user, team, product, segment in rows:
         a = achieved(ctx, t)
         days, gone = (t.ends_on - t.starts_on).days + 1, max(0, min((today - t.starts_on).days + 1, (t.ends_on - t.starts_on).days + 1))
-        out.append(dict(id=t.id, who=user or team or "Company", kind="person" if user else "team" if team else "company", product=product, metric=t.metric, starts_on=t.starts_on, ends_on=t.ends_on,
+        out.append(dict(id=t.id, who=user or team or "Company", kind="person" if user else "team" if team else "company", product=product, segment=segment, metric=t.metric, starts_on=t.starts_on, ends_on=t.ends_on,
                         target=t.target, achieved=a, pct=r2(a / t.target * 100), pace=r2(D(gone) / days * 100), user_id=t.user_id))
     return {"items": out}
 
@@ -1315,6 +1317,12 @@ def create_target(d: TargetIn, ctx: Ctx = need("target.manage")):
         fail("The end date is before the start date.")
     if d.user_id and d.team_id:
         fail("Set the target for a person or a team, not both.")
+    if d.product_id and d.category_id:
+        fail("Set the target for a product or a segment, not both.")
+    if (d.product_id or d.category_id) and d.metric != "revenue":
+        fail("A target for a product or a segment counts revenue.")
+    if d.category_id and not ctx.db.get(m.ProductCategory, d.category_id):
+        fail("Choose a segment from the list.")
     if d.user_id:
         assignee(ctx, d.user_id)
     if d.team_id:

@@ -75,7 +75,7 @@ def performance(ctx, a, b):
         (select coalesce(sum(al.amount),0) from receipt_allocations al join receipts r on r.id=al.receipt_id join sales_invoices i on i.id=al.invoice_id where r.company_id=:cid and r.status='posted' and i.owner_id=u.id and r.received_on between :a and :b) collected,
         (select count(*) from activities x where x.company_id=:cid and x.owner_id=u.id and x.status='open' and x.due_at<now()) late,
         (select count(*) from records r where r.company_id=:cid and r.kind='attendance' and r.user_id=u.id and r.status='approved' and r.on_date between :a and :b) days,
-        (select coalesce(sum(t.target),0) from sales_targets t where t.company_id=:cid and t.user_id=u.id and t.metric='revenue' and t.product_id is null and t.starts_on<=:b and t.ends_on>=:b) target,
+        (select coalesce(sum(t.target),0) from sales_targets t where t.company_id=:cid and t.user_id=u.id and t.metric='revenue' and t.product_id is null and t.category_id is null and t.starts_on<=:b and t.ends_on>=:b) target,
         (select round(avg((l->>'score')::numeric),1) from records r, jsonb_array_elements(r.data->'lines') l where r.company_id=:cid and r.kind='review' and r.status in ('shared','acknowledged') and r.user_id=u.id) score
         from employee_profiles e join users u on u.id=e.user_id left join roles ro on ro.id=e.role_id where e.company_id=:cid and e.active and e.supplier_id is null and e.customer_id is null order by sales desc, u.name""", a=a, b=b)
     for r in rows:

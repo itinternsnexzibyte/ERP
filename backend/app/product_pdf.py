@@ -14,8 +14,8 @@ from .quote_pdf import NAVY, cells, foot_note, inr, letterhead, picture, plain
 MOST = 2000
 
 
-def product_pdf(company, rows, pics, price="list_price", supplier=None):
-    """Prices are before GST. The supplier's copy shows its own rate and nothing about our selling price or stock."""
+def product_pdf(company, rows, pics, price="list_price", supplier=None, buyer=None):
+    """Prices are before GST. A dealer's copy carries the prices agreed for that dealer. The supplier's copy shows its own rate and nothing about our selling price or stock."""
     buf, total = io.BytesIO(), len(rows)
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm - 6, rightMargin=15 * mm - 6, topMargin=14 * mm, bottomMargin=20 * mm, title="Product list", author=company.name)
     groups = {}
@@ -23,6 +23,8 @@ def product_pdf(company, rows, pics, price="list_price", supplier=None):
         groups.setdefault(r["category"] or "Other products", []).append(r)
     count = f"{total} product{'' if total == 1 else 's'}" + (f", first {MOST} shown" if total > MOST else "")
     out = letterhead(company, "PRODUCT LIST", [P(f"{date.today():%d %B %Y}", 8.5, SOFT, align=2), P(count, 8.5, SOFT, align=2)])
+    if buyer:
+        out += [P(f"Prices for: {buyer}", 10, bold=True), Spacer(1, 3 * mm)]
     if supplier:
         out += [P(f"Supplier: {supplier}", 10, bold=True), Spacer(1, 3 * mm)]
     head = ["No.", "Photo", "Item and description", "Unit", *(["Your rate"] if supplier else ["Price"]), "GST", "Price with GST"]

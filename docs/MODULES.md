@@ -89,6 +89,7 @@ Each block reads only the modules named beside it.
 - Price guidance is worked out from past purchases. It is not AI, and nothing changes a price by itself.
 - Voice ordering is a screen only. Online payment needs an account with a payment provider.
 - The time taken to fill a dealer's order counts from the order's arrival until all of it is dispatched. The client still has to confirm this definition.
+- When a customer becomes overdue after an order was confirmed, the Sales Manager is alerted and the order is counted as blocked by credit. Dispatch itself is not stopped: the client still has to confirm that rule.
 - Dispatch is refused until the invoice, IRN and e-way bill are in order. The IRN and e-way bill numbers are typed in.
 
 ## Workflows

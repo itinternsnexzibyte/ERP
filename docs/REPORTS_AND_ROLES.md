@@ -111,7 +111,7 @@ Starting roles. The owner can change them under Administration, Roles and access
 | Sales Executive | their own records | 20 |
 | Field Sales Executive | their own records | 20 |
 | Inside Sales Executive | their own records | 19 |
-| Sales Admin | everything in the company | 26 |
+| Sales Coordinator | everything in the company | 26 |
 | Inventory Manager | everything in the company | 25 |
 | Warehouse Manager | everything in the company | 22 |
 | Warehouse Supervisor | everything in the company | 15 |

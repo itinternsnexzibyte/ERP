@@ -140,6 +140,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/dealer/purchases/{id}` | Product Invoices |
 | GET | `/api/dealer/documents` | Documents |
 | GET | `/api/dealer/price-list` | Price List |
+| GET | `/api/dealer/catalogue` | The product list with photos, at this dealer's own prices. Stock is not in it. |
 | GET | `/api/dealer/schemes` | Schemes |
 | GET | `/api/dealer/products` | The catalogue at this dealer's own price. Stock is shown as available or not, never as a count. |
 | POST | `/api/dealer/orders` | Place |

@@ -30,7 +30,7 @@ def page(w, **kw):
 
 
 def test_d3_has_the_nine_widgets_and_nothing_else(w):
-    assert set(page(w)) - {"from", "to"} == {"funnel", "follow", "quotes", "orders", "stock", "credit", "team", "dealers", "prices"}
+    assert set(page(w)) - {"from", "to", "groups"} == {"funnel", "follow", "quotes", "orders", "stock", "credit", "team", "dealers", "prices"}
     for path in ("/dashboards/sales", "/sales/backorders", "/sales/team", "/sales/dealer-orders", "/sales/prices"):
         w.sales_executive.call("GET", path, 403)
 
@@ -92,6 +92,105 @@ def test_d3_team_dealers_and_prices(w):  # M16, M18, M04
     x = w.sales_manager.get("/sales/prices", search="SF-4")["items"][0]
     assert float(x["price"]) == 1000 and x["last"] is None and float(x["margin"]) == 40
     assert w.sales_manager.get(f"/sales/prices/{pid}")["items"] == []
+
+
+def test_d3_target_by_segment_and_product(w):  # M16
+    from app import models as m
+    from app.db import SessionLocal
+    boss, seller = w.sales_manager, w.sales_executive.me["id"]
+    with SessionLocal() as db:
+        a, b = m.ProductCategory(name="Segment A"), m.ProductCategory(name="Segment B")
+        db.add_all([a, b])
+        db.commit()
+        a, b = a.id, b.id
+    one, two = w.product("SEG-A", category_id=a), w.product("SEG-B", category_id=b)
+    k = w.customer()
+    order = w.sales_executive.post("/orders", customer_id=k, warehouse_id=w.wh, items=[dict(product_id=one, qty=1, unit_price=500), dict(product_id=two, qty=1, unit_price=200)])["id"]
+    with SessionLocal() as db:
+        lines = {i.product_id: i.id for i in db.get(m.SalesOrder, order).items}
+        inv = m.SalesInvoice(company_id=w.a, no="SEG-1", customer_id=k, owner_id=seller, invoice_on=date.today(), due_on=date.today(), subtotal=700, total=700, status="posted")
+        db.add(inv)
+        db.flush()
+        db.add_all([m.SalesInvoiceItem(invoice_id=inv.id, order_item_id=lines[p], product_id=p, qty=1, unit_price=v, tax_rate=0, amount=v) for p, v in ((one, 500), (two, 200))])
+        db.commit()
+    new = lambda want=200, **kw: boss.post("/targets", want=want, starts_on=T, ends_on=T, target=1000, **kw)
+    ids = [new(user_id=seller, category_id=a)["id"], new(product_id=two)["id"]]
+    got = {x["id"]: x for x in page(w)["team"]["targets"]}
+    assert [float(got[i]["achieved"]) for i in ids] == [500, 200] and got[ids[0]]["segment"] == "Segment A" and got[ids[1]]["product"] == "Product SEG-B"
+    person = next(x for x in page(w)["team"]["people"] if x["id"] == seller)
+    assert person["target"] is None  # a segment target is not the person's whole target
+    new(400, category_id=a, product_id=one)
+    new(400, category_id=a, metric="visits")
+    new(400, category_id=999999)
+
+
+def test_d3_funnel_by_channel_and_segment(w):  # M05
+    from app import models as m
+    from app.db import SessionLocal
+    src = w.sales_manager.get("/lookups")["sources"][0]
+    with SessionLocal() as db:
+        g = m.ProductCategory(name="Funnel Segment")
+        db.add(g)
+        db.commit()
+        g = g.id
+    pid = w.product("FUN-1", category_id=g)
+    w.sales_executive.post("/leads", name="From A Channel", phone="9111100088", source_id=src["value"], product_id=pid)
+    d = page(w)["groups"]
+    for key, id in (("channel", src["value"]), ("segment", g)):
+        x = next(x for x in d[key] if x["id"] == id)
+        own = {"channel": "source_id", "segment": "segment_id"}[key]
+        assert x["value"] == w.sales_manager.get("/leads", **{own: id})["total"] >= 1
+        only = page(w, **{own: id})["funnel"]
+        assert sum(i["value"] for i in only if i["key"] != "unassigned") == x["value"]
+
+
+def test_d3_credit_block_after_the_order_was_confirmed(w):  # M07, alert
+    from app import jobs, models as m
+    from app.db import SessionLocal
+    pid, k = w.product("SF-9"), w.customer()
+    w.stock(pid, 5)
+    o = w.order(pid, 1, cust=k)
+    count = lambda: next(i for i in page(w)["orders"] if i["key"] == "credit")["value"]
+    before, no = count(), w.sales_executive.doc("order", o)["no"]
+    heard = lambda who: sum(n["title"] == f"Credit block: {no}" for n in who.get("/notifications", size=100)["items"])
+    jobs.run_sweep()
+    assert not heard(w.sales_manager)
+    with SessionLocal() as db:
+        old = date.today() - timedelta(days=60)
+        db.add(m.SalesInvoice(company_id=w.a, no="LATE-1", customer_id=k, owner_id=w.sales_executive.me["id"], invoice_on=old, due_on=old, subtotal=500, total=500, status="posted"))
+        db.commit()
+    jobs.run_sweep()
+    jobs.run_sweep()
+    assert heard(w.sales_manager) == heard(w.sales_executive) == 1 and count() == before + 1
+    assert o in [x["id"] for x in w.sales_manager.get("/orders", credit=1, size=100)["items"]]
+
+
+def test_d3_is_open_to_a_sales_coordinator(w):
+    from app import models as m
+    from app.db import SessionLocal
+    from app.setup import add_user
+    from tests.conftest import PW, Api
+    with SessionLocal() as db:
+        assert db.query(m.Role).filter_by(key="sales_admin").one().name == "Sales Coordinator"
+        add_user(db, db.get(m.Company, w.a), "Coordinator", "coordinator@alpha.test", "sales_admin", PW)
+        db.commit()
+    c = Api("coordinator@alpha.test")
+    for path in ("/dashboards/sales", "/sales/backorders", "/sales/team", "/sales/dealer-orders", "/quotations", "/orders", "/opportunities/board"):
+        c.get(path)
+
+
+def test_d3_late_lead_reaches_the_sales_manager(w):  # alert: SLA breach, although the salesperson has no manager
+    from app import jobs, models as m
+    from app.db import SessionLocal
+    id = w.sales_executive.post("/leads", name="Late And Alone", phone="9111100077", priority="high")["id"]
+    with SessionLocal() as db:
+        assert db.query(m.EmployeeProfile).filter_by(user_id=w.sales_executive.me["id"]).one().manager_id is None
+        db.get(m.Lead, id).created_at = datetime.now().astimezone() - timedelta(days=3)
+        db.commit()
+    jobs.run_sweep()
+    jobs.run_sweep()  # it rings once
+    for who in (w.sales_manager, w.sales_executive):
+        assert sum("Late And Alone" in n["title"] for n in who.get("/notifications", size=100)["items"]) == 1
 
 
 def test_d4_widgets(w):

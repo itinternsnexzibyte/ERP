@@ -31,6 +31,15 @@ def lead_funnel(ctx, source_id, segment_id):  # M05
     return out
 
 
+def lead_groups(ctx):  # M05
+    """How many leads each channel and each segment brought. Choosing one shows its own funnel."""
+    mine, C = [L.company_id == ctx.cid, *ctx.mine(L.owner_id, L.created_by)], m.LeadSource
+    def by(M, q):
+        return rows(ctx.db, q.where(*mine).group_by(M.id, M.name).order_by(n().desc(), M.name).limit(8))
+    return dict(channel=by(C, select(C.id, func.coalesce(C.name, "Not set").label("label"), n().label("value")).select_from(L).outerjoin(C, C.id == L.source_id)),
+                segment=by(G, select(G.id, func.coalesce(G.name, "Not set").label("label"), n().label("value")).select_from(L).outerjoin(P, P.id == L.product_id).outerjoin(G, G.id == P.category_id)))
+
+
 def follow_up(ctx):  # M05
     late = [A.company_id == ctx.cid, A.status == "open", A.due_at < now(), *ctx.mine(A.owner_id)]
     hours = float(ctx.setting("lead_sla_hours"))
@@ -118,7 +127,7 @@ def team(ctx, a, b):  # M16
     X, Y = m.Receipt, m.ReceiptAllocation
     paid = {x["id"]: x for x in rows(db, select(U.id, U.name, total(Y.amount).label("collected")).join(I, I.owner_id == U.id).join(Y, Y.invoice_id == I.id).join(X, X.id == Y.receipt_id).where(I.company_id == C, X.status == "posted", X.received_on.between(a, b), *ctx.mine(I.owner_id)).group_by(U.id, U.name))}
     goals = targets("current", ctx)["items"]
-    aim = {t["user_id"]: t for t in goals if t["user_id"] and t["metric"] == "revenue" and not t["product"]}
+    aim = {t["user_id"]: t for t in goals if t["user_id"] and t["metric"] == "revenue" and not t["product"] and not t["segment"]}
     names = {**{k: v["name"] for k, v in got.items()}, **{k: v["name"] for k, v in paid.items()}, **{k: v["who"] for k, v in aim.items()}}
     all_in = sum((x["collected"] for x in paid.values()), ZERO)
     people = [dict(id=u, name=name, sales=got.get(u, {}).get("sales", ZERO), invoices=got.get(u, {}).get("invoices", 0), collected=(c := paid.get(u, {}).get("collected", ZERO)), share=round(100 * c / all_in, 1) if all_in else None,
@@ -174,8 +183,8 @@ def price_guide(ctx, search="", limit=6):
 def sales(period: str = "month", source_id: int | None = None, segment_id: int | None = None, ctx: Ctx = manager):
     a, b, _, _ = span(period)
     t = team(ctx, a, b)
-    return {"from": a, "to": b, "funnel": lead_funnel(ctx, source_id, segment_id), "follow": follow_up(ctx), "quotes": quotation_pipeline(ctx, a, b), "orders": open_orders(ctx), "stock": stock_now(ctx), "credit": credit_gate(ctx),
-            "team": t | {"people": t["people"][:6], "targets": None}, "dealers": dealers_now(ctx, a, b), "prices": price_guide(ctx)}
+    return {"from": a, "to": b, "funnel": lead_funnel(ctx, source_id, segment_id), "groups": lead_groups(ctx), "follow": follow_up(ctx), "quotes": quotation_pipeline(ctx, a, b), "orders": open_orders(ctx), "stock": stock_now(ctx), "credit": credit_gate(ctx),
+            "team": t | {"people": t["people"][:6], "targets": [x for x in t["targets"] if x["product"] or x["segment"]]}, "dealers": dealers_now(ctx, a, b), "prices": price_guide(ctx)}
 
 
 @api.get("/sales/backorders")

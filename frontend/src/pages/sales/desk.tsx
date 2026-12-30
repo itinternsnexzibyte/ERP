@@ -21,13 +21,15 @@ const val: [string, string, (v: any) => string][] = [['value', 'Before tax', mon
 const hours = (h: number | null) => (h === null ? 'None yet' : h < 48 ? `${qty(h)} h` : `${qty(Math.round(h / 24))} days`)
 // ================================================================== D3 Sales Manager
 export function Sales() {
-  const q = useDash('sales', ['source_id', 'segment_id']), d = q.d, l = useLookups(), [sp, set] = useSearchParams(), [sku, setSku] = useState<any>(null), go = useNavigate()
+  const q = useDash('sales', ['source_id', 'segment_id']), d = q.d, l = useLookups(), [sp, set] = useSearchParams(), [sku, setSku] = useState<any>(null), by = sp.get('by') ?? 'stage', go = useNavigate()
   if (!d) return <Wait q={q} />
   const pick = (k: string, label: string, options: any[] = []) => <select className="input input-sm flex-1" aria-label={label} value={sp.get(k) ?? ''} onChange={(e) => set((s) => { e.target.value ? s.set(k, e.target.value) : s.delete(k); return s }, { replace: true })}><option value="">{label}</option>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
   return (
     <Page title="Sales overview" actions={<><GoBtn to="/app/sales/quotations/new/edit" need="quotation.edit">New quotation</GoBtn><GoBtn to="/app/sales/orders/new/edit" need="order.edit">New order</GoBtn>{q.picker}</>}>
       <G>
-        <Panel title="Lead funnel"><div className="flex gap-2 px-[18px] pt-1 pb-3">{pick('source_id', 'All channels', l.sources)}{pick('segment_id', 'All segments', l.categories)}</div><div className="px-[18px] pb-[18px]"><Bars data={d.funnel} fmt={qty} /></div></Panel>
+        <Panel title="Lead funnel"><div className="px-[18px] pt-1 pb-3"><Segmented value={by} items={[['stage', 'Stage'], ['channel', 'Channel'], ['segment', 'Segment']]} onChange={(v) => set((s) => { v === 'stage' ? s.delete('by') : s.set('by', v); return s }, { replace: true })} /></div>
+          {by === 'stage' ? <><div className="flex gap-2 px-[18px] pb-3">{pick('source_id', 'All channels', l.sources)}{pick('segment_id', 'All segments', l.categories)}</div><div className="px-[18px] pb-[18px]"><Bars data={d.funnel} fmt={qty} /></div></>
+            : d.groups[by].length ? <Items empty="" rows={d.groups[by].map((x: any) => ({ id: x.id ?? 0, a: x.label, b: x.id ? 'Open its funnel' : 'Not filled in on the lead', c: qty(x.value), link: x.id ? `/app/sales${qs({ period: sp.get('period') ?? undefined, [by === 'channel' ? 'source_id' : 'segment_id']: x.id })}` : '' }))} /> : <Note>No lead yet.</Note>}</Panel>
         <Panel title="Follow-up and SLA"><Facts rows={[['Overdue follow-ups', <Link to="/app/sales/followups?overdue=1">{qty(d.follow.late)}</Link>, d.follow.late ? 'bad' : ''], [`High priority, not contacted in ${qty(d.follow.hours)} h`, qty(d.follow.cold), d.follow.cold ? 'bad' : '']]} />
           <Items empty="Every lead and follow-up is on time." rows={[...d.follow.leads.map((x: any) => ({ id: `l${x.id}`, a: x.name, b: `${x.person ?? 'No salesperson'}, came in ${shortDay(x.created_at)}`, s: 'not_contacted', link: x.link })), ...d.follow.activities.map((x: any) => ({ id: `a${x.id}`, a: x.party ?? x.subject, b: `${x.person}, due ${shortDay(x.due_at)}`, s: 'overdue', link: x.link }))].slice(0, 5)} /></Panel>
         <Panel title="Quotation pipeline" side={<All to="/app/sales/quotations" />}><Lines rows={d.quotes.items} /><div className="px-[18px] pb-[18px]"><div className="flex justify-between border-t pt-3 rule"><span className="font-semibold">Conversion rate</span><b className="num">{d.quotes.rate === null ? 'None yet' : `${d.quotes.rate}%`}</b></div></div></Panel>
@@ -37,7 +39,7 @@ export function Sales() {
         <Panel title="Credit and discount gate"><Facts rows={[['Blocked', qty(d.credit.blocked), d.credit.blocked ? 'bad' : ''], ['Near block', qty(d.credit.near), d.credit.near ? 'warn' : ''], ['Collect to release', short(d.credit.release)]]} />
           <Items empty="No customer is near a block." rows={d.credit.customers.map((x: any) => ({ id: x.id, a: x.name, b: Number(x.release) ? `Collect ${short(x.release)} to release` : `Owes ${short(x.owed)}`, s: x.state === 'near' ? 'near_block' : 'blocked', link: x.link }))} />
           {d.credit.offers.length > 0 && <><p className="label px-[18px] pt-1 pb-1">Cash discount ends soon</p><Items rows={d.credit.offers.map((x: any) => ({ id: x.id, a: x.customer, b: `${x.no}, until ${shortDay(x.until)}, saves ${short(x.saves)}`, c: short(x.owed), link: x.link }))} /></>}</Panel>
-        <Panel title="Team targets" className="lg:col-span-2" side={<All to="/app/sales/team" />}><People rows={d.team.people} /><div className="grid gap-6 border-t px-[18px] py-4 rule md:grid-cols-2"><div><p className="label pb-2">By product</p>{d.team.products.length ? <Bars data={d.team.products.slice(0, 4)} /> : <p className="soft">Nothing invoiced yet.</p>}</div><div><p className="label pb-2">By segment</p>{d.team.segments.length ? <Bars data={d.team.segments.slice(0, 4)} /> : <p className="soft">Nothing invoiced yet.</p>}</div></div></Panel>
+        <Panel title="Team targets" className="lg:col-span-2" side={<All to="/app/sales/team" />}><People rows={d.team.people} /><div className="grid gap-6 border-t px-[18px] py-4 rule md:grid-cols-2"><div><p className="label pb-2">By product</p>{d.team.products.length ? <Bars data={d.team.products.slice(0, 4)} /> : <p className="soft">Nothing invoiced yet.</p>}<Against rows={d.team.targets.filter((x: any) => x.product)} /></div><div><p className="label pb-2">By segment</p>{d.team.segments.length ? <Bars data={d.team.segments.slice(0, 4)} /> : <p className="soft">Nothing invoiced yet.</p>}<Against rows={d.team.targets.filter((x: any) => x.segment)} /></div></div></Panel>
         <Panel title="Dealer orders and fulfilment time" side={<All to="/app/sales/dealer-orders" />}><Facts rows={[['Received', qty(d.dealers.received)], ['Not filled yet', qty(d.dealers.waiting)], ['Average time to fill', hours(d.dealers.hours)]]} /><Items empty="No dealer order is waiting." rows={d.dealers.rows.map((x: any) => ({ id: x.id, a: x.customer, b: `${x.no}, waiting ${hours(x.hours)}`, s: x.status, link: x.link }))} /><Note>{PENDING}</Note></Panel>
         <Panel title="Price and demand guidance" className="lg:col-span-2 xl:col-span-3"><PriceTable rows={d.prices} open={setSku} /><Note>Advice only. Sold and trend compare the last 30 days with the 30 before.</Note></Panel>
       </G>
@@ -45,6 +47,8 @@ export function Sales() {
     </Page>
   )
 }
+/** Target against achievement for a product or a segment. */
+const Against = ({ rows }: { rows: any[] }) => (rows.length ? <div className="-mx-[18px] mt-4"><Targets rows={rows.slice(0, 3)} /></div> : <p className="soft mt-3 text-[13.5px]">No target is set here.</p>)
 const PENDING = 'Counted from the moment the order comes in until all of it is dispatched. This definition still needs the client’s confirmation.'
 
 function PriceTable({ rows, open }: { rows: any[]; open: (r: any) => void }) {
@@ -65,14 +69,25 @@ const Period = () => { const [sp, set] = useSearchParams(); return <Segmented va
 function useScreen(path: string) { const [sp] = useSearchParams(), period = sp.get('period') ?? 'month'; return useQuery({ queryKey: ['screen', path, period], queryFn: () => api(`${path}${qs({ period })}`), placeholderData: (p: any) => p }) }
 
 export function Backorders() {
-  const { data: d, error, refetch } = useQuery({ queryKey: ['backorders'], queryFn: () => api('/sales/backorders') }), go = useNavigate(), [all, setAll] = useState('all')
+  const { data: d, error, refetch } = useQuery({ queryKey: ['backorders'], queryFn: () => api('/sales/backorders') }), go = useNavigate(), [all, setAll] = useState('all'), [of, setOf] = useState<any>(null)
   if (!d) return error ? <Failed error={error} retry={refetch} /> : <Loading rows={9} />
   const rows = d.items.filter((x: any) => all === 'all' || !x.request).map((x: any) => ({ ...x, asked: x.request ? `${x.request}, ${words(x.request_status).toLowerCase()}` : 'Not requested', bought: x.purchase ? `${x.purchase}, ${words(x.purchase_status).toLowerCase()}` : '' }))
   return (
     <Page title="Backorder tracker" sub="Order lines without stock, the requisition each one led to, and the purchase order behind it." actions={<Segmented value={all} items={[['all', 'All'], ['none', 'Not requested']]} onChange={setAll} />}>
-      <div className="card overflow-hidden"><Rows rows={rows} onRow={(r) => go(r.link)} empty="No order is waiting for stock." columns={[c('no', 'Order'), c('customer', 'Customer'), c('product', 'Product'), c('qty', 'Ordered', 'qty'), c('reserved', 'Reserved', 'qty'), c('missing', 'Missing', 'qty'), c('incoming', 'Incoming', 'qty'), c('asked', 'Requisition'), c('bought', 'Purchase order'), c('due', 'Expected', 'date')]} /></div>
+      <div className="card overflow-hidden"><Rows rows={rows} onRow={setOf} empty="No order is waiting for stock." columns={[c('no', 'Order'), c('customer', 'Customer'), c('product', 'Product'), c('qty', 'Ordered', 'qty'), c('reserved', 'Reserved', 'qty'), c('missing', 'Missing', 'qty'), c('incoming', 'Incoming', 'qty'), c('asked', 'Requisition'), c('bought', 'Purchase order'), c('due', 'Expected', 'date')]} /></div>
+      <Trail of={of} close={() => setOf(null)} go={go} />
     </Page>
   )
+}
+
+/** Backorder, then its requisition, then the purchase order. Purchase keeps the papers; Sales reads where they stand. */
+function Trail({ of: x, close, go }: { of: any; close: () => void; go: (l: string) => void }) {
+  const steps = x ? [
+    { a: 'Backorder', no: x.no, tag: 'waiting', text: `${qty(x.missing)} of ${qty(x.qty)} missing for ${x.customer}`, on: true },
+    { a: 'Purchase requisition', no: x.request, tag: x.request_status, text: 'Purchase has not been asked yet.', on: !!x.request },
+    { a: 'Purchase order', no: x.purchase, tag: x.purchase_status, text: x.purchase ? (x.due ? `Expected ${shortDay(x.due)}` : 'No date from the supplier yet') : 'Not ordered from a supplier yet.', on: !!x.purchase },
+  ] : []
+  return <Sheet open={!!x} onClose={close} title={x?.product ?? ''} sub="From the order to the supplier" footer={x && <Btn tone="primary" onClick={() => go(x.link)}>Open the order</Btn>}><ol className="grid pt-1">{steps.map((s, i) => <li key={s.a} className="relative pb-5 pl-7 last:pb-0" style={{ opacity: s.on ? 1 : 0.65 }}><span className="absolute top-[5px] left-0 size-3 rounded-full" style={{ background: s.on ? 'var(--line)' : 'var(--mute-bg)' }} />{i < 2 && <span className="absolute top-5 bottom-0 left-[5px] w-0.5" style={{ background: 'var(--rule)' }} />}<span className="soft block text-[13px]">{s.a}</span><span className="flex flex-wrap items-center gap-2"><b className="num font-semibold">{s.no ?? 'None'}</b>{s.on && s.tag && <Tag v={s.tag} />}</span>{(s.a !== 'Purchase requisition' || !s.on) && <span className="soft block text-[13.5px]">{s.text}</span>}</li>)}</ol></Sheet>
 }
 
 export function Team() {

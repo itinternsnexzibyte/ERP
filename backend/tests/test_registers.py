@@ -211,9 +211,9 @@ def d5(w, c, k, other, pid, order, theirs):
     assert not d["gateway"] and len(d["account"]["ageing"]) == 4 and d["payments"][0]["receipt"]
     r = c.c.get(f"/api/dealer/pdf/receipt/{d['payments'][0]['receipt_id']}")
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
-    for path in ("/dealer/price-list", "/dealer/ledger?export=pdf"):
+    for path in ("/dealer/price-list", "/dealer/catalogue", "/dealer/ledger?export=pdf"):
         assert c.c.get("/api" + path).content[:4] == b"%PDF"
-    assert {"price list", "statement"} <= {x["no"] for x in c.get("/dealer/documents", kind="log")["items"]}
+    assert {"price list", "catalogue", "statement"} <= {x["no"] for x in c.get("/dealer/documents", kind="log")["items"]}
     w.stock(pid, 10)
     w.sales_manager.post(f"/orders/{order}/confirm", override_reason="Dealer order")
     g = new(w, "dealer_target", customer_id=k, on_date=T, due_on=T, amount=1000, title="This month")

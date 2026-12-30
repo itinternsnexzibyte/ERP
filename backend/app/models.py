@@ -657,6 +657,7 @@ class SalesTarget(Base, Owned):
     user_id = fk("users.id", True)
     team_id = fk("teams.id", True)
     product_id = fk("products.id", True)
+    category_id = fk("product_categories.id", True)  # a segment
     metric = text(20, null=False, default="revenue")  # revenue, orders, conversions, visits
     starts_on = day(False)
     ends_on = day(False)

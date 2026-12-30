@@ -58,7 +58,7 @@ ROLES = {
     "sales_executive": ("Sales Executive", "own", "/app/sales/me", SELL),
     "field_executive": ("Field Sales Executive", "own", "/app/sales/me", SELL),
     "inside_sales": ("Inside Sales Executive", "own", "/app/sales/me", [p for p in SELL if p != "visit.edit"]),
-    "sales_admin": ("Sales Admin", "all", "/app/sales", SELL + ["lead.assign", "sales.config", "sales.dashboard", "target.manage", "team.manage", "report.sales"]),
+    "sales_admin": ("Sales Coordinator", "all", "/app/sales", SELL + ["lead.assign", "sales.config", "sales.dashboard", "target.manage", "team.manage", "report.sales"]),
     "inventory_manager": ("Inventory Manager", "all", "/app/inventory", I + ["pr.view", "pr.edit", "po.view", "order.view", "supplier.view", "report.inventory"]),
     "warehouse_manager": ("Warehouse Manager", "all", "/app/inventory", [p for p in I if p != "product.edit"] + ["po.view", "order.view", "report.inventory", "invoice.post"]),
     "warehouse_supervisor": ("Warehouse Supervisor", "all", "/app/warehouse", STORE + ["inventory.dashboard", "grn.approve", "dispatch.do", "adjust.edit", "task.manage", "return.edit", "reserve.manage", "po.view", "order.view"]),

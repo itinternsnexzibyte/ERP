@@ -128,6 +128,21 @@ def price_list(ctx: Ctx = use):
     return table_file(f"Price list for {k.name}", cols(("sku", "Code", "text"), ("name", "Product", "text"), ("unit", "Unit", "text"), ("price", "Your price before GST", "money"), ("tax", "GST %", "pct")), lines, "pdf", ctx.company.name)
 
 
+@api.get("/catalogue")
+def catalogue(ctx: Ctx = use):
+    """The product list with photos, at this dealer's own prices. Stock is not in it."""
+    from .export import attach
+    from .product_pdf import MOST, product_pdf
+    k, P, G = me(ctx), m.Product, m.ProductCategory
+    found = ctx.db.execute(select(P, m.ProductUnit.code, G.name).join(m.ProductUnit, m.ProductUnit.id == P.unit_id).outerjoin(G, G.id == P.category_id).where(P.active).order_by(P.name)).all()
+    if not found:
+        fail("There is no product yet.", 404)
+    lines = [dict(id=p.id, sku=p.sku, name=p.name, brand=p.brand, hsn=p.hsn, description=p.description, category=g, unit=u, tax_rate=p.tax_rate, price=price_for(ctx, p, k, 1)) for p, u, g in found]
+    pics = photos.small(ctx.db, [p.id for p, _, _ in found[:MOST] if p.photo])
+    kept(ctx, "catalogue")
+    return attach(product_pdf(ctx.company, lines, pics, "price", buyer=k.name), f"catalogue-{date.today()}.pdf", "application/pdf")
+
+
 @api.get("/schemes")
 def schemes(ctx: Ctx = use):
     k, t, out = me(ctx), date.today(), []
