@@ -67,7 +67,7 @@ i('/dealer', 'Home', 'dashboard', undefined, { end: true }), i('/dealer/ledger',
 
 /** Which department a register belongs to, so that its pages keep that department's menu and colour. */
 const REGISTERS: Record<string, string> = {
-  accounts: 'account cost_centre voucher expense note advance interest period budget commitment einvoice eway itc gst_return tds tds_challan asset asset_care depreciation dispute compliance interco interco_in dealer_payment',
+  accounts: 'account cost_centre voucher expense note advance interest period budget commitment einvoice eway itc gst_return tds tds_challan asset asset_care depreciation dispute compliance interco interco_in dealer_payment online_payment',
   bank: 'bank_account bank_import bank_txn bank_recon cheque settlement loan',
   performance: 'attribution clawback',
   hr: 'employee attendance leave leave_rule shift roster holiday opening candidate interview offer onboarding staff_doc payroll pay_item staff_loan payslip review training',

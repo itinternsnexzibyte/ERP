@@ -211,7 +211,7 @@ def d5(w, c, k, other, pid, order, theirs):
     from app.db import SessionLocal
     d = c.get("/dealer/dashboard")
     assert set(d) - {"name", "code", "alerts", "phone", "voice", "gateway"} == {"account", "orders", "payments", "notes", "targets", "schemes", "products"}
-    assert not d["gateway"] and len(d["account"]["ageing"]) == 5 and d["payments"][0]["receipt"]
+    assert not d["gateway"]["on"] and len(d["account"]["ageing"]) == 5 and d["payments"][0]["receipt"]
     r = c.c.get(f"/api/dealer/pdf/receipt/{d['payments'][0]['receipt_id']}")
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
     for path in ("/dealer/price-list", "/dealer/catalogue", "/dealer/ledger?export=pdf"):

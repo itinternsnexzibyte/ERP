@@ -12,6 +12,7 @@ import logging  # noqa: E402
 import tempfile  # noqa: E402
 
 os.environ["STORAGE_DIR"] = tempfile.mkdtemp()
+os.environ.update({k: "" for k in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET", "BREVO_API_KEY", "META_APP_SECRET")})  # tests never reach a real service
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 import pytest  # noqa: E402

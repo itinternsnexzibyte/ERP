@@ -329,6 +329,18 @@ def next_no(ctx, prefix):
     return f"{prefix}/{year}/{n:05d}"
 
 
+def mend_numbers(db):
+    """Runs at every start. A counter that is behind the numbers already in use would give one out twice, and saving would fail.
+    That happens when the counters were emptied but some records stayed."""
+    from sqlalchemy import text
+    for t in m.Base.metadata.tables.values():
+        for c in {"no", "code", "debit_note_no"} & set(t.c.keys()) if "company_id" in t.c else ():
+            db.execute(text(f"""insert into doc_sequences (company_id, prefix, year, next_no)
+                select company_id, split_part({c}, '/', 1), split_part({c}, '/', 2), max(split_part({c}, '/', 3)::int) + 1 from {t.name}
+                where {c} ~ '^[A-Z]{{1,12}}/[0-9]{{2}}-[0-9]{{2}}/[0-9]{{1,8}}$' group by 1, 2, 3
+                on conflict (company_id, prefix, year) do update set next_no = greatest(doc_sequences.next_no, excluded.next_no)"""))
+
+
 DOCS = {"lead": m.Lead, "opportunity": m.Opportunity, "visit": m.FieldVisit, "quotation": m.Quotation, "order": m.SalesOrder,
         "invoice": m.SalesInvoice, "sales_return": m.SalesReturn, "incentive": m.IncentiveRun, "grn": m.GoodsReceipt, "pick": m.PickingTask,
         "pack": m.PackingRecord, "dispatch": m.DispatchRecord, "transfer": m.StockTransfer, "adjustment": m.StockAdjustment, "count": m.StockAudit,

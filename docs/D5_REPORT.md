@@ -14,7 +14,7 @@ Date: 30 December 2026. States used: working, partial, broken, missing, blocked.
 | Price list, catalogue, purchases, schemes | working | working | `/dealer/price-list`, `/dealer/catalogue`, `/dealer/purchases`, `/dealer/schemes` |
 | Stock shown without numbers | working | working | `test_stock_is_never_a_number` |
 | Own details page, warnings about credit | missing | working | `/dealer/profile`, `/dealer/dashboard` |
-| Online payment gateway | missing | blocked | Needs a payment provider account |
+| Online payment gateway | missing | partial | Built with Razorpay and paid with test keys: `pay_online.py`, `test_pay_online.py`. Real money needs the company's live keys |
 
 ## 2. Already working
 
@@ -30,7 +30,7 @@ My details page, credit left and overdue with warnings, ledger between two dates
 
 ## 5. Blocked by configuration
 
-Online payment (provider account). E-mail to dealers (mail service, see D13 and the quotation e-mail).
+Real online payments (live Razorpay keys). E-mail to dealers (mail service, see D13 and the quotation e-mail).
 
 ## 6. Frontend files
 

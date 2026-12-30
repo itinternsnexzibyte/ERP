@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from . import accounts_api, admin_api, auditor, boards_api, crm, dash_api, dealer_api, docs_api, engine as registers, field_api, inventory_api, jobs, mobile, modules, ops_api, people, portal_api, purchase_api, purchase_desk, quote_mail, reports_api, reports_more, sales_api, sales_desk, stock_desk, workflow  # noqa: F401
+from . import accounts_api, admin_api, auditor, boards_api, crm, dash_api, dealer_api, docs_api, engine as registers, field_api, inventory_api, jobs, mobile, modules, ops_api, pay_online, people, portal_api, purchase_api, purchase_desk, quote_mail, reports_api, reports_more, sales_api, sales_desk, stock_desk, workflow  # noqa: F401
 from . import models as m
 from .core import session_of
 from .db import SessionLocal, engine, settings
@@ -165,7 +165,7 @@ async def refused(_, e):
     return JSONResponse(e.detail if isinstance(e.detail, dict) else {"message": str(e.detail)}, e.status_code)
 
 
-for mod in (admin_api, auditor, crm, people, purchase_desk, stock_desk, sales_desk, mobile, quote_mail, sales_api, field_api, workflow, inventory_api, purchase_api, portal_api, dealer_api, accounts_api, ops_api, boards_api, dash_api, reports_api, docs_api, registers):
+for mod in (admin_api, auditor, crm, people, purchase_desk, stock_desk, sales_desk, mobile, quote_mail, sales_api, field_api, workflow, inventory_api, purchase_api, portal_api, dealer_api, pay_online, accounts_api, ops_api, boards_api, dash_api, reports_api, docs_api, registers):
     app.include_router(mod.api, prefix="/api")
 
 

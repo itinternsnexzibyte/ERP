@@ -16,6 +16,7 @@ from . import neon
 from . import shared
 from .admin_api import ph
 from .catalogue import load
+from .core import mend_numbers
 from .db import BACKEND, SessionLocal, settings
 from .setup import add_user, new_company, sync_access
 
@@ -76,6 +77,7 @@ def main():
             add_user(db, new_company(db, code, name, state), who, mail, "owner", pw)
             if neon.on():
                 print(f"\nNow open {settings.public_url}/login and choose your password for {mail}.\n")
+        mend_numbers(db)  # before the logins, which may need a new number
         shared.sync(db)
         db.commit()
     print("Done.")

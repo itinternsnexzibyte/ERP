@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from sqlalchemy import func, or_, select
 
-from . import docs_api, flows, models as m, photos
+from . import docs_api, flows, models as m, pay_online, photos
 from .core import C, Ctx, ListQ, ON_STATUS, fail, listing, need, notify
 from .dash_api import span
 from .engine import R, find, make
@@ -85,7 +85,7 @@ def dashboard(period: str = "month", ctx: Ctx = use):
     d, times = ledger_of(ctx, k.id), order_times(ctx, k)
     done = [x["hours"] for x in times if x["hours"] is not None]
     credit, say = standing(ctx, k)
-    return dict(name=k.name, code=k.code, alerts=say, phone=ctx.company.phone, voice=False, gateway=False,
+    return dict(name=k.name, code=k.code, alerts=say, phone=ctx.company.phone, voice=False, gateway=pay_online.state(),
                 account=dict(balance=d["balance"], ageing=ageing(ctx, k), last=d["items"][:3], **credit),  # M18, M11, M07
                 orders=dict(rows=times[:4], timed=bool(ctx.setting("dealer_fill_rule")), hours=round(sum(done) / len(done), 1) if done else None),  # M18
                 payments=payments(ctx)["items"][:3],  # M18, M12
@@ -252,7 +252,13 @@ def proof_of(ctx, x):
 
 @api.get("/payments")
 def payments(ctx: Ctx = use):
-    return {"items": [dict(id=x.id, no=x.no, on=x.on_date, amount=x.amount, method=x.data["method"], reference=x.data["reference"], status="pending" if x.status == "submitted" else x.status, proof=proof_of(ctx, x), reason=x.data.get("reason"), receipt=x.data.get("receipt"), receipt_id=ctx.db.scalar(select(m.Receipt.id).where(m.Receipt.company_id == ctx.cid, m.Receipt.no == x.data["receipt"])) if x.data.get("receipt") else None) for x in find(ctx, "dealer_payment", R.customer_id == me(ctx).id, order=R.id.desc(), limit=200)]}
+    """What was sent to Accounts and what was paid online, newest first. An online payment left unfinished is shown for three days."""
+    k = me(ctx)
+    rid = lambda x: ctx.db.scalar(select(m.Receipt.id).where(m.Receipt.company_id == ctx.cid, m.Receipt.no == x.data["receipt"])) if x.data.get("receipt") else None
+    both = [*find(ctx, "dealer_payment", R.customer_id == k.id, limit=200), *find(ctx, "online_payment", R.customer_id == k.id, or_(R.status != "started", R.on_date >= date.today() - timedelta(days=3)), limit=200)]
+    row = lambda x, web: dict(id=x.id, no=x.no, on=x.on_date, amount=x.amount, method="online" if web else x.data["method"], reference=x.data.get("payment_id") or x.data.get("order_id") if web else x.data["reference"], online=web,
+                              status={"submitted": "pending", "started": "not_finished"}.get(x.status, x.status), proof=None if web else proof_of(ctx, x), reason="Test only, no money moved" if x.status == "tested" else x.data.get("reason"), receipt=x.data.get("receipt"), receipt_id=rid(x))
+    return {**pay_online.state(), "items": [row(x, x.kind == "online_payment") for x in sorted(both, key=lambda x: x.id, reverse=True)[:200]]}
 
 
 @api.post("/payments")
@@ -268,6 +274,24 @@ def pay(values: dict = Body(), ctx: Ctx = use):
         fail("Enter the amount you paid.")
     notify(ctx, f"{k.name} says {x.amount:,.2f} was paid", f"Reference {ref}. Check the bank, then verify it.", f"/app/doc/dealer_payment/{x.id}", "warn", perm="receipt.post")
     return {"id": x.id, "status": "pending", "message": "Sent. It is pending until our accounts team has found it in the bank."}
+
+
+@api.post("/pay/order")
+def pay_order(values: dict = Body(), ctx: Ctx = use):
+    """Starts an online payment: an order at Razorpay for the amount, in paise."""
+    return pay_online.start(ctx, me(ctx), values.get("amount"))
+
+
+@api.post("/pay/verify")
+def pay_verify(values: dict = Body(), ctx: Ctx = use):
+    """Checks the signature that the checkout gave, then asks Razorpay about the payment before anything counts."""
+    return pay_online.verify(ctx, me(ctx), values)
+
+
+@api.post("/pay/{id}/check")
+def pay_check(id: int, ctx: Ctx = use):
+    """For a payment that was not finished on the page."""
+    return pay_online.check(ctx, me(ctx), id)
 
 
 def my_payment(ctx, id):

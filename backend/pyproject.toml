@@ -17,6 +17,7 @@ dependencies = [
   "tzdata",
   "httpx>=0.29.0",
   "pyjwt[crypto]>=2.15.1",
+  "razorpay>=2.0.2",
 ]
 [dependency-groups]
 dev = ["pytest", "httpx", "time-machine"]

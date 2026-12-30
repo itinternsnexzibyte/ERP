@@ -17,7 +17,7 @@ AI is frontend only, as agreed: the screens exist and nothing is connected behin
 | M09 | Suppliers and supplier portal | Built | |
 | M10 | Inventory | Built | |
 | M11 | General accounting | Built | |
-| M12 | Banking and payment gateway | Partly | Live bank feed and online payment. Statements are imported |
+| M12 | Banking and payment gateway | Partly | Live bank feed. Statements are imported. Dealers can pay online through Razorpay once its keys are set |
 | M13 | GST, e-invoice, e-way bill | Partly | Link to the government portals. Numbers are typed in |
 | M14 | TDS, income tax, auditor | Built | Returns are filed by a person |
 | M15 | HR and payroll | Built | The field code goes by e-mail or is shown in the app. By SMS it needs an SMS provider |

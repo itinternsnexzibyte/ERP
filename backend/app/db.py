@@ -39,6 +39,9 @@ class settings:
     meta_verify = os.environ.get("META_VERIFY_TOKEN", "").strip()
     meta_token = os.environ.get("META_ACCESS_TOKEN", "").strip()
     meta_version = os.environ.get("META_GRAPH_VERSION", "v23.0").strip()
+    rzp_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()  # online payment by dealers; see pay_online.py
+    rzp_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+    rzp_hook = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()
     demo_password = os.environ.get("DEMO_PASSWORD", "").strip()  # see shared.py
     max_upload_mb = int(os.environ.get("MAX_UPLOAD_MB", "15"))
 

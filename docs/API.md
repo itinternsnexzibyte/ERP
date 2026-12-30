@@ -149,8 +149,11 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/dealer/products` | The catalogue at this dealer's own price. Stock is shown as available or not, never as a count. |
 | POST | `/api/dealer/orders` | Place |
 | GET | `/api/dealer/orders` | Orders |
-| GET | `/api/dealer/payments` | Payments |
+| GET | `/api/dealer/payments` | What was sent to Accounts and what was paid online, newest first. An online payment left unfinished is shown for three days. |
 | POST | `/api/dealer/payments` | Pay |
+| POST | `/api/dealer/pay/order` | Starts an online payment: an order at Razorpay for the amount, in paise. |
+| POST | `/api/dealer/pay/verify` | Checks the signature that the checkout gave, then asks Razorpay about the payment before anything counts. |
+| POST | `/api/dealer/pay/{id}/check` | For a payment that was not finished on the page. |
 | POST | `/api/dealer/payments/{id}/proof` | A picture or PDF of the transfer, for Accounts to look at while the payment is still pending. |
 | GET | `/api/dealer/doc/{kind}/{id}` | Doc |
 | GET | `/api/dealer/pdf/{kind}/{id}` | Paper |
@@ -234,6 +237,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/hooks/meta` | Meta asks once, with the word that was agreed, whether this address is ours. |
 | POST | `/api/hooks/meta` | Facebook and Instagram lead forms, and WhatsApp messages. Unsigned or changed requests are refused. |
+| POST | `/api/hooks/razorpay` | Razorpay reports a payment here, also when the dealer closed the page. Unsigned or changed requests are refused. |
 | POST | `/api/hooks/lead` | A website form posts here with 'Authorization: Bearer <key>'. Each enquiry becomes exactly one lead. |
 
 ## hr

@@ -59,7 +59,7 @@ export function Home() {
       <div className="grid items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <Panel title="My account" side={<More to="/dealer/ledger">Ledger</More>}><p className="px-[18px] pt-1 pb-3"><span className="soft block text-[13px]">{Number(d.account.balance) >= 0 ? 'Outstanding' : 'In your favour'}</span><span className="display num text-[32px]">{money(Math.abs(d.account.balance))}</span></p><Credit c={d.account} /><Ages rows={d.account.ageing} /></Panel>
         <Panel title="Orders" side={<More to="/dealer/orders?tab=history">History</More>}><OrderWays d={d} /><ul>{d.orders.rows.map((x: any) => <Line_ key={x.id} a={x.no} b={`${day(x.on)}${x.hours !== null ? `, filled in ${hours(x.hours)}` : ''}`} c={money(x.total, false)} side={<Tag v={x.status} />} to={`/dealer/doc/order/${x.id}`} />)}</ul>{!d.orders.rows.length && <None>You have not ordered yet.</None>}{d.orders.timed && <p className="soft px-[18px] pt-2 pb-4 text-[13.5px]">Average time to fill an order: <b className="num">{hours(d.orders.hours)}</b></p>}</Panel>
-        <Panel title="Direct payment" side={<More to="/dealer/payments">Payments</More>}><div className="flex flex-wrap items-center gap-3 px-[18px] pt-1 pb-3"><Paid /><span className="soft text-[13px]">Online payment is not set up. Pay by bank or UPI, then send the reference.</span></div><ul>{d.payments.map((x: any) => <Line_ key={x.id} a={money(x.amount)} b={`${x.reference}, ${day(x.on)}`} side={<Tag v={x.status} />} to="/dealer/payments" />)}</ul></Panel>
+        <Panel title="Direct payment" side={<More to="/dealer/payments">Payments</More>}><div className="flex flex-wrap items-center gap-3 px-[18px] pt-1 pb-3"><PayOnline gate={d.gateway} due={d.account.balance} /><Paid /><span className="soft text-[13px]">{!d.gateway.on ? 'Online payment is not set up. Pay by bank or UPI, then send the reference.' : d.gateway.test ? 'Online payment is in test mode.' : 'Or pay by bank and send the reference.'}</span></div><ul>{d.payments.map((x: any) => <Line_ key={x.id} a={money(x.amount)} b={`${x.reference}, ${day(x.on)}`} side={<Tag v={x.status} />} to="/dealer/payments" />)}</ul></Panel>
         <Panel title="Stock position"><Availability /></Panel>
         <Panel title="Credit notes" side={<More to="/dealer/documents?kind=credit_note" />}>{d.notes.length ? <ul className="pb-2">{d.notes.map((x: any) => <Line_ key={x.kind + x.id} a={x.no} b={`${x.reason ?? ''}, ${day(x.on)}`} c={money(x.amount)} side={paper(x.kind, x)} />)}</ul> : <None>No credit note yet.</None>}</Panel>
         <Panel title="Targets vs purchases" side={<More to="/dealer/targets">Details</More>}><Goals rows={d.targets} />{d.schemes.length > 0 && <ul className="pb-2">{d.schemes.map((x: any) => <Line_ key={x.id} a={x.title} b={Number(x.rate) ? `You qualify at ${qty(x.rate)}%, earned ${money(x.earned, false)}` : x.more ? `Buy ${money(x.more, false)} more to qualify` : 'Not reached yet'} to="/dealer/targets" />)}</ul>}</Panel>
@@ -76,6 +76,41 @@ function Paid() {
   const [open, set] = useState(false), client = useQueryClient(), toast = useToast()
   return <><Btn tone="primary" onClick={() => set(true)}>Submit a payment</Btn><FormSheet open={open} onClose={() => set(false)} title="Tell us about a payment" sub="It stays pending until our accounts team finds it in the bank." label="Send" fields={[{ name: 'amount', label: 'Amount', kind: 'number', required: true, half: true }, { name: 'on_date', label: 'Paid on', kind: 'date', value: iso(), required: true, half: true }, { name: 'method', label: 'How', kind: 'select', value: 'bank', required: true, half: true, options: [['bank', 'Bank transfer'], ['upi', 'UPI'], ['cheque', 'Cheque'], ['cash', 'Cash']].map(([value, label]) => ({ value, label })) }, { name: 'reference', label: 'Reference number', required: true, half: true }, { name: 'title', label: 'For which invoices' }, { name: 'file', label: 'Proof, a picture or PDF', kind: 'file', accept: PROOF }]}
     submit={async (v, raw) => { const { file: _, ...body } = v, r = await api('/dealer/payments', body); if (raw.file) await sendProof(r.id, raw.file).catch((e) => toast(`The payment was sent, but not the proof. ${e.message}`, 'bad')); client.invalidateQueries(); return r }} /></>
+}
+/** Razorpay's own checkout, loaded only when someone pays. Card and UPI details go to Razorpay, never through us. */
+const checkout = () => new Promise<void>((ok, no) => {
+  if ((window as any).Razorpay) return ok()
+  const s = document.createElement('script')
+  s.src = 'https://checkout.razorpay.com/v1/checkout.js'
+  s.onload = () => ok()
+  s.onerror = () => { s.remove(); no(new Error('The payment page could not be loaded. Check your internet or ad blocker.')) }
+  document.head.append(s)
+})
+function PayOnline({ gate, due }: { gate?: { on: boolean; test: boolean }; due?: any }) {
+  const [open, set] = useState(false), client = useQueryClient(), toast = useToast()
+  if (!gate?.on) return null
+  const pay = async (v: any) => {
+    await checkout()
+    const o = await api('/dealer/pay/order', { amount: v.amount })
+    let paid = false
+    const box = new (window as any).Razorpay({
+      key: o.key, order_id: o.order_id, amount: o.amount, currency: o.currency, name: o.name, description: o.about, prefill: o.who, theme: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() || undefined },
+      handler: async (r: any) => {
+        paid = true
+        try { const a = await api('/dealer/pay/verify', { razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature }); toast(a.message, a.status === 'started' ? 'bad' : undefined) }
+        catch (e: any) { toast(`${e.message} If money left your account, press Check beside the payment.`, 'bad') }
+        client.invalidateQueries()
+      },
+      modal: { ondismiss: () => { if (!paid) { toast('The payment was not finished.', 'bad'); client.invalidateQueries() } } },
+    })
+    box.on('payment.failed', (r: any) => toast(r.error?.description || 'The payment failed. You can try again.', 'bad'))
+    box.open()
+  }
+  return <><Btn tone="primary" onClick={() => set(true)}>Pay online</Btn><FormSheet open={open} onClose={() => set(false)} title="Pay online" sub={gate.test ? 'Test mode. No real money moves and your account does not change.' : 'UPI, card or net banking. Your receipt is made at once.'} label="Continue" fields={[{ name: 'amount', label: 'Amount in rupees', kind: 'number', required: true, value: Number(due) > 0 ? String(due) : '' }]} submit={pay} /></>
+}
+function CheckPaid({ id }: { id: number }) {
+  const [busy, set] = useState(false), client = useQueryClient(), toast = useToast()
+  return <Btn size="sm" disabled={busy} onClick={async () => { set(true); try { const r = await api(`/dealer/pay/${id}/check`, {}); toast(r.message); client.invalidateQueries() } catch (e: any) { toast(e.message, 'bad') } finally { set(false) } }}>Check</Btn>
 }
 function AddProof({ id }: { id: number }) {
   const [open, set] = useState(false), client = useQueryClient()
@@ -145,7 +180,7 @@ export function Profile() {
 export function Payments() {
   const q = use('payments'), d: any = q.data
   if (!d) return <Wait q={q} />
-  return <Page title="Payment submission" sub="A payment counts once our accounts team has found it in the bank. Then its receipt is here." actions={<Paid />}><div className="card overflow-hidden"><Rows columns={[{ key: 'no', label: 'Number', kind: 'text' }, { key: 'on', label: 'Paid on', kind: 'date' }, { key: 'amount', label: 'Amount', kind: 'money' }, { key: 'method', label: 'How', kind: 'text' }, { key: 'reference', label: 'Reference', kind: 'text' }, { key: 'status', label: 'Status', kind: 'status' }, { key: 'proof', label: 'Proof', kind: 'text' }, { key: 'reason', label: 'Our answer', kind: 'text' }]} rows={d.items} action={(r) => (r.receipt_id ? paper('receipt', { id: r.receipt_id, no: r.receipt }) : r.status === 'pending' ? <AddProof id={r.id} /> : null)} empty="You have not told us about a payment yet." /></div></Page>
+  return <Page title="Payment submission" sub="A payment you tell us about counts once our accounts team has found it in the bank. Then its receipt is here." actions={<><PayOnline gate={d} /><Paid /></>}><div className="card overflow-hidden"><Rows columns={[{ key: 'no', label: 'Number', kind: 'text' }, { key: 'on', label: 'Paid on', kind: 'date' }, { key: 'amount', label: 'Amount', kind: 'money' }, { key: 'method', label: 'How', kind: 'text' }, { key: 'reference', label: 'Reference', kind: 'text' }, { key: 'status', label: 'Status', kind: 'status' }, { key: 'proof', label: 'Proof', kind: 'text' }, { key: 'reason', label: 'Our answer', kind: 'text' }]} rows={d.items} action={(r) => (r.receipt_id ? paper('receipt', { id: r.receipt_id, no: r.receipt }) : r.online ? (r.status === 'not_finished' ? <CheckPaid id={r.id} /> : null) : r.status === 'pending' ? <AddProof id={r.id} /> : null)} empty="You have not told us about a payment yet." /></div></Page>
 }
 export function Targets() {
   const [period, set] = useState('month'), q = useQuery({ queryKey: ['dealer', 'purchases', period], queryFn: () => api(`/dealer/purchases${qs({ period })}`), placeholderData: keepPreviousData }), d: any = q.data

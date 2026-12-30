@@ -39,4 +39,5 @@ services:
       # the sign-in pages to every visitor. Remove it before real work is recorded.
       # Outgoing e-mail, also for quotations to customers: add BREVO_API_KEY and MAIL_FROM. Or SMTP_HOST, SMTP_PORT, SMTP_USER,
       # SMTP_PASSWORD and SMTP_FROM on the service's Environment page.
+      # Online payment by dealers: add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET there.
       # For your own domain, add PUBLIC_URL there too.
