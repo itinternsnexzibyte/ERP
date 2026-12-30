@@ -30,7 +30,7 @@ const SAME: Record<string, Record<string, string>> = {
 const COMMON = ['mine', 'assistant', 'approvals', 'reports', 'notifications', 'account', 'doc']
 
 export function useDesk() {
-  const { me, can } = useSession(), regs = useRegisters(), desk = me && !me.supplier_id && !me.customer_id ? deskOf(me) : '', all = desk === 'owner'
+  const { me, can } = useSession(), regs = useRegisters(), admin = me?.role_key === 'admin', desk = admin ? 'admin' : me && !me.supplier_id && !me.customer_id ? deskOf(me) : '', all = desk === 'owner' || admin  // an administrator opens every dashboard, to look
   const ok = (n?: string[]) => !n?.length || can(...n)
   const spaces: Space[] = !desk ? [] : SPACES.filter((s) => (all ? ok(s.need) : s.key === (desk === 'field' ? 'sales' : desk))).map((s) => {
     const short = SHORT[desk]
@@ -48,7 +48,7 @@ export function useDesk() {
     if (short) {
       if (['doc', 'notifications', 'account', 'approvals'].includes(area) || short.items.some((x) => x.to === path)) return link
       if (SAME[desk]?.[path]) return SAME[desk][path] + rest
-      if (area === 'm') return desk === 'inventory' && list === 'stock_ticket' ? link : null  // opens from its alert
+      if (area === 'm') return desk === 'inventory' && ['stock_ticket', 'brand'].includes(list) ? link : null  // opened from an alert, and from Products
       const at = desk === 'field' ? 'sales' : desk
       return area === at && list && (short.more.includes(list) || (list !== 'me' && short.items.some((x) => x.to.startsWith(`/app/${at}/${list}`)))) ? link : null
     }
@@ -76,4 +76,4 @@ const REPORTS: Record<string, (r: { area: string; key: string }) => boolean> = {
   accounts: (r) => r.area === 'accounts', bank: (r) => r.area === 'bank' || ['bank_book', 'cash_book', 'cash_flow', 'payable_ageing'].includes(r.key),
   make: (r) => r.area === 'make' && !/^(service|job|warranty|amc)/.test(r.key), service: (r) => /^(service|job|warranty|amc)/.test(r.key),
 }
-export const reportFits = (desk: string) => (desk === 'owner' || desk === 'audit' ? () => true : REPORTS[desk] ?? ((r: { area: string; key: string }) => r.area === desk))
+export const reportFits = (desk: string) => (desk === 'owner' || desk === 'admin' || desk === 'audit' ? () => true : REPORTS[desk] ?? ((r: { area: string; key: string }) => r.area === desk))

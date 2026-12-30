@@ -17,7 +17,7 @@ import { DEALER, PORTAL, SHARED, SHORT, spaceOf, type Item } from './nav'
 
 export type Portal = 'supplier' | 'dealer'
 
-const TAB: Record<string, string> = { '/app/sales/me': 'Home', '/app/sales/customers': 'Customer', '/app/mine': 'Attend', '/app/sales/orders/new/edit': 'Order', '/app/sales/share': 'Share', '/app/sales/targets': 'Targets' }
+const TAB: Record<string, string> = { '/app/sales/me': 'Home', '/app/sales/customers': 'Customer', '/app/mine': 'Attend', '/app/m/field_receipt': 'Collect', '/app/sales/orders/new/edit': 'Order', '/app/sales/share': 'Share', '/app/sales/targets': 'Targets' }
 
 function useTheme() {
   const [t, set] = useState(document.documentElement.dataset.theme!)
@@ -119,7 +119,7 @@ export function Shell({ portal }: { portal?: Portal }) {
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind((x) => !x) } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
   const everything = [...spaces.flatMap((s) => s.groups.flatMap((g) => g[1])), ...(portal ? [] : shared)].filter((x) => ok(x.need)).filter((x, n, a) => a.findIndex((y) => y.to === x.to) === n)
 
-  const bar = !portal && desk === 'field' ? SHORT.field.items : null  // the field works on a phone: its six screens stay under the thumb
+  const bar = !portal && desk === 'field' ? SHORT.field.items.filter((x) => x.to !== '/app/sales/targets') : null  // the field works on a phone: six screens stay under the thumb, targets are in the menu
   if (to !== here) return <Navigate to={to ?? me.home} replace />
   const link = (x: Item) => (
     <NavLink key={x.to} to={x.to} end={x.end} className="nav-item">

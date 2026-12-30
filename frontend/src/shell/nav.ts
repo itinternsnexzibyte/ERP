@@ -48,35 +48,36 @@ export const SPACES: Space[] = [
   ] },
 ]
 /** D3, D4, D6 and D7 of the specification have their own short menus: these screens and no others. `more` are pages that open from a panel, not from the menu. */
+const REPORTS_PAGE = i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase'])
 export const SHORT: Record<string, { label: string; items: Item[]; more: string[] }> = {
-  sales: { label: 'Sales Manager', items: [i('/app/sales', 'Dashboard', 'dashboard', undefined, { end: true }), i('/app/sales/pipeline', 'Pipeline board', 'kanban'), i('/app/sales/quotations', 'Quotations', 'file-text'), i('/app/sales/orders', 'Orders', 'shopping-cart'), i('/app/sales/backorders', 'Backorder tracker', 'hourglass'), i('/app/sales/team', 'Team performance', 'trophy'), i('/app/sales/dealer-orders', 'Dealer order desk', 'store')],
+  sales: { label: 'Sales Manager', items: [i('/app/sales', 'Dashboard', 'dashboard', undefined, { end: true }), i('/app/sales/pipeline', 'Pipeline board', 'kanban'), i('/app/sales/quotations', 'Quotations', 'file-text'), i('/app/sales/orders', 'Orders', 'shopping-cart'), i('/app/sales/backorders', 'Backorder tracker', 'hourglass'), i('/app/sales/team', 'Team performance', 'trophy'), i('/app/sales/dealer-orders', 'Dealer order desk', 'store'), REPORTS_PAGE],
     more: ['leads', 'customers', 'followups', 'invoices', 'targets'] },
-  field: { label: 'Field sales', items: [i('/app/sales/me', 'Mobile home', 'calendar', undefined, { end: true }), i('/app/sales/customers', 'Customer 360', 'building'), i('/app/sales/orders/new/edit', 'Quick order', 'shopping-cart'), i('/app/sales/share', 'PDF share centre', 'file-text'), i('/app/mine', 'Attendance', 'calendar-check'), i('/app/sales/targets', 'My targets', 'target')],
+  field: { label: 'Field sales', items: [i('/app/sales/me', 'Mobile home', 'calendar', undefined, { end: true }), i('/app/sales/customers', 'Customer 360', 'building'), i('/app/sales/orders/new/edit', 'Quick order', 'shopping-cart'), i('/app/m/field_receipt', 'Collection entry', 'hand-coins'), i('/app/sales/share', 'PDF share centre', 'file-text'), i('/app/mine', 'Attendance', 'calendar-check'), i('/app/sales/targets', 'My targets', 'target')],
     more: ['leads', 'followups', 'visits', 'estimates', 'quotations', 'orders', 'invoices'] },
-  purchase: { label: 'Purchase', items: [i('/app/purchase', 'Purchase home', 'dashboard', undefined, { end: true }), i('/app/purchase/requisitions', 'Requisition review', 'clipboard-list'), i('/app/purchase/orders/new/edit', 'PO entry', 'shopping-cart', ['po.edit']), i('/app/purchase/grn', 'Goods receipts', 'package-check'), i('/app/purchase/suppliers', 'Suppliers', 'building')],
+  purchase: { label: 'Purchase', items: [i('/app/purchase', 'Purchase home', 'dashboard', undefined, { end: true }), i('/app/purchase/requisitions', 'Requisition review', 'clipboard-list'), i('/app/purchase/orders/new/edit', 'PO entry', 'shopping-cart', ['po.edit']), i('/app/purchase/grn', 'Goods receipts', 'package-check'), i('/app/purchase/suppliers', 'Suppliers', 'building'), REPORTS_PAGE],
     more: ['orders', 'invoices', 'reorder', 'rfqs', 'compare'] },
-  inventory: { label: 'Inventory and warehouse', items: [i('/app/inventory', 'Warehouse home', 'dashboard', undefined, { end: true }), i('/app/inventory/receive', 'Receive goods', 'package-check'), i('/app/inventory/pick', 'Pick and pack', 'list-checks'), i('/app/inventory/dispatch', 'Dispatch', 'send'), i('/app/inventory/counts', 'Count', 'clipboard-check'), i('/app/inventory/ledger', 'Stock ledger', 'scroll')],
+  inventory: { label: 'Inventory and warehouse', items: [i('/app/inventory', 'Warehouse home', 'dashboard', undefined, { end: true }), i('/app/inventory/receive', 'Receive goods', 'package-check'), i('/app/inventory/pick', 'Pick and pack', 'list-checks'), i('/app/inventory/dispatch', 'Dispatch', 'send'), i('/app/inventory/counts', 'Count', 'clipboard-check'), i('/app/inventory/ledger', 'Stock ledger', 'scroll'), REPORTS_PAGE],
     more: ['stock', 'products', 'receipts', 'transfers', 'adjustments', 'dispatches', 'health', 'backorders'] },
 }
 export const SHARED: Item[] = [i('/app/mine', 'Attendance and requests', 'calendar-check'), i('/app/assistant', 'Assistant', 'bot'), i('/app/approvals', 'Approvals', 'stamp', undefined, { badge: 'approvals' }), i('/app/reports', 'Reports', 'bar-chart', ['report.sales', 'report.inventory', 'report.purchase', 'report.accounts', 'report.hr', 'report.make', 'report.marketing', 'report.perf', 'report.bank'])]
 export const PORTAL: Space = { key: 'supplier', label: 'Supplier portal', icon: 'truck', home: '/supplier', need: [], groups: [['', [
-  i('/supplier', 'Overview', 'dashboard', undefined, { end: true }), i('/supplier/products', 'Your products', 'package'), i('/supplier/rfqs', 'Requests to quote', 'file-question'), i('/supplier/orders', 'Purchase orders', 'shopping-cart'), i('/supplier/invoices', 'Invoices', 'receipt-text'), i('/supplier/payments', 'Payments', 'banknote'), i('/supplier/returns', 'Returns', 'undo-2'), i('/supplier/profile', 'Profile and documents', 'building')]]] }
+  i('/supplier', 'Overview', 'dashboard', undefined, { end: true }), i('/supplier/products', 'Your products', 'package'), i('/supplier/rfqs', 'Requests to quote', 'file-question', ['portal.orders']), i('/supplier/orders', 'Purchase orders', 'shopping-cart'), i('/supplier/receipts', 'Goods received', 'package-check'), i('/supplier/invoices', 'Invoices', 'receipt-text', ['portal.money']), i('/supplier/payments', 'Payments', 'banknote', ['portal.money']), i('/supplier/returns', 'Returns', 'undo-2'), i('/supplier/profile', 'Profile and documents', 'building')]]] }
 
 export const DEALER: Space = { key: 'dealer', label: 'Dealer portal', icon: 'store', home: '/dealer', need: [], groups: [['', [
 i('/dealer', 'Home', 'dashboard', undefined, { end: true }), i('/dealer/ledger', 'Ledger and ageing', 'scroll'), i('/dealer/orders', 'Orders', 'shopping-cart'), i('/dealer/payments', 'Payment submission', 'banknote'), i('/dealer/targets', 'Targets and purchases', 'target'), i('/dealer/documents', 'Documents', 'file-text'), i('/dealer/profile', 'My details', 'building')]]] }
 
 /** Which department a register belongs to, so that its pages keep that department's menu and colour. */
 const REGISTERS: Record<string, string> = {
-  accounts: 'account cost_centre voucher expense note advance interest period budget commitment einvoice eway itc gst_return tds tds_challan asset asset_care depreciation dispute compliance interco interco_in dealer_payment online_payment',
+  accounts: 'account cost_centre voucher expense note advance interest period budget commitment einvoice eway itc gst_return tds tds_challan asset asset_care depreciation dispute compliance interco interco_in dealer_payment online_payment credit_change field_receipt',
   bank: 'bank_account bank_import bank_txn bank_recon cheque settlement loan',
   performance: 'attribution clawback',
   hr: 'employee attendance leave leave_rule shift roster holiday opening candidate interview offer onboarding staff_doc payroll pay_item staff_loan payslip review training',
   make: 'work_centre bom plan work_order downtime quality',
   service: 'service_request job_card warranty_rule warranty claim amc amc_visit',
   marketing: 'campaign spend connector source_map event escalation assignment_rule template consent message call_campaign call dnc voice_order alias market_account sku_map market_order market_return market_settlement',
-  sales: 'contract scheme territory route ticket price_change dealer_target',
-  purchase: 'supplier_claim rate_contract',
-  inventory: 'stock_ticket unit_rule tree vehicle trip label',
+  sales: 'contract scheme territory route ticket price_change dealer_target credit_release',
+  purchase: 'supplier_claim rate_contract po_cancel',
+  inventory: 'stock_ticket unit_rule tree vehicle trip label brand',
   owner: 'alert',
   admin: 'workflow workflow_run task automation offline_work report_plan integration api_key access_review backup conflict release incident policy notify_choice',
   audit: 'audit_grant audit_pack finding legal_hold',

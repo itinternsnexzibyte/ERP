@@ -45,6 +45,20 @@ class ProductIn(BaseModel):
     track_expiry: bool = False
     active: bool = True
     attributes: dict[str, str] = {}
+    parent_id: int | None = None
+    variant: str | None = Field(None, max_length=80)
+    warehouse_id: int | None = None
+
+
+def brand_name(ctx, name):
+    """The spelling in the brand list. A new brand joins the list."""
+    from .engine import R, find, make
+    if not name:
+        return None
+    if x := next(iter(find(ctx, "brand", func.lower(R.title) == name.lower(), limit=1)), None):
+        return x.title
+    make(ctx, "brand", title=name)
+    return name
 
 
 def sums(ctx, column):
@@ -69,6 +83,15 @@ def save_product(ctx, p, d):
         fail(f"{clash.name} already uses this SKU or barcode.", 409)
     if p.id and (p.track_batch, p.track_serial, p.unit_id) != (d.track_batch, d.track_serial, d.unit_id) and ctx.db.scalar(select(m.StockLedger.id).where(m.StockLedger.product_id == p.id).limit(1)):
         fail("Unit, batch and serial settings cannot change once the product has stock movements.", 409)
+    data["brand"] = brand_name(ctx, data["brand"])
+    if data["parent_id"]:
+        top = ctx.get(P, data["parent_id"], missing="The main product was not found.")
+        if top.id == p.id or top.parent_id or (p.id and ctx.db.scalar(select(P.id).where(P.parent_id == p.id).limit(1))):
+            fail("Choose a main product. A variant cannot have variants of its own.")
+        if not data["variant"]:
+            fail("Say what makes this variant different, such as its size or colour.", fields={"variant": "This is needed."})
+    if data["warehouse_id"]:
+        ctx.get(W, data["warehouse_id"])
     for k, v in data.items():
         setattr(p, k, v)
     ctx.db.add(p)
@@ -152,6 +175,9 @@ def product_detail(id: int, ctx: Ctx = need("product.view")):
     S = m.StockSerial
     serials = db.execute(select(S.serial_no, S.status, W.name.label("warehouse")).outerjoin(W, W.id == S.warehouse_id).where(S.company_id == ctx.cid, S.product_id == id).order_by(S.id.desc()).limit(100)).all()
     data = {c.key: getattr(p, c.key) for c in P.__table__.columns if see or c.key != "standard_cost"}
+    top = db.get(P, p.parent_id) if p.parent_id else None
+    data |= {"parent": top and top.name, "warehouse": p.warehouse_id and db.scalar(select(W.name).where(W.id == p.warehouse_id)),
+             "variants": [dict(id=v.id, sku=v.sku, name=v.name, variant=v.variant, list_price=v.list_price, free=stock.available(db, ctx.cid, [v.id])[v.id]) for v in db.scalars(select(P).where(P.parent_id == (p.parent_id or p.id), P.id != p.id).order_by(P.variant))]}
     return {**data, "photo": photos.link_of(p), "unit": db.scalar(select(m.ProductUnit.code).where(m.ProductUnit.id == p.unit_id)), "category": db.scalar(select(m.ProductCategory.name).where(m.ProductCategory.id == p.category_id)),
             "balances": [{k: v for k, v in b._mapping.items() if see or k != "value"} for b in bal], "lots": [dict(x._mapping) for x in lots], "moves": [dict(x._mapping) for x in moves],
             "series": series, "serials": [dict(x._mapping) for x in serials], "incoming": stock.incoming(db, ctx.cid, [id], include_draft=False)[id], "can": {"edit": ctx.can("product.edit")}}
@@ -685,6 +711,9 @@ def gate(ctx, k):
         why.append(f"Invoices of {limit:,.0f} or more need an e-way bill number.")
     if inv and ctx.setting("einvoice") and not inv.irn:
         why.append("Record the e-invoice number (IRN) first.")
+    from .controls import dispatch_stop
+    if k.status in ("packed", "held") and (late := dispatch_stop(ctx, ctx.db.get(m.SalesOrder, k.order_id))):
+        why.append(late)
     return inv, why
 
 
@@ -802,14 +831,22 @@ def create_return(id: int, warehouse_id: int = Body(), reason: str = Body(min_le
     r.amount = sum((i.amount for i in r.items), ZERO)
     ctx.db.add(r)
     set_status(ctx, r, "draft")
-    return {"id": r.id, "open": f"/app/doc/sales_return/{r.id}"}
+    ok = submit(ctx, r, r.amount, f"Return on {inv.no}: {reason}"[:300], always=True)
+    return {"id": r.id, "open": f"/app/doc/sales_return/{r.id}", "message": "The return can be posted." if ok else "The return and its credit note wait for approval."}
+
+
+@decision("sales_return")
+def return_decided(ctx, r, ok, reason):
+    set_status(ctx, r, "approved" if ok else "rejected", reason)
+    if ok:
+        notify(ctx, f"{r.no} is approved", "Post it when the goods are in the warehouse.", f"/app/doc/sales_return/{r.id}", perm="grn.post", warehouse_id=r.warehouse_id)
 
 
 @api.post("/sales-returns/{id}/post")
 def post_return(id: int, ctx: Ctx = need("grn.post")):
     r = ctx.get(m.SalesReturn, id, lock=True)
     ctx.check_wh(r.warehouse_id)
-    expect(r, "draft")
+    expect(r, "approved")
     inv = ctx.get(m.SalesInvoice, r.invoice_id, lock=True)
     ref, back, tax = ("sales_return", r.id, r.no), ZERO, ZERO
     for i in sorted(r.items, key=lambda i: i.product_id):

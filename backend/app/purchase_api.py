@@ -28,6 +28,8 @@ def mine(ctx, *cols):
 class SupplierIn(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     gstin: str | None = Field(None, pattern=r"^$|^[0-9]{2}[A-Z0-9]{13}$")
+    pan: str | None = Field(None, pattern=r"^$|^[A-Z]{5}[0-9]{4}[A-Z]$")
+    categories: str | None = Field(None, max_length=300)
     contact: str | None = None
     phone: str | None = None
     email: str | None = Field(None, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -71,9 +73,14 @@ def suppliers(q: ListQ = Depends(), ctx: Ctx = need("supplier.view", "rfq.view",
 
 
 def supplier_twin(ctx, d, id=0):
+    tel = re.sub(r"\D", "", d.phone or "")[-10:]
     tests = [func.lower(S.name) == d.name.strip().lower()] + ([S.gstin == d.gstin] if d.gstin else [])
+    if len(tel) >= 10:
+        tests.append(func.right(func.regexp_replace(S.phone, r"\D", "", "g"), 10) == tel)
+    if d.email:
+        tests.append(func.lower(S.email) == d.email.lower())
     if x := ctx.db.scalar(select(S).where(S.company_id == ctx.cid, S.id != id, or_(*tests))):
-        fail(f"{x.name} ({x.code}) already has this name or GSTIN.", 409)
+        fail(f"{x.name} ({x.code}) already has this name, GSTIN, phone or e-mail.", 409)
 
 
 @api.post("/suppliers")
@@ -716,7 +723,7 @@ def po_decided(ctx, o, ok, reason):
 def amend_po(id: int, lines: list[dict] = Body(), reason: str = Body(min_length=3), expected_on: date | None = Body(None), ctx: Ctx = need("po.edit")):
     """Keep the old version, apply the change, and go through approval again."""
     o = own_po(ctx, id)
-    expect(o, "sent", "clarification", "confirmed", "partially_received")
+    expect(o, "sent", "clarification", "declined", "confirmed", "partially_received")
     if ctx.db.scalar(select(m.GoodsReceipt.id).where(m.GoodsReceipt.po_id == id, m.GoodsReceipt.status.in_(("draft", "inspected", "approved")))):
         fail("A goods receipt is open for this order. Finish it first.", 409)
     snap = {"total": plain(o.total), "expected_on": plain(o.expected_on), "items": [{"product_id": i.product_id, "qty": plain(i.qty), "unit_price": plain(i.unit_price)} for i in o.items]}
@@ -735,7 +742,7 @@ def amend_po(id: int, lines: list[dict] = Body(), reason: str = Body(min_length=
             ri.ordered = max(ri.ordered + n - i.qty, ZERO)
         if price != i.unit_price:
             changed.add(i.id)
-        i.qty, i.unit_price = n, price
+        i.qty, i.unit_price, i.confirmed_qty = n, price, None
     ctx.db.add(m.PurchaseOrderRevision(company_id=ctx.cid, po_id=id, revision=o.revision, reason=reason, snapshot=snap))
     o.revision += 1
     o.expected_on, o.promised_on, o.confirmed_at = expected_on or o.expected_on, None, None
@@ -753,10 +760,30 @@ def amend_po(id: int, lines: list[dict] = Body(), reason: str = Body(min_length=
 @api.post("/purchase-orders/{id}/cancel")
 def cancel_po(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx = need("po.edit")):
     o = own_po(ctx, id)
-    expect(o, "draft", "pending_approval", "approved", "sent", "clarification", "confirmed")
+    cancel_check(ctx, o)
+    if o.status in SEEN_BY_SUPPLIER and not ctx.boss:
+        from .controls import ask_cancel
+        x, done = ask_cancel(ctx, o, reason)
+        if not done:
+            return {"message": f"{x.no} was sent for approval. The order stays open until it is approved."}
+    else:
+        cancel_now(ctx, o, reason)
+    return {"message": "Order cancelled. The requisition can be ordered again." if o.requisition_id else "Order cancelled."}
+
+
+SEEN_BY_SUPPLIER = ("sent", "clarification", "declined", "confirmed")
+
+
+def cancel_check(ctx, o):
+    id = o.id
+    expect(o, "draft", "pending_approval", "approved", *SEEN_BY_SUPPLIER)
     if any(i.received for i in o.items) or ctx.db.scalar(select(m.GoodsReceipt.id).where(m.GoodsReceipt.po_id == id, m.GoodsReceipt.status != "cancelled")):
         fail("Goods have been received on this order. Close it instead.", 409)
-    told = o.status in ("sent", "clarification", "confirmed")
+
+
+def cancel_now(ctx, o, reason):
+    cancel_check(ctx, o)
+    told = o.status in SEEN_BY_SUPPLIER
     withdraw_approvals(ctx, o, reason)
     o.cancel_reason = reason
     set_status(ctx, o, "cancelled", reason)
@@ -770,7 +797,6 @@ def cancel_po(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx = 
         set_status(ctx, pr, "approved", f"{o.no} cancelled")
     if told:
         notify(ctx, f"Purchase order {o.no} was cancelled", reason, f"/supplier/doc/po/{o.id}", "bad", supplier_id=o.supplier_id)
-    return {"message": "Order cancelled. The requisition can be ordered again." if o.requisition_id else "Order cancelled."}
 
 
 @api.post("/purchase-orders/{id}/close")

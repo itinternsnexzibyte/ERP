@@ -106,10 +106,10 @@ function Narrow({ d, sp, set }: { d: any; sp: URLSearchParams; set: any }) {
 }
 
 export function Sessions() {
-  const { data: d, error } = useQuery({ queryKey: ['sessions'], queryFn: () => api('/system/sessions') }), { can } = useSession(), c = useQueryClient(), toast = useToast()
+  const { data: d, error } = useQuery({ queryKey: ['sessions'], queryFn: () => api('/system/sessions') }), { can, me } = useSession(), c = useQueryClient(), toast = useToast()
   const end = async (id: number) => { try { toast((await api(`/system/sessions/${id}`, undefined, 'DELETE')).message); c.invalidateQueries({ queryKey: ['sessions'] }) } catch (e) { toast(problem(e), 'bad') } }
   if (!d) return error ? <Failed error={error} /> : <Loading />
-  return <Page title="Signed-in devices" sub="Everyone who is signed in to this company now."><div className="card overflow-hidden"><Rows columns={[{ key: 'name', label: 'Person', kind: 'person' }, { key: 'created_at', label: 'Signed in', kind: 'datetime' }, { key: 'expires_at', label: 'Until', kind: 'datetime' }, { key: 'ip', label: 'Address', kind: 'text' }, { key: 'agent', label: 'Browser', kind: 'text' }]} rows={d.items} action={(r) => (r.mine ? <span className="soft">This device</span> : can('user.manage') ? <Btn size="sm" onClick={() => end(r.id)}>Sign out</Btn> : null)} /></div></Page>
+  return <Page title="Signed-in devices" sub="Everyone who is signed in to this company now."><div className="card overflow-hidden"><Rows columns={[{ key: 'name', label: 'Person', kind: 'person' }, { key: 'created_at', label: 'Signed in', kind: 'datetime' }, { key: 'expires_at', label: 'Until', kind: 'datetime' }, { key: 'ip', label: 'Address', kind: 'text' }, { key: 'agent', label: 'Browser', kind: 'text' }]} rows={d.items} action={(r) => (r.mine ? <span className="soft">This device</span> : can('user.manage') && !me?.looking ? <Btn size="sm" onClick={() => end(r.id)}>Sign out</Btn> : null)} /></div></Page>
 }
 
 /** The owner's daily report: thirty indicators for one day. */

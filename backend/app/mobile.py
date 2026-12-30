@@ -244,7 +244,7 @@ def performance(ctx: Ctx = need("target.view")):
     goals = ctx.db.scalars(select(T).where(T.company_id == ctx.cid, T.user_id == ctx.uid, T.starts_on <= t, T.ends_on >= t).order_by(T.id)).all()
     for key, name in (("day", "today"), ("month", "month"), ("year", "year")):
         a = span(name)[0]
-        did = {k: sales.achieved(ctx, SimpleNamespace(user_id=ctx.uid, team_id=None, product_id=None, category_id=None, brand=None, customer_id=None, metric=k, starts_on=a, ends_on=t)) for k in ("revenue", "orders", "conversions", "visits")}
+        did = {k: sales.achieved(ctx, SimpleNamespace(user_id=ctx.uid, team_id=None, product_id=None, category_id=None, brand=None, customer_id=None, metric=k, starts_on=a, ends_on=t)) for k in ("revenue", "orders", "conversions", "collection", "visits")}
         mine = [dict(id=g.id, metric=g.metric, target=g.target, achieved=(v := sales.achieved(ctx, g)), pct=r2(v / g.target * 100) if g.target else 0, pace=r2(D((t - g.starts_on).days + 1) / ((g.ends_on - g.starts_on).days + 1) * 100)) for g in goals if length(g) == key]
         out.append(dict(key=key, **{"from": a}, to=t, did=did, targets=mine))
     return {"items": out}

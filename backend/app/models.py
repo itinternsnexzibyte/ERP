@@ -303,6 +303,9 @@ class Product(Base, Stamped):
     track_expiry = flag()
     active = flag(True)
     photo = text(16)  # mark of the picture in product_photos, if there is one
+    parent_id = fk("products.id", True)  # the product this one is a variant of
+    variant = text(80)  # what makes it different: size, colour, finish
+    warehouse_id = fk("warehouses.id", True)  # where it is usually kept
     __table_args__ = (CheckConstraint("purchase_factor > 0", name="factor"), CheckConstraint("tax_rate >= 0 and tax_rate <= 100", name="tax"))
 
 
@@ -317,6 +320,7 @@ class PriceList(Base, Owned):
     __tablename__ = "price_lists"
     name = text(100, null=False)
     customer_category = text(40)
+    customer_id = fk("customers.id", True)  # agreed with this customer only
     starts_on = day()
     ends_on = day()
     active = flag(True)
@@ -390,6 +394,9 @@ class Customer(Base, Owned):
     owner_id = fk("users.id", True)
     active = flag(True)
     notes = long()
+    pan = text(12)
+    territory = text(80, index=True)
+    merged_into_id = fk("customers.id", True)  # this record was emptied into another one
     contacts = lines("CustomerContact", "customer_id")
     addresses = lines("CustomerAddress", "customer_id")
     __table_args__ = (UniqueConstraint("company_id", "code"),)
@@ -447,6 +454,7 @@ class Lead(Base, Owned):
     campaign_id = fk("records.id", True)
     telecaller_id = fk("users.id", True)
     external_id = text(120, index=True)  # the platform's own number of the enquiry
+    gstin = text(20, index=True)
 
 
 class LeadAssignment(Base, Owned):
@@ -1031,6 +1039,8 @@ class Supplier(Base, Owned):
     bank_name = text(100)
     bank_account = text(40)
     bank_ifsc = text(20)
+    pan = text(12)
+    categories = text(300)  # what they supply, in words
     approved = flag()
     preferred = flag()
     active = flag(True)
@@ -1219,6 +1229,7 @@ class PurchaseOrderItem(Base, LineMoney):
     received = num()   # accepted into stock
     rejected = num()
     invoiced = num()
+    confirmed_qty = num(null=True, default=None)  # what the supplier agreed to deliver
     __table_args__ = (CheckConstraint("received >= 0 and invoiced >= 0", name="positive"),)
 
 

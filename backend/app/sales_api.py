@@ -40,6 +40,7 @@ class LeadIn(BaseModel):
     company_name: str | None = None
     phone: str | None = Field(None, max_length=30)
     email: str | None = Field(None, max_length=160, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    gstin: str | None = Field(None, pattern=r"^$|^[0-9]{2}[A-Z0-9]{13}$")
     city: str | None = None
     source_id: int | None = None
     interest: str | None = Field(None, max_length=300)
@@ -56,7 +57,7 @@ class LeadIn(BaseModel):
     force: bool = False
 
 
-def lead_twins(ctx, phone, email, skip=None):
+def lead_twins(ctx, phone, email, skip=None, gstin=None):
     L, K, tel = m.Lead, m.Customer, digits(phone)
     out = []
     for M, kind in ((L, "lead"), (K, "customer")):
@@ -65,9 +66,11 @@ def lead_twins(ctx, phone, email, skip=None):
             tests.append(func.right(func.regexp_replace(M.phone, r"\D", "", "g"), 10) == tel)
         if email:
             tests.append(func.lower(M.email) == email.lower())
+        if gstin:
+            tests.append(M.gstin == gstin)
         if not tests:
             continue
-        for o in ctx.db.scalars(select(M).where(M.company_id == ctx.cid, or_(*tests)).limit(5)):
+        for o in ctx.db.scalars(select(M).where(M.company_id == ctx.cid, or_(*tests), *([M.merged_into_id.is_(None)] if M is K else [])).limit(5)):
             if not (kind == "lead" and o.id == skip):
                 out.append({"kind": kind, "id": o.id, "no": o.no if kind == "lead" else o.code, "name": o.name})
     return out
@@ -83,7 +86,7 @@ def assignee(ctx, user_id):
 def same_person(L):
     Z = aliased(m.Lead)
     tel = lambda c: func.right(func.regexp_replace(c, r"\D", "", "g"), 10)
-    return and_(L.status.not_in(("won", "lost")), select(Z.id).where(Z.company_id == L.company_id, Z.id != L.id, Z.status.not_in(("won", "lost")), or_(tel(Z.phone) == tel(L.phone), func.lower(Z.email) == func.lower(L.email))).exists())
+    return and_(L.status.not_in(("won", "lost")), select(Z.id).where(Z.company_id == L.company_id, Z.id != L.id, Z.status.not_in(("won", "lost")), or_(tel(Z.phone) == tel(L.phone), func.lower(Z.email) == func.lower(L.email), Z.gstin == L.gstin)).exists())
 
 
 @api.get("/leads")
@@ -101,7 +104,7 @@ def leads(q: ListQ = Depends(), ctx: Ctx = need("lead.view")):
 
 
 def new_lead(ctx, d: LeadIn):
-    twins = [] if d.force else lead_twins(ctx, d.phone, d.email)
+    twins = [] if d.force else lead_twins(ctx, d.phone, d.email, gstin=d.gstin)
     if twins:
         fail("This looks like someone you already have.", 409, duplicates=twins)
     if not (d.phone or d.email):
@@ -115,6 +118,9 @@ def new_lead(ctx, d: LeadIn):
         fail("Choose a campaign.")
     if d.telecaller_id:
         assignee(ctx, d.telecaller_id)
+    if not owner:
+        from .flows import assignee as by_rule
+        owner = lead.owner_id = by_rule(ctx, lead)
     ctx.db.add(lead)
     set_status(ctx, lead, "assigned" if owner else "new")
     if owner:
@@ -198,7 +204,7 @@ def lead_detail(id: int, ctx: Ctx = need("lead.view")):
     return {**data, "owner": who.get(lead.owner_id), "source": db.scalar(select(m.LeadSource.name).where(m.LeadSource.id == lead.source_id)),
             "product": db.scalar(select(m.Product.name).where(m.Product.id == lead.product_id)), "steps": LEAD_STEPS,
             "campaign": db.scalar(select(m.Record.title).where(m.Record.id == lead.campaign_id)), "telecaller": who.get(lead.telecaller_id), "money": lead_money(ctx, id),
-            "timeline": sorted(time, key=lambda t: t["at"], reverse=True), "duplicates": lead_twins(ctx, lead.phone, lead.email, id),
+            "timeline": sorted(time, key=lambda t: t["at"], reverse=True), "duplicates": lead_twins(ctx, lead.phone, lead.email, id, lead.gstin),
             "can": {"edit": ctx.can("lead.edit"), "assign": ctx.can("lead.assign"), "convert": ctx.can("lead.edit") and not lead.customer_id and lead.status != "lost"}}
 
 
@@ -275,6 +281,27 @@ class ConvertIn(BaseModel):
     state_code: str = "36"
 
 
+@api.post("/leads/{id}/escalate")
+def escalate(id: int, reason: str = Body(embed=True, min_length=3, max_length=300), ctx: Ctx = need("lead.edit")):
+    """A salesperson asks their manager to step in. The lead becomes high priority and the reason stays on its timeline."""
+    from .jobs import manager_of
+    lead = ctx.get(m.Lead, id, lock=True)
+    ctx.check_owner(lead.owner_id, lead.created_by)
+    crm.may_see(ctx, lead)
+    if lead.status in ("won", "lost"):
+        fail("This lead is already closed.", 409)
+    E, boss = m.EmployeeProfile, manager_of(ctx.db, ctx.cid, ctx.uid)
+    who = [boss] if boss else list(ctx.db.scalars(select(E.user_id).join(m.Role, m.Role.id == E.role_id).where(E.company_id == ctx.cid, E.active, m.Role.key == "sales_manager")))
+    who = [u for u in who if u != ctx.uid]
+    if not who:
+        fail("Nobody is set as your manager. The owner sets this under Users.", 409)
+    lead.priority = "high"
+    ctx.db.add(m.Activity(company_id=ctx.cid, kind="task", subject="Asked the manager for help", outcome=reason, lead_id=id, owner_id=ctx.uid, done_at=now(), status="done", priority="high"))
+    notify(ctx, f"{ctx.user.name} needs help with {lead.name}", reason, f"/app/sales/leads/{id}", "bad", users=who)
+    emit(ctx.db, ctx.cid, "lead", id)
+    return {"message": "Your manager was told."}
+
+
 @api.post("/leads/{id}/convert")
 def convert_lead(id: int, d: ConvertIn, ctx: Ctx = need("lead.edit")):
     """Lead to customer and opportunity. A matching customer is linked, never copied."""
@@ -286,11 +313,11 @@ def convert_lead(id: int, d: ConvertIn, ctx: Ctx = need("lead.edit")):
         fail("This lead has already been converted.", 409)
     if lead.status == "lost":
         fail("Reopen the lead before converting it.")
-    match = d.customer_id or next((t["id"] for t in lead_twins(ctx, lead.phone, lead.email, id) if t["kind"] == "customer"), None)
+    match = d.customer_id or next((t["id"] for t in lead_twins(ctx, lead.phone, lead.email, id, lead.gstin) if t["kind"] == "customer"), None)
     if match:
         customer = ctx.get(m.Customer, match)
     else:
-        customer = m.Customer(company_id=ctx.cid, code=next_no(ctx, "CU"), name=lead.company_name or lead.name, phone=lead.phone, email=lead.email, city=lead.city,
+        customer = m.Customer(company_id=ctx.cid, code=next_no(ctx, "CU"), name=lead.company_name or lead.name, phone=lead.phone, email=lead.email, city=lead.city, gstin=lead.gstin,
                               state_code=d.state_code, owner_id=lead.owner_id or ctx.uid)
         customer.contacts = [m.CustomerContact(name=lead.name, phone=lead.phone, email=lead.email)]
         db.add(customer)
@@ -331,10 +358,12 @@ class CustomerIn(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     category: str | None = None
     gstin: str | None = Field(None, pattern=r"^$|^[0-9]{2}[A-Z0-9]{13}$")
+    pan: str | None = Field(None, pattern=r"^$|^[A-Z]{5}[0-9]{4}[A-Z]$")
     phone: str | None = None
     email: str | None = None
     state_code: str = Field("36", pattern=r"^\d{2}$")
     city: str | None = None
+    territory: str | None = Field(None, max_length=80)
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
     credit_limit: Decimal = Field(Decimal(0), ge=0)
@@ -357,11 +386,11 @@ def customers(q: ListQ = Depends(), ctx: Ctx = need("customer.view", "accounts.v
     K, O = m.Customer, m.SalesOrder
     sold = select(func.coalesce(func.sum(O.total), 0)).where(O.customer_id == K.id, O.status.not_in(("draft", "pending_approval", "cancelled"))).correlate(K).scalar_subquery()
     return listing(ctx, q, "Customers", [
-        C("id", "", K.id, show=False), C("code", "Code", K.code), C("name", "Customer", K.name), C("category", "Category", K.category), C("city", "City", K.city),
+        C("id", "", K.id, show=False), C("code", "Code", K.code), C("name", "Customer", K.name), C("category", "Category", K.category), C("city", "City", K.city), C("territory", "Territory", K.territory),
         C("phone", "Phone", K.phone), C("owner", "Salesperson", Owner.name, "person"), C("ordered", "Ordered", sold, "money", total=True),
         C("outstanding", "Outstanding", balance_of(K.id), "money", total=True), C("active", "Active", K.active, "bool")],
         J(K, (Owner, Owner.id == K.owner_id)), [K.company_id == ctx.cid, *ctx.mine(K.owner_id, K.created_by)], [K.code, K.name, K.phone, K.email, K.gstin, K.city],
-        {"active": K.active, "category": K.category, "owner_id": K.owner_id, "owing": lambda v: balance_of(K.id) > 0})
+        {"active": K.active, "category": K.category, "territory": K.territory, "owner_id": K.owner_id, "owing": lambda v: balance_of(K.id) > 0})
 
 
 def need_mail(k, given=None):
@@ -381,7 +410,7 @@ def save_customer(ctx, k, d):
         tests = [func.lower(m.Customer.name) == d.name.strip().lower()]
         if d.gstin:
             tests.append(m.Customer.gstin == d.gstin)
-        twins = [dict(kind="customer", id=x.id, no=x.code, name=x.name) for x in ctx.db.scalars(select(m.Customer).where(m.Customer.company_id == ctx.cid, m.Customer.id != (k.id or 0), or_(*tests)).limit(5))]
+        twins = [dict(kind="customer", id=x.id, no=x.code, name=x.name) for x in ctx.db.scalars(select(m.Customer).where(m.Customer.company_id == ctx.cid, m.Customer.id != (k.id or 0), m.Customer.merged_into_id.is_(None), or_(*tests)).limit(5))]
         twins += [t for t in lead_twins(ctx, d.phone, d.email) if t["kind"] == "customer" and t["id"] != k.id and t["id"] not in [x["id"] for x in twins]]
         if twins:
             fail("This customer may already exist.", 409, duplicates=twins)
@@ -389,6 +418,10 @@ def save_customer(ctx, k, d):
     data = clean(d, exclude={"force", "contacts", "addresses", "owner_id"})
     if not ctx.can("accounts.view", "sales.dashboard"):  # credit terms need a manager or accounts
         data.pop("credit_limit"), data.pop("payment_days")
+    asked = None
+    if k.id and "credit_limit" in data and not ctx.boss and (data["credit_limit"], data["payment_days"]) != (k.credit_limit, k.payment_days):
+        from .controls import ask_credit  # new terms wait for approval, everything else is saved
+        asked = ask_credit(ctx, k, data.pop("credit_limit"), data.pop("payment_days"))
     for f, v in data.items():
         setattr(k, f, v)
     if d.owner_id and (k.id is None or ctx.can("lead.assign")):
@@ -397,6 +430,7 @@ def save_customer(ctx, k, d):
     k.addresses = [m.CustomerAddress(**x.model_dump()) for x in d.addresses]
     ctx.db.flush()
     emit(ctx.db, ctx.cid, "customer", k.id)
+    return asked
 
 
 @api.post("/customers")
@@ -425,8 +459,20 @@ def set_place(id: int, d: Place, ctx: Ctx = need("customer.edit")):
 def edit_customer(id: int, d: CustomerIn, ctx: Ctx = need("customer.edit")):
     k = ctx.get(m.Customer, id, lock=True)
     ctx.check_owner(k.owner_id, k.created_by)
-    save_customer(ctx, k, d)
-    return {"id": id}
+    asked = save_customer(ctx, k, d)
+    return {"id": id, "message": f"Saved. The new credit terms wait for approval as {asked.no}." if asked else "Saved."}
+
+
+def agreed_prices(ctx, id):
+    """Prices in use today that belong to this customer alone."""
+    X, Y, P, t = m.PriceList, m.PriceListItem, m.Product, date.today()
+    return [dict(r._mapping) for r in ctx.db.execute(select(Y.id, P.sku, P.name, Y.min_qty, Y.price, P.list_price, X.ends_on, X.name.label("list")).join(X, X.id == Y.price_list_id).join(P, P.id == Y.product_id)
+            .where(X.company_id == ctx.cid, X.customer_id == id, X.active, or_(X.starts_on.is_(None), X.starts_on <= t), or_(X.ends_on.is_(None), X.ends_on >= t)).order_by(P.name, Y.min_qty))]
+
+
+def files_of(ctx, entity, id):
+    A = m.Attachment
+    return [dict(r._mapping) for r in ctx.db.execute(select(A.id, A.filename, A.size, A.kind, A.expires_on).where(A.company_id == ctx.cid, A.entity == entity, A.entity_id == id).order_by(A.id.desc()))]
 
 
 @api.get("/customers/{id}")
@@ -453,7 +499,7 @@ def customer_360(id: int, ctx: Ctx = need("customer.view", "accounts.view")):
             "invoices": rows(I, "invoice", "no", "total", "paid", "credited", "invoice_on", "due_on", "status"),
             "receipts": rows(m.Receipt, "receipt", "no", "amount", "received_on", "method"),
             "visits": [{**v, "by": who.get(v.pop("user_id"))} for v in rows(m.FieldVisit, "visit", "no", "planned_at", "status", "outcome", "user_id")],
-            "activities": acts, "can": {"edit": ctx.can("customer.edit"), "quote": ctx.can("quotation.edit"), "visit": ctx.can("visit.edit")}}
+            "activities": acts, "prices": agreed_prices(ctx, id), "files": files_of(ctx, "customer", id), "can": {"edit": ctx.can("customer.edit"), "quote": ctx.can("quotation.edit"), "visit": ctx.can("visit.edit")}}
 
 
 # ---------------------------------------------------------------- pipeline
@@ -715,7 +761,7 @@ def visits(q: ListQ = Depends(), ctx: Ctx = need("visit.view")):
         C("purpose", "Purpose", V.purpose, show=False), C("customer_id", "", V.customer_id, show=False), C("lat", "", K.lat, show=False), C("lng", "", K.lng, show=False),
         C("in_lat", "", V.in_lat, show=False), C("in_lng", "", V.in_lng, show=False), C("route_order", "", V.route_order, show=False), C("distance_m", "", V.distance_m, show=False)],
         J(V, (K, K.id == V.customer_id), (L, L.id == V.lead_id), (Owner, Owner.id == V.user_id)), [V.company_id == ctx.cid, *ctx.mine(V.user_id, V.created_by)],
-        [V.no, K.name, L.name, V.purpose], {"status": V.status, "user_id": V.user_id, "customer_id": V.customer_id}, V.planned_at, "-planned_at")
+        [V.no, K.name, L.name, V.purpose], {"status": V.status, "user_id": V.user_id, "customer_id": V.customer_id, "missed": lambda _: and_(V.status == "planned", func.date(V.planned_at) < date.today())}, V.planned_at, "-planned_at")
 
 
 @api.post("/visits")
@@ -812,11 +858,12 @@ class LineIn(BaseModel):
 
 
 def price_for(ctx, product, customer, quantity):
+    """A price agreed with this customer comes first, then the list for their type, then the list for everyone, then the selling price."""
     L, I = m.PriceList, m.PriceListItem
     today = date.today()
     p = ctx.db.scalar(select(I.price).join(L, L.id == I.price_list_id).where(
-        L.company_id == ctx.cid, L.active, I.product_id == product.id, I.min_qty <= quantity, or_(L.customer_category.is_(None), L.customer_category == (customer.category if customer else None)),
-        or_(L.starts_on.is_(None), L.starts_on <= today), or_(L.ends_on.is_(None), L.ends_on >= today)).order_by(L.customer_category.is_(None), I.min_qty.desc()).limit(1))
+        L.company_id == ctx.cid, L.active, I.product_id == product.id, I.min_qty <= quantity, or_(L.customer_id.is_(None), L.customer_id == (customer.id if customer else None)), or_(L.customer_category.is_(None), L.customer_category == (customer.category if customer else None)),
+        or_(L.starts_on.is_(None), L.starts_on <= today), or_(L.ends_on.is_(None), L.ends_on >= today)).order_by(L.customer_id.is_(None), L.customer_category.is_(None), I.min_qty.desc()).limit(1))
     return product.list_price if p is None else p
 
 
@@ -828,6 +875,10 @@ def price_check(customer_id: int | None = Body(None), warehouse_id: int | None =
     P = {p.id: p for p in ctx.db.scalars(select(m.Product).where(m.Product.id.in_(ids)))}
     here, everywhere = stock.available(ctx.db, ctx.cid, ids, warehouse_id), stock.available(ctx.db, ctx.cid, ids)
     inc = stock.incoming(ctx.db, ctx.cid, ids, warehouse_id, include_draft=False)
+    held, places, B, W = {}, {}, m.StockBalance, m.Warehouse
+    for pid, wid, name, free, kept in ctx.db.execute(select(B.product_id, W.id, W.name, B.on_hand - B.reserved - B.blocked, B.reserved).join(W, W.id == B.warehouse_id).where(B.company_id == ctx.cid, W.active, B.product_id.in_(ids)).order_by(W.name)):
+        places.setdefault(pid, []).append(dict(name=name, free=free))
+        held[pid] = held.get(pid, ZERO) + (kept if warehouse_id in (None, wid) else ZERO)
     out = []
     for l in lines:
         if p := P.get(l.product_id):
@@ -836,7 +887,7 @@ def price_check(customer_id: int | None = Body(None), warehouse_id: int | None =
                 others = ctx.db.scalars(select(m.Product).where(m.Product.category_id == p.category_id, m.Product.id != p.id, m.Product.active).limit(20)).all()
                 free = stock.available(ctx.db, ctx.cid, [o.id for o in others], warehouse_id)
                 alt = [dict(id=o.id, sku=o.sku, name=o.name, free=free[o.id]) for o in others if free[o.id] >= l.qty][:3]
-            out.append(dict(product_id=p.id, name=p.name, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], alternatives=alt))
+            out.append(dict(product_id=p.id, name=p.name, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], reserved=held.get(p.id, ZERO), places=places.get(p.id, []), alternatives=alt))
     return {"lines": out, "credit": credit_state(ctx, customer) if customer else None, "customer": dict(id=customer.id, email=customer.email) if customer else None}
 
 
@@ -1132,22 +1183,32 @@ def quote_to_order(id: int, warehouse_id: int = Body(), deliver_by: date | None 
     return {"id": x.id, "open": f"/app/doc/order/{x.id}"}
 
 
+def credit_stop(ctx, x, k):
+    """Why the credit rule stops this order, or nothing."""
+    cr = credit_state(ctx, k)
+    if cr["blocked"]:
+        return f"{k.name} has {cr['overdue']:,.2f} older than {cr['block_days']} days. Collect that amount to release the order."
+    if k.credit_limit > 0 and cr["outstanding"] + cr["open_orders"] + x.total > k.credit_limit:
+        return f"This order takes {k.name} past the credit limit of {k.credit_limit:,.2f}."
+    return None
+
+
 @api.post("/orders/{id}/confirm")
 def confirm(id: int, override_reason: str | None = Body(None, embed=True), ctx: Ctx = need("order.confirm")):
     x = own_order(ctx, id)
     expect(x, "draft")
     k = ctx.db.get(m.Customer, x.customer_id, with_for_update=True)
-    cr = credit_state(ctx, k)
-    over = k.credit_limit > 0 and cr["outstanding"] + cr["open_orders"] + x.total > k.credit_limit
-    if cr["blocked"] or over:
-        why = (f"{k.name} has {cr['overdue']:,.2f} older than {cr['block_days']} days. Collect that amount to release the order." if cr["blocked"]
-               else f"This order takes {k.name} past the credit limit of {k.credit_limit:,.2f}.")
-        if not (override_reason or "").strip():
+    from .controls import released
+    if why := credit_stop(ctx, x, k):
+        if free := released(ctx, x):
+            x.credit_override_by, x.credit_override_reason = free.data.get("decided_by") or ctx.uid, f"{free.no}: {free.title}"
+        elif not (override_reason or "").strip():
             notify(ctx, f"Credit block: {x.no}", why, f"/app/doc/order/{x.id}", "bad", users=[x.owner_id], perm="sales.dashboard", dedupe=f"credit:{x.id}")
             ctx.db.commit()  # keep the alert although the order is refused
             fail(why, 409, blocked=True, can_override=ctx.can("credit.override"))
-        ctx.require("credit.override")
-        x.credit_override_by, x.credit_override_reason = ctx.uid, override_reason.strip()
+        else:
+            ctx.require("credit.override")
+            x.credit_override_by, x.credit_override_reason = ctx.uid, override_reason.strip()
     auto = submit(ctx, x, ZERO if x.quotation_id else x.max_discount_pct, f"Sales order with {x.max_discount_pct}% discount", x.total)
     return {"message": "Order confirmed." if auto else "Sent for approval because of the discount."}
 
@@ -1229,6 +1290,23 @@ def allocate(id: int, ctx: Ctx = need("reserve.manage", "order.confirm")):
     got = sum((stock.reserve_item(ctx, x, i) for i in sorted(x.items, key=lambda i: i.product_id)), ZERO)
     raise_shortage(ctx, x)
     return {"message": f"{got.normalize():f} more units held." if got else "No free stock yet."}
+
+
+@api.post("/orders/{id}/schedule")
+def schedule(id: int, deliver_by: date = Body(), delivery_slot: str | None = Body(None, max_length=60), reason: str = Body(min_length=3, max_length=300), ctx: Ctx = need("order.edit")):
+    """The day the goods should reach the customer. The warehouse sees the new day at once."""
+    x = own_order(ctx, id)
+    expect(x, "draft", "confirmed", "processing", "partially_dispatched")
+    if deliver_by < date.today():
+        fail("Choose today or a later day.", 422, fields={"deliver_by": "Choose today or a later day."})
+    old, x.deliver_by = x.deliver_by, deliver_by
+    said = f"Delivery moved from {old:%d %b} to {deliver_by:%d %b}" if old and old != deliver_by else f"Delivery on {deliver_by:%d %b}"
+    x.notes = f"{x.notes or ''}\n{said}{f', {delivery_slot}' if delivery_slot else ''}: {reason}".strip()
+    if x.status != "draft":
+        T = m.PickingTask
+        notify(ctx, f"{x.no}: {said}", reason, f"/app/doc/order/{id}", users=[u for u in {x.owner_id, *ctx.db.scalars(select(T.assigned_to).where(T.order_id == id, T.assigned_to.is_not(None)))} if u != ctx.uid])
+    emit(ctx.db, ctx.cid, "order", id)
+    return {"message": f"{said}."}
 
 
 @api.post("/orders/{id}/amend")

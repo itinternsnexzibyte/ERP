@@ -21,10 +21,11 @@ from . import neon
 from . import shared
 from . import engine
 from .access import DOORS, PERMISSIONS, SIGN_UP, opens
-from .core import C, CHOICES, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, may_decide, need, notify, now, session_of
+from .core import C, CHOICES, DOCS, J, SETTINGS, Ctx, ListQ, build_ctx, digest, email, emit, fail, get_db, listing, looks, may_decide, need, notify, now, session_of
 from .db import settings
 from .docs_api import BUILD, VIEW
 
+LOCKED = ("owner", "admin", "supplier", "supplier_sales", "supplier_accounts", "dealer")  # roles whose rights are fixed
 api = APIRouter()
 ph = PasswordHasher()
 DUMMY = ph.hash("not a real password")
@@ -226,7 +227,7 @@ def who(ctx):
     P = m.EmployeeProfile
     places = ctx.db.execute(select(m.Company.id, m.Company.name, m.Company.is_demo, m.Role.name.label("role")).join(P, P.company_id == m.Company.id).join(m.Role, m.Role.id == P.role_id).where(P.user_id == ctx.uid, P.active, m.Company.active).order_by(m.Company.id)).all()
     N, A = m.Notification, m.ApprovalRequest
-    return {"id": ctx.uid, "name": ctx.user.name, "email": ctx.user.email, "role": ctx.role.name, "role_key": ctx.role.key, "home": ctx.role.home, "scope": ctx.role.scope, "permissions": sorted(ctx.perms), "supplier_id": ctx.supplier_id, "customer_id": ctx.profile.customer_id, "must_change_password": ctx.user.must_change_password and not neon.on(), "consent": ctx.profile.location_consent_at is not None,
+    return {"id": ctx.uid, "name": ctx.user.name, "email": ctx.user.email, "role": ctx.role.name, "role_key": ctx.role.key, "home": ctx.role.home, "scope": ctx.role.scope, "permissions": sorted(looks(ctx.perms) if ctx.role.key == "admin" else ctx.perms), "looking": ctx.role.key == "admin", "supplier_id": ctx.supplier_id, "customer_id": ctx.profile.customer_id, "must_change_password": ctx.user.must_change_password and not neon.on(), "consent": ctx.profile.location_consent_at is not None,
             "company": {"id": ctx.cid, "name": ctx.company.name, "demo": ctx.company.is_demo, "state_code": ctx.company.state_code}, "companies": [dict(p._mapping) for p in places],
             "unread": ctx.db.scalar(select(func.count()).select_from(N).where(N.user_id == ctx.uid, N.company_id == ctx.cid, N.read_at.is_(None))),
             "approvals": 0 if ctx.supplier_id or ctx.profile.customer_id else ctx.db.scalar(select(func.count()).select_from(A).where(may_decide(ctx), A.status == "pending"))}
@@ -326,8 +327,9 @@ def lookups(ctx: Ctx = need()):
     sells = {"sales_manager", "team_leader", "sales_executive", "field_executive", "inside_sales", "sales_admin"}
     buys = {"purchase_manager", "purchase_leader", "purchase_executive", "procurement_officer"}
     return {"warehouses": opts(m.Warehouse, "name", m.Warehouse.active, *ctx.in_wh(m.Warehouse.id)), "all_warehouses": opts(m.Warehouse, "name", m.Warehouse.active), "sources": opts(m.LeadSource, "name", m.LeadSource.active), "categories": opts(m.ProductCategory), "units": opts(m.ProductUnit, "code"), "bins": [dict(value=i, label=f"{n}, {c_}") for i, c_, n in db.execute(select(m.WarehouseLocation.id, m.WarehouseLocation.code, m.Warehouse.name).join(m.Warehouse, m.Warehouse.id == m.WarehouseLocation.warehouse_id).where(m.Warehouse.company_id == c, m.WarehouseLocation.active, m.WarehouseLocation.kind == "bin", *ctx.in_wh(m.Warehouse.id)).order_by(m.Warehouse.name, m.WarehouseLocation.code).limit(1000))],
-            "brands": [dict(value=b, label=b) for b in db.scalars(select(m.Product.brand).where(m.Product.brand.is_not(None), m.Product.brand != "").distinct().order_by(m.Product.brand).limit(300))], "departments": opts(m.Department), "teams": opts(m.Team, "name", m.Team.active), "branches": opts(m.Branch),
+            "brands": [dict(value=b, label=b) for b in sorted({*db.scalars(select(m.Product.brand).where(m.Product.brand.is_not(None), m.Product.brand != "").distinct().limit(300)), *db.scalars(select(m.Record.title).where(m.Record.company_id == c, m.Record.kind == "brand", m.Record.status == "active").limit(300))})], "departments": opts(m.Department), "teams": opts(m.Team, "name", m.Team.active), "branches": opts(m.Branch),
             "stages": [dict(value=s.id, label=s.name, kind=s.kind) for s in db.scalars(select(m.PipelineStage).where(m.PipelineStage.company_id == c).order_by(m.PipelineStage.position))], "roles": [r | {"opens": opens(r.pop("home"))} for r in opts(m.Role, home="home")],
+            "territories": [dict(value=t, label=t) for t in ctx.db.scalars(select(m.Record.title).where(m.Record.company_id == ctx.cid, m.Record.kind == "territory", m.Record.status != "inactive").order_by(m.Record.title))],
             "campaigns": [dict(value=i, label=t) for i, t in ctx.db.execute(select(m.Record.id, m.Record.title).where(m.Record.company_id == ctx.cid, m.Record.kind == "campaign").order_by(m.Record.id.desc()).limit(200))] if ctx.can("lead.view") else [], "callers": [dict(value=s.id, label=s.name) for s in staff if s.key == "telecaller"], "staff": [dict(value=s.id, label=s.name, hint=s.role) for s in staff], "sellers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in sells], "buyers": [dict(value=s.id, label=s.name, hint=s.role) for s in staff if s.key in buys], "settings": {k: ctx.setting(k) for k in SETTINGS}}
 
 
@@ -426,7 +428,7 @@ def file_access(ctx, entity, id, write=False):
             return my_po(ctx, id)
         if entity == "rfq":
             return my_rfq(ctx, id)
-        if entity == "supplier_invoice" and ctx.get(m.SupplierInvoice, id).supplier_id == ctx.supplier_id:
+        if entity == "supplier_invoice" and ctx.can("portal.money") and ctx.get(m.SupplierInvoice, id).supplier_id == ctx.supplier_id:
             return
         fail("Not found", 404)
     if entity in engine.REG:
@@ -540,7 +542,7 @@ def put_profile(ctx, user, d):
     role = ctx.db.get(m.Role, d.role_id) or fail("Choose a role.")
     if role.key in ("owner", "admin") and ctx.role.key != "owner" and not ctx.db.scalar(select(E.id).where(E.user_id == user.id, E.company_id == ctx.cid, E.role_id == role.id)):
         fail("Only the owner can give this role.", 403)
-    if (role.key == "supplier") != bool(d.supplier_id):
+    if role.key.startswith("supplier") != bool(d.supplier_id):
         fail("A supplier login needs the Supplier role and a supplier, and nobody else may have one.")
     if (role.key == "dealer") != bool(d.customer_id):
         fail("A dealer login needs the Dealer role and a customer, and nobody else may have one.")
@@ -609,16 +611,20 @@ def reset_user(id: int, ctx: Ctx = need("user.manage")):
 def roles(ctx: Ctx = need("user.manage")):
     used = dict(ctx.db.execute(select(E.role_id, func.count()).where(E.company_id == ctx.cid, E.active).group_by(E.role_id)).all())
     return {"areas": [dict(key=a, items=[dict(key=k, label=v) for k, v in g.items()]) for a, g in PERMISSIONS.items() if a != "portal"],
-            "roles": [dict(id=r.id, key=r.key, name=r.name, scope=r.scope, users=used.get(r.id, 0), permissions=[p.key for p in r.permissions], locked=r.key in ("owner", "admin", "supplier", "dealer")) for r in ctx.db.scalars(select(m.Role).order_by(m.Role.id))]}
+            "roles": [dict(id=r.id, key=r.key, name=r.name, scope=r.scope, users=used.get(r.id, 0), permissions=sorted(looks({p.key for p in r.permissions})) if r.key == "admin" else [p.key for p in r.permissions], locked=r.key in LOCKED) for r in ctx.db.scalars(select(m.Role).order_by(m.Role.id))]}
 
 
 @admin.put("/roles/{id}")
 def edit_role(id: int, permissions: list[str] = Body(), scope: Literal["all", "team", "own"] = Body(), ctx: Ctx = need("user.manage")):
-    if ctx.role.key != "owner":
-        fail("Only the owner can change what a role may do.", 403)
+    if ctx.role.key not in ("owner", "admin"):
+        fail("Only the owner or an administrator can change what a role may do.", 403)
     r = ctx.db.get(m.Role, id) or fail("Not found", 404)
-    if r.key in ("owner", "admin", "supplier", "dealer"):
+    if r.key in LOCKED:
         fail("This role is fixed.")
+    if ctx.role.key == "admin" and r.id == ctx.role.id:
+        fail("You cannot change your own role.", 403)
+    if ctx.role.key == "admin" and {"user.manage", "settings.manage"} & (set(permissions) - {p.key for p in r.permissions}):
+        fail("Only the owner can let a role manage users or settings.", 403)
     r.permissions = list(ctx.db.scalars(select(m.Permission).where(m.Permission.key.in_(permissions), m.Permission.area != "portal")))
     r.scope = scope
     emit(ctx.db, ctx.cid, "role", id)
@@ -795,7 +801,8 @@ def save_stages(stages: list[dict] = Body(embed=True), ctx: Ctx = need("sales.co
 def price_lists(ctx: Ctx = need("sales.config")):
     L = m.PriceList
     names = dict(ctx.db.execute(select(m.Product.id, m.Product.name)).all())
-    return {"items": [dict(id=x.id, name=x.name, customer_category=x.customer_category, starts_on=x.starts_on, ends_on=x.ends_on, active=x.active, items=[dict(product_id=i.product_id, name=names[i.product_id], min_qty=i.min_qty, price=i.price) for i in x.items]) for x in ctx.db.scalars(select(L).where(L.company_id == ctx.cid).order_by(L.name))]}
+    who = dict(ctx.db.execute(select(m.Customer.id, m.Customer.name).join(L, L.customer_id == m.Customer.id).where(L.company_id == ctx.cid)).all())
+    return {"items": [dict(id=x.id, name=x.name, customer_category=x.customer_category, customer_id=x.customer_id, customer=who.get(x.customer_id), starts_on=x.starts_on, ends_on=x.ends_on, active=x.active, items=[dict(product_id=i.product_id, name=names[i.product_id], min_qty=i.min_qty, price=i.price) for i in x.items]) for x in ctx.db.scalars(select(L).where(L.company_id == ctx.cid).order_by(L.name))]}
 
 
 class PriceIn(BaseModel):
@@ -805,9 +812,10 @@ class PriceIn(BaseModel):
 
 
 @admin.post("/price-lists")
-def save_price_list(name: str = Body(min_length=2), customer_category: str | None = Body(None), starts_on: date | None = Body(None), ends_on: date | None = Body(None), active: bool = Body(True), items: list[PriceIn] = Body(min_length=1), id: int | None = Body(None), ctx: Ctx = need("sales.config")):
+def save_price_list(name: str = Body(min_length=2), customer_category: str | None = Body(None), customer_id: int | None = Body(None), starts_on: date | None = Body(None), ends_on: date | None = Body(None), active: bool = Body(True), items: list[PriceIn] = Body(min_length=1), id: int | None = Body(None), ctx: Ctx = need("sales.config")):
     x = ctx.get(m.PriceList, id, lock=True) if id else m.PriceList(company_id=ctx.cid)
     x.name, x.customer_category, x.starts_on, x.ends_on, x.active = name, customer_category or None, starts_on, ends_on, active
+    x.customer_id = ctx.get(m.Customer, customer_id).id if customer_id else None
     if len({(i.product_id, i.min_qty) for i in items}) != len(items):
         fail("The same product and quantity appear twice.")
     x.items.clear()

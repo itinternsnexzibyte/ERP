@@ -265,6 +265,8 @@ def test_returns_both_ways(w):
     inv, _ = ship_order(w, w.order(pid, 4))
     d = w.accountant.doc("invoice", inv)
     back = w.warehouse_supervisor.post(f"/invoices/{inv}/return", warehouse_id=w.wh, reason="Wrong colour", lines=[dict(invoice_item_id=d["lines"][0]["id"], good_qty=1, damaged_qty=1)])["id"]
+    w.stock_controller.post(f"/sales-returns/{back}/post", want=409)  # not before it is approved
+    w.sales_manager.approve("sales_return", back)
     w.stock_controller.post(f"/sales-returns/{back}/post")
     x = w.bal(pid)
     assert (x["on_hand"], x["damaged"]) == (5, 1)

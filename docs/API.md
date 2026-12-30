@@ -54,6 +54,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/approvals/desk` | What else waits for a decision this person may take. Each line opens the record where it is decided. |
 | GET | `/api/approvals` | Approvals |
 | POST | `/api/approvals/{id}/decide` | Decide One |
 
@@ -121,6 +122,9 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | PUT | `/api/customers/{id}/place` | Where the customer is on the map. |
 | PUT | `/api/customers/{id}` | Edit Customer |
 | GET | `/api/customers/{id}` | Customer 360 |
+| POST | `/api/customers/{id}/credit` | Anyone who looks after the customer may ask. The approver decides. |
+| GET | `/api/customers/{id}/merge/{into}` | Merge Look |
+| POST | `/api/customers/{id}/merge` | Everything of this customer goes to the one that stays. The emptied record stays too, switched off, and points at it. |
 
 ## dashboards
 
@@ -292,6 +296,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | PUT | `/api/leads/{id}` | Edit Lead |
 | POST | `/api/leads/assign` | Assign Leads |
 | POST | `/api/leads/{id}/status` | Lead Status |
+| POST | `/api/leads/{id}/escalate` | A salesperson asks their manager to step in. The lead becomes high priority and the reason stays on its timeline. |
 | POST | `/api/leads/{id}/convert` | Lead to customer and opportunity. A matching customer is linked, never copied. |
 
 ## lookups
@@ -357,9 +362,11 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | PUT | `/api/orders/{id}` | Edit Order |
 | POST | `/api/orders/{id}/confirm` | Confirm |
 | POST | `/api/orders/{id}/allocate` | Try again to hold stock for the lines still waiting. |
+| POST | `/api/orders/{id}/schedule` | The day the goods should reach the customer. The warehouse sees the new day at once. |
 | POST | `/api/orders/{id}/amend` | Change quantities on a confirmed order. Never below what is picked, invoiced or dispatched. |
 | POST | `/api/orders/{id}/cancel` | Cancel Order |
 | POST | `/api/orders/{id}/pick` | Create Pick |
+| POST | `/api/orders/{id}/credit-release` | A salesperson asks for an order that the credit rule stopped. |
 
 ## outstanding
 
@@ -388,6 +395,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/api/payments/{id}/advice` | Payment Advice |
 | GET | `/api/payments` | Payments |
 
 ## pdf
@@ -421,7 +429,11 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/portal/rfqs` | Rfqs |
 | POST | `/api/portal/rfqs/{id}/quote` | Quote |
 | POST | `/api/portal/rfqs/{id}/decline` | Decline |
-| POST | `/api/portal/orders/{id}/confirm` | Confirm |
+| POST | `/api/portal/orders/{id}/confirm` | The supplier takes the order: when it comes, and how much of each line. A smaller quantity is told to the buyer, who changes the order. |
+| POST | `/api/portal/orders/{id}/decline` | Refuse Order |
+| POST | `/api/portal/orders/{id}/change` | Asks for other terms. The order changes only when the buyer changes it. |
+| GET | `/api/portal/receipts` | What the warehouse received. Quantities show once the receipt is posted. |
+| GET | `/api/portal/payments/{id}/advice` | Advice |
 | POST | `/api/portal/messages` | Message |
 | POST | `/api/portal/orders/{id}/ship` | Ship |
 | POST | `/api/portal/deliveries/{id}/update` | Update Delivery |
@@ -585,7 +597,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | GET | `/api/sales/parties` | M07: what each customer or dealer owes, by age. A salesperson sees their own customers only. |
 | GET | `/api/sales/pocket` | M17 and M29: what a phone keeps to write an order without internet. One's own customers with their credit, and every product with its price and free stock. |
 | GET | `/api/sales/stock` | M10 and M04: what can be promised now, and the price to quote. To read only. |
-| GET | `/api/sales/stock/{id}` | Sku |
+| GET | `/api/sales/stock/{id}` | One product: picture, description, stock in each warehouse, and the price for everyone or for one customer. |
 | GET | `/api/sales/share` | M06 and M17: papers of this salesperson that can be handed to the customer. |
 | GET | `/api/sales/shared` | The papers this person downloaded or sent, newest first. |
 | GET | `/api/sales/me/performance` | Today, this month and this financial year: what this person did, and the targets set for exactly such a period. |

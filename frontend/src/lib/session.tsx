@@ -6,13 +6,21 @@ import { deskAt } from '../shell/nav'
 import { forget, offlineFor } from './offline'
 
 export interface Me {
-  id: number; name: string; email: string; role: string; role_key: string; home: string; scope: string; permissions: string[]; supplier_id: number | null; customer_id: number | null
+  id: number; name: string; email: string; role: string; role_key: string; home: string; scope: string; permissions: string[]; looking: boolean; supplier_id: number | null; customer_id: number | null
   must_change_password: boolean; consent: boolean; company: { id: number; name: string; demo: boolean; state_code: string }
   companies: { id: number; name: string; role: string; is_demo: boolean }[]; unread: number; approvals: number
 }
 const Ctx = createContext<{ me: Me | null; loading: boolean; can: (...p: string[]) => boolean }>({ me: null, loading: true, can: () => false })
-export const useSession = () => useContext(Ctx)
-export const useMe = () => useContext(Ctx).me!
+/** An administrator looks at everything and works only on these pages. The server keeps to the same list. */
+const WORK = /^\/app\/(admin\/(users|roles|settings|teams|setup)|system\/sessions)(\/|$)/
+const working = new WeakMap<Me, Me>()
+const here = (me: Me | null) => {
+  if (!me?.looking || !WORK.test(location.pathname)) return me
+  if (!working.has(me)) working.set(me, { ...me, looking: false, permissions: [...me.permissions, 'team.manage', 'sales.config', 'product.edit'] })
+  return working.get(me)!
+}
+export const useSession = () => { const s = useContext(Ctx), me = here(s.me); return me === s.me ? s : { ...s, me, can: (...p: string[]) => p.some((x) => me!.permissions.includes(x)) } }
+export const useMe = () => here(useContext(Ctx).me)!
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient()

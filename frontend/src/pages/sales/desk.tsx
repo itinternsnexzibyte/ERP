@@ -6,12 +6,12 @@ import { api, download, qs } from '@/lib/api'
 import { iso, moment, money, qty, right, short, shortDay, time, words, type Col } from '@/lib/format'
 import { nameOf, sendWaiting, useOffline } from '@/lib/offline'
 import { useLookups, useMe, useSession } from '@/lib/session'
-import { Bars, ChartCard } from '@/ui/charts'
-import { useDebounced } from '@/ui/form'
+import { Bars, ChartCard, Trend } from '@/ui/charts'
+import { Picker, useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
 import { Btn, cx, Empty, Failed, Flag, Loading, Page, Panel, problem, Segmented, Sheet, Tag, useToast } from '@/ui/kit'
 import { Rows } from '@/ui/table'
-import { All, Done, Facts, G, hello, Items, Lines, Note, Targets, useDash, Wait } from '../dashboards'
+import { All, Done, Facts, G, hello, Items, Lines, Note, Strip, Targets, useDash, Wait } from '../dashboards'
 import { FormBtn, GoBtn } from '../lists'
 import { usePunch } from './punch'
 
@@ -28,6 +28,7 @@ export function Sales() {
   const part = (keys: string[], show: () => ReactNode) => (keys.some((k) => !d[k]) ? <div className="px-[18px] pt-1 pb-4"><p className="soft pb-2.5">This part could not be read just now.</p><Btn size="sm" onClick={() => q.refetch()}>Try again</Btn></div> : show())
   return (
     <Page title="Sales overview" actions={<><GoBtn to="/app/sales/quotations/new/edit" need="quotation.edit">New quotation</GoBtn><GoBtn to="/app/sales/orders/new/edit" need="order.edit">New order</GoBtn>{q.picker}</>}>
+      {d.glance ? <><Strip items={d.glance.cards} /><div className="mb-4 grid gap-4 lg:grid-cols-3"><ChartCard title="Sales, last 12 months" className={d.glance.companies.length ? 'lg:col-span-2' : 'lg:col-span-3'} data={d.glance.trend} cols={val}><Trend data={d.glance.trend} /></ChartCard>{d.glance.companies.length > 0 && <Panel title="Sales by company"><div className="px-[18px] pb-[18px]"><Bars data={d.glance.companies} /></div></Panel>}</div></> : d.failed?.includes('glance') && <div className="card mb-4">{part(['glance'], () => null)}</div>}
       <G>
         <Panel title="Lead funnel">{part(['funnel', 'groups'], () => <><div className="px-[18px] pt-1 pb-3"><Segmented value={by} items={[['stage', 'Stage'], ['channel', 'Channel'], ['segment', 'Segment']]} onChange={(v) => set((s) => { v === 'stage' ? s.delete('by') : s.set('by', v); return s }, { replace: true })} /></div>
           {by === 'stage' ? <><div className="flex gap-2 px-[18px] pb-3">{pick('source_id', 'All channels', l.sources)}{pick('segment_id', 'All segments', l.categories)}</div><div className="px-[18px] pb-[18px]"><Bars data={d.funnel} fmt={qty} /></div></>
@@ -134,6 +135,7 @@ export function SalesMe() {
   return (
     <Page title={`${hello()}, ${d.name.split(' ')[0]}`} sub={`${left ? `${left} ${left === 1 ? 'visit' : 'visits'}` : 'No visits'} and ${d.todo.length || 'no'} ${d.todo.length === 1 ? 'follow-up' : 'follow-ups'} left today.`} actions={q.picker}>
       {sheets}
+      <Strip items={d.cards} />
       <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <Panel title="My day">
           <div className="mx-[18px] mt-1 mb-2 flex items-center gap-3 rounded-xl p-3" style={{ background: 'var(--sunk)' }}><Icon name="calendar-check" size={18} /><span className="flex-1"><b className="block font-semibold">Attendance</b><span className="soft num text-[13.5px]">{at?.out_at ? `In ${at.in_at}, out ${at.out_at}` : at ? `In at ${at.in_at}` : 'Not marked yet today'}</span></span>{!at?.out_at && <GoBtn to="/app/mine">{at ? 'Mark out' : 'Mark in'}</GoBtn>}</div>
@@ -154,6 +156,7 @@ export function SalesMe() {
         </Panel>
         <Panel title="My performance" side={<All to="/app/sales/targets" />}>
           <Targets rows={d.targets} /><p className="label px-[18px] pb-2">Sales by product</p><div className="px-[18px] pb-4">{d.products.length ? <Bars data={d.products} /> : <p className="soft">Nothing invoiced in this period.</p>}</div>
+          <p className="label px-[18px] pb-2">Sales by customer</p><div className="px-[18px] pb-4">{d.buyers.length ? <Bars data={d.buyers} /> : <p className="soft">Nothing invoiced in this period.</p>}</div>
           <p className="label px-[18px] pb-1">Incentive statement</p><Items empty="No incentive has been worked out yet." rows={d.incentives.map((x: any) => ({ id: x.id, a: x.no, c: money(x.amount), s: x.status, link: `/app/doc/incentive/${x.id}` }))} />
         </Panel>
         <Sync conflicts={d.conflicts} />
@@ -170,15 +173,20 @@ function Parties() {
     {error ? <Note>The list could not be read.</Note> : !data ? <Loading rows={3} /> : !data.items.length ? <Note>No customer of yours matches.</Note> : <ul className="px-2 pb-3">{data.items.map((x: any) => <li key={x.id}><button className="w-full rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)" onClick={() => go(`/app/sales/customers/${x.id}?tab=ledger`)}><span className="flex items-baseline gap-2"><b className="flex-1 truncate font-semibold">{x.name}</b>{x.dealer && <Tag v="Dealer" />}<b className="num">{Number(x.owed) ? short(x.owed) : 'Owes nothing'}</b></span>{Number(x.owed) > 0 && <span className="soft num mt-1 flex flex-wrap gap-x-3 text-[12.5px]">{[['0-15 days', x.a], ['16-30', x.b], ['31-60', x.c], ['Over 60', x.d]].filter(([, v]) => Number(v)).map(([k, v]) => <span key={k}>{k}: {short(v)}</span>)}</span>}</button></li>)}</ul>}</Panel>
 }
 
+const Shot = ({ x, big }: { x: any; big?: boolean }) => <span className={cx('grid shrink-0 place-items-center overflow-hidden rounded-lg', big ? 'h-[190px] w-full' : 'size-11')} style={{ background: 'var(--sunk)' }}>{x.photo ? <img src={`/api/products/${x.photo}`} alt={x.name} loading="lazy" className="h-full w-full bg-white object-contain" /> : <Icon name="package" size={big ? 34 : 18} />}</span>
 function StockPrice() {
-  const [q, set] = useState(''), term = useDebounced(q), [sku, setSku] = useState<any>(null), { data, error } = useQuery({ queryKey: ['stock-price', term], queryFn: () => api(`/sales/stock${qs({ search: term })}`), placeholderData: (p: any) => p })
-  const d = useQuery({ queryKey: ['stock-sku', sku?.id], queryFn: () => api(`/sales/stock/${sku.id}`), enabled: !!sku }).data
-  return <Panel title="Stock and price"><Find value={q} set={set} label="Product or SKU" />
-    {error ? <Note>The list could not be read.</Note> : !data ? <Loading rows={3} /> : !data.items.length ? <Note>No product matches.</Note> : <ul className="px-2 pb-3">{data.items.map((x: any) => <li key={x.id}><button className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)" onClick={() => setSku(x)}><span className="min-w-0 flex-1"><b className="block truncate font-semibold">{x.name}</b><span className="soft num text-[13px]">{x.price ? money(x.price) : 'No price yet'}</span></span><Tag v={Number(x.free) > 0 ? `${qty(x.free)} in stock` : 'Out of stock'} tone={Number(x.free) > 0 ? 'good' : 'bad'} /></button></li>)}</ul>}
+  const l = useLookups(), [cat, setCat] = useState(''), [brand, setBrand] = useState(''), [who, setWho] = useState<any>(null)
+  const [q, set] = useState(''), term = useDebounced(q), [sku, setSku] = useState<any>(null), { data, error } = useQuery({ queryKey: ['stock-price', term, cat, brand], queryFn: () => api(`/sales/stock${qs({ search: term, category_id: cat, brand })}`), placeholderData: (p: any) => p })
+  const d = useQuery({ queryKey: ['stock-sku', sku?.id, who], queryFn: () => api(`/sales/stock/${sku.id}${qs({ customer_id: who })}`), enabled: !!sku }).data
+  return <Panel title="Products, stock and price"><Find value={q} set={set} label="Product, SKU or brand" />
+    <div className="mx-[18px] mb-2 grid grid-cols-2 gap-2"><select className="input input-sm" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{l.categories?.map((x: any) => <option key={x.value} value={x.value}>{x.label}</option>)}</select><select className="input input-sm" aria-label="Brand" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">All brands</option>{l.brands?.map((x: any) => <option key={x.value} value={x.value}>{x.label}</option>)}</select></div>
+    {error ? <Note>The list could not be read.</Note> : !data ? <Loading rows={3} /> : !data.items.length ? <Note>No product matches.</Note> : <ul className="px-2 pb-3">{data.items.map((x: any) => <li key={x.id}><button className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-(--mute-bg)" onClick={() => setSku(x)}><Shot x={x} /><span className="min-w-0 flex-1"><b className="block truncate font-semibold">{x.name}</b><span className="soft num text-[13px]">{x.price ? money(x.price) : 'No price yet'}</span></span><Tag v={Number(x.free) > 0 ? `${qty(x.free)} in stock` : 'Out of stock'} tone={Number(x.free) > 0 ? 'good' : 'bad'} /></button></li>)}</ul>}
     <Sheet open={!!sku} onClose={() => setSku(null)} title={sku?.name ?? ''} sub={sku?.sku}>{!d ? <Loading rows={4} /> : <div className="grid gap-5 pt-1">
+      {d.photo && <Shot x={d} big />}
+      <div><p className="soft text-[14px]">{[d.category, d.brand, d.hsn && `HSN ${d.hsn}`, `GST ${Number(d.tax)}%`].filter(Boolean).join(', ')}</p>{d.description && <p className="pt-1.5 whitespace-pre-line">{d.description}</p>}</div>
       <div><h3 className="pb-1">Stock by warehouse</h3><Rows rows={d.places} empty="None in any warehouse." columns={[c('name', 'Warehouse'), c('free', 'Free', 'qty'), c('reserved', 'Reserved', 'qty')]} />{Number(d.incoming) > 0 && <p className="soft pt-1">{qty(d.incoming)} more on order.</p>}</div>
-      <div><h3 className="pb-1">Approved prices</h3><p className="flex justify-between py-2"><span className="soft">Price today</span><b className="num">{d.price ? money(d.price) : 'Not set'}</b></p>{d.prices.length > 0 && <Rows rows={d.prices.map((x: any) => ({ ...x, group: x.group ?? 'Everyone' }))} columns={[c('name', 'Price list'), c('group', 'For'), c('min_qty', 'From', 'qty'), c('price', 'Price', 'money')]} />}</div>
-      <GoBtn to={`/app/sales/orders/new/edit?product_id=${d.id}`} need="order.edit">Order this product</GoBtn></div>}</Sheet></Panel>
+      <div><h3 className="pb-1">Approved prices</h3><p className="label pb-1.5">Price for a customer</p><Picker kind="customer" value={who} onChange={setWho} placeholder="Everyone" /><p className="flex justify-between py-2"><span className="soft">{d.customer ? `Price for ${d.customer}` : 'Price today'}</span><b className="num">{d.price ? money(d.price) : 'Not set'}</b></p>{d.prices.length > 0 && <Rows rows={d.prices.map((x: any) => ({ ...x, group: x.group ?? 'Everyone' }))} columns={[c('name', 'Price list'), c('group', 'For'), c('min_qty', 'From', 'qty'), c('price', 'Price', 'money')]} />}</div>
+      <GoBtn to={`/app/sales/orders/new/edit?product_id=${d.id}${who ? `&customer_id=${who}` : ''}`} need="order.edit">Order this product</GoBtn></div>}</Sheet></Panel>
 }
 
 function Sync({ conflicts }: { conflicts: any[] }) {
@@ -226,7 +234,7 @@ export function MyResults() {
   const [at, set] = useState('month'), { data, error } = useQuery({ queryKey: ['my-results'], queryFn: () => api('/sales/me/performance') }), x = data?.items.find((i: any) => i.key === at), me = useMe()
   return <Panel title="My results" side={<Segmented value={at} items={[['day', 'Today'], ['month', 'Month'], ['year', 'Financial year']]} onChange={set} />}>
     {!x ? error ? <Note>Your results could not be read.</Note> : <Loading rows={3} /> : <>
-      <dl className="grid grid-cols-2 gap-2 px-[18px] pt-1 pb-3">{[['Sales', money(x.did.revenue)], ['Orders', qty(x.did.orders)], ['Leads won', qty(x.did.conversions)], ['Visits done', qty(x.did.visits)]].map(([a, b]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px]">{a}</dt><dd className="display num mt-1 text-[20px]">{b}</dd></div>)}</dl>
+      <dl className="grid grid-cols-2 gap-2 px-[18px] pt-1 pb-3">{[['Sales', money(x.did.revenue)], ['Orders', qty(x.did.orders)], ['Leads won', qty(x.did.conversions)], ['Visits done', qty(x.did.visits)], ['Collected', money(x.did.collection)]].map(([a, b]) => <div key={a} className="rounded-xl px-3 py-2.5" style={{ background: 'var(--sunk)' }}><dt className="soft text-[12.5px]">{a}</dt><dd className="display num mt-1 text-[20px]">{b}</dd></div>)}</dl>
       {x.targets.length ? <Targets rows={x.targets.map((t: any) => ({ ...t, who: me.name, kind: 'person' }))} /> : <Note>{{ day: 'No target is set for today.', month: 'No monthly target is set.', year: 'No target is set for the financial year.' }[at]}</Note>}</>}
   </Panel>
 }

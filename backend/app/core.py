@@ -131,6 +131,7 @@ class Ctx:
     years: list = None  # the stretches of days an auditor may see. None: no such limit
     parts: set = None
     grant: Any = None
+    looking: bool = False  # an administrator sees every page and changes only users, roles, teams and settings
 
     def in_years(self, d):
         return self.years is None or any(a <= d <= b for a, b in self.years)
@@ -164,7 +165,7 @@ class Ctx:
         return any(p in self.perms for p in perms)
 
     def require(self, *perms):
-        if not self.can(*perms):
+        if not self.looking and not self.can(*perms):  # a change never gets this far for someone who only looks
             fail("Your role does not allow this.", 403)
 
     def setting(self, key):
@@ -249,12 +250,28 @@ def current(request: Request, db: Db = Depends(get_db, scope="function"), erp_se
     if ctx.role.key == "auditor":
         from .auditor import gate
         gate(ctx, request)
+    if ctx.role.key == "admin":
+        change = request.method not in ("GET", "HEAD", "OPTIONS")
+        if change and ADMIN_WORK.fullmatch(request.url.path):
+            return ctx  # the one place where an administrator works; each address still checks its own right
+        if change and not request.url.path.startswith(OWN_LOGIN):
+            fail("An administrator can look at this but not change it. Users, roles, teams and settings are yours to change.", 403)
+        ctx.looking, ctx.perms = True, looks(ctx.perms)
     return ctx
+
+
+ADMIN_WORK = re.compile(r"/api/(admin/(users|roles|settings|approval-rules|teams|lists|stages)(/[\w-]+)*|system/sessions/\d+)")
+OWN_LOGIN = ("/api/auth/", "/api/notifications/read")  # signing out, one's own password, and messages one has read
+
+
+def looks(perms):
+    """What is left of these rights for someone who only looks. The last two open the pages about people and rules."""
+    return {p for p in perms if p.endswith((".view", ".dashboard")) or p.startswith("report.") or p in ("stock.cost", "user.manage", "settings.manage")}
 
 
 def need(*perms):
     def dep(ctx: Ctx = Depends(current)):
-        if perms and not ctx.can(*perms):
+        if perms and not ctx.looking and not ctx.can(*perms):
             fail("Your role does not allow this.", 403)
         return ctx
     return Depends(dep)
@@ -265,6 +282,7 @@ CHOICES = {"roi_basis": {"": "Not decided yet", "collected": "Money collected", 
 # key: (default, label, help, kind)
 SETTINGS = {
     "credit_block_days": (30, "Block new orders when an invoice is this many days past its date", "Client rule. Set 0 to switch the block off.", "number"),
+    "credit_block_dispatch": (True, "Hold back dispatch for the same reason", "A confirmed order of a late customer leaves only when the amount is paid or a release is approved.", "bool"),
     "cash_discount_pct": (3, "Cash discount %", "Given only on a receipt inside the window below.", "number"),
     "cash_discount_days": (15, "Cash discount window, in days from the invoice date", "", "number"),
     "invoice_before_dispatch": (True, "Tax invoice needed before goods leave", "Client rule: no invoice, no dispatch.", "bool"),
@@ -296,6 +314,7 @@ SETTINGS = {
     "lead_medium_days": (60, "Medium priority when needed within, days", "Later than this is low priority.", "number"),
     "roi_basis": ("", "Return of a campaign is measured on", "Return = (this amount - approved spend) / approved spend. Nothing is shown until you choose.", "choice"),
     "pack_days": (7, "Days an audit pack can be downloaded", "Then the file is deleted.", "number"),
+    "supplier_score": (True, "Suppliers see how they are doing", "Their own on-time, quality and answer figures on the supplier portal. Off: only Purchase sees them.", "bool"),
     "device_binding": (False, "Field sales staff can use one phone only", "The first phone they sign in with becomes theirs. An administrator releases it before another one works.", "bool"),
     "field_code": (True, "One-time code needed to mark attendance in the field", "It goes to the person's e-mail when e-mail is connected, and is shown in the app until then.", "bool"),
     "office_lat": (0, "Office latitude", "Set both to check that people are at the office when they mark attendance.", "number"),
@@ -375,6 +394,10 @@ def expect(doc, *allowed):
         fail(f"This is already {doc.status.replace('_', ' ')}. Refresh to see the latest.", 409)
 
 
+# Which people at a supplier hear about what, by the page the message opens
+SUPPLIER_NEWS = (("/supplier/payments", "portal.money"), ("/doc/supplier_invoice", "portal.money"), ("/doc/rfq", "portal.orders"), ("/supplier/profile", "portal.profile"))
+
+
 def notify(ctx_or_db, title, body="", link=None, tone="info", users=(), perm=None, supplier_id=None, warehouse_id=None, dedupe=None, company_id=None):
     """Notify named people, everyone holding a permission, or everyone at a supplier."""
     db = ctx_or_db.db if isinstance(ctx_or_db, Ctx) else ctx_or_db
@@ -386,7 +409,10 @@ def notify(ctx_or_db, title, body="", link=None, tone="info", users=(), perm=Non
              .where(P.company_id == cid, P.active, m.Permission.key == perm, m.Role.key.not_in(("owner", "admin"))))
         ids |= {u for u, wh in db.execute(q) if not wh or warehouse_id is None or warehouse_id in wh}
     if supplier_id:
-        ids |= set(db.scalars(select(P.user_id).where(P.company_id == cid, P.supplier_id == supplier_id, P.active)))
+        X, Z = m.RolePermission, m.Permission
+        q = select(P.user_id).where(P.company_id == cid, P.supplier_id == supplier_id, P.active)
+        area = next((k for part, k in SUPPLIER_NEWS if part in (link or "")), None)
+        ids |= set(db.scalars(q.where(P.role_id.in_(select(X.role_id).join(Z, Z.id == X.permission_id).where(Z.key == area))) if area else q))
     if dedupe:
         ids -= set(db.scalars(select(m.Notification.user_id).where(m.Notification.company_id == cid, m.Notification.dedupe == dedupe)))
     if ids and tone == "info":  # people can mute ordinary messages, never warnings
@@ -504,7 +530,7 @@ def F(name, label, kind="text", **kw):
 
 
 def act(ctx, key, label, path, when=True, perm=None, tone="default", fields=None, confirm=None, icon=None, body=None):
-    if not when or (perm and not ctx.can(*([perm] if isinstance(perm, str) else perm))):
+    if not when or ctx.looking or (perm and not ctx.can(*([perm] if isinstance(perm, str) else perm))):
         return None
     return {"key": key, "label": label, "path": path, "tone": tone, "fields": fields or [], "confirm": confirm, "icon": icon, "body": body}
 

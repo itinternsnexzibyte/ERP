@@ -73,7 +73,7 @@ def document_pdf(company, d, party=None, signed=None):
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=17 * mm, title=d["no"], author=company.name)
     W = doc.width
-    name = "Debit note" if d["title"].startswith("Debit note") else NAMES.get(d["type"]) or engine.REG[d["type"]].one
+    name = "Debit note" if d["title"].startswith("Debit note") else "Payment advice" if d["type"] == "payment" else NAMES.get(d["type"]) or engine.REG[d["type"]].one
     left = [P(company.name, 14, bold=True), P(company.address or "", 8, SOFT), P(f"GSTIN {company.gstin}" if company.gstin else "", 8, SOFT)]
     right = [P(name, 15, bold=True, align=2), P(d["no"], 9.5, SOFT, align=2), P(d["status"].replace("_", " ").capitalize(), 8.5, SOFT, align=2)]
     out = [Table([[left, right]], colWidths=[W * .58, W * .42], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 1, INK), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]), Spacer(1, 5 * mm)]
@@ -96,6 +96,15 @@ def document_pdf(company, d, party=None, signed=None):
         out += [Spacer(1, 16 * mm), KeepTogether(Table([["", [P("Authorised signature", 8, SOFT, align=2), P(f"For {company.name}", 8, SOFT, align=2)]]], colWidths=[W * .6, W * .4]))]
     if signed:
         out += [Spacer(1, 6 * mm), KeepTogether([P("Signed by the customer", 8, SOFT), signature(signed[0]), P(f"{signed[1]:%d %B %Y}", 8, SOFT)])]
+    if d.get("qr"):
+        from reportlab.graphics.barcode.qr import QrCodeWidget
+        from reportlab.graphics.shapes import Drawing
+        w = QrCodeWidget(d["qr"], barLevel="M")
+        x0, y0, x1, y1 = w.getBounds()
+        side = 38 * mm
+        box = Drawing(side, side, transform=[side / (x1 - x0), 0, 0, side / (y1 - y0), 0, 0])
+        box.add(w)
+        out += [Spacer(1, 6 * mm), KeepTogether([P("Signed QR code of the e-invoice", 8, SOFT), box])]
     if d["type"] == "estimate":
         out += [Spacer(1, 5 * mm), P("This is an estimate, not a quotation or an order. Prices are confirmed in the quotation.", 8, SOFT)]
     note = f"{company.name} | {name} {d['no']}" + (" | DEMO COMPANY, NOT A VALID DOCUMENT" if company.is_demo else "")

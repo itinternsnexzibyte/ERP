@@ -111,6 +111,7 @@ def test_goods_that_come_back_are_only_proposed(s):
     from app.jobs import run_sweep
     line = s.accountant.doc("invoice", s.i1)["lines"][0]["id"]
     back = s.warehouse_supervisor.post(f"/invoices/{s.i1}/return", warehouse_id=s.wh, reason="Wrong colour", lines=[dict(invoice_item_id=line, good_qty=1)])["id"]
+    s.sales_manager.approve("sales_return", back)
     s.stock_controller.post(f"/sales-returns/{back}/post")
     run_sweep()
     run_sweep()

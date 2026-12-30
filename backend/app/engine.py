@@ -171,14 +171,14 @@ def reg(ctx, kind, edit=False):
         fail("Not found", 404)
     if edit:
         ctx.require(s.edit)
-    elif not ctx.can(s.view, s.edit) and not s.own and not s.shared:
+    elif not ctx.looking and not ctx.can(s.view, s.edit) and not s.own and not s.shared:
         fail("Your role does not allow this.", 403)
     return s
 
 
 def mine_only(ctx, s):
     """In personal registers (leave, punches, expenses) people without the department's permission see their own rows."""
-    return (s.own or s.shared) and not ctx.can(s.view, s.edit)
+    return (s.own or s.shared) and not ctx.looking and not ctx.can(s.view, s.edit)
 
 
 def crew(ctx):
@@ -264,7 +264,7 @@ def rows(kind: str, q: ListQ = Depends(), ctx: Ctx = need()):
             filters[f.name] = col_of(f)
     out = listing(ctx, q, s.many, cols, J(R, *joins), where, search, filters, func.coalesce(R.on_date, func.date(R.created_at)))
     if isinstance(out, dict):
-        out["module"] = dict(key=kind, one=s.one, many=s.many, help=s.help, area=s.area, icon=s.icon, can_add=s.make and (ctx.can(s.edit) or s.own is True), statuses=statuses(s),
+        out["module"] = dict(key=kind, one=s.one, many=s.many, help=s.help, area=s.area, icon=s.icon, can_add=s.make and not ctx.looking and (ctx.can(s.edit) or s.own is True), statuses=statuses(s),
                              filters=[dict(key=f.name, label=f.label, options=[dict(value=o, label=o.replace("_", " ").capitalize() if o.islower() else o) for o in f.options]) for f in s.fields if f.kind == "select" and not f.real and f.name in s.cols])
     return out
 

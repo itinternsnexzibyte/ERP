@@ -120,11 +120,11 @@ def call_done(ctx, x):
         ctx.db.add(m.CollectionFollowup(company_id=ctx.cid, customer_id=k.id, owner_id=k.owner_id or ctx.uid, channel="call", notes=(x.data.get("notes") or "Promised on a call")[:500], promise_on=date.fromisoformat(x.data["promise_on"]), promise_amount=r2(x.data.get("promise_amount")) or None, status="open"))
 
 
-def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, source="Website", campaign=None, remarks=None, external_id=None, urgency=None):
-    """One lead per phone or e-mail while it is still open. Returns (lead, whether it is new)."""
+def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, source="Website", campaign=None, remarks=None, external_id=None, urgency=None, gstin=None):
+    """One lead per phone, e-mail or GSTIN while it is still open. Returns (lead, whether it is new)."""
     L = m.Lead
     from .crm import place, priority_for
-    same = [t for t in (func.right(func.regexp_replace(L.phone, r"\D", "", "g"), 10) == phone_of(phone)[-10:] if len(phone_of(phone)) >= 7 else None, func.lower(L.email) == email.lower() if email else None) if t is not None] or fail("A phone number or an e-mail address is needed.")
+    same = [t for t in (func.right(func.regexp_replace(L.phone, r"\D", "", "g"), 10) == phone_of(phone)[-10:] if len(phone_of(phone)) >= 7 else None, func.lower(L.email) == email.lower() if email else None, L.gstin == gstin if gstin else None) if t is not None] or fail("A phone number or an e-mail address is needed.")
     old = ctx.db.scalar(select(L).where(L.company_id == ctx.cid, L.status.not_in(("won", "lost")), or_(*same)).limit(1))
     if old:
         old.remarks = f"{old.remarks or ''}\n{date.today():%d %b}: asked again through {source}. {remarks or interest or ''}".strip()
@@ -134,7 +134,7 @@ def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, so
     s = ctx.db.scalar(select(S).where(S.company_id == ctx.cid, func.lower(S.name) == source.lower())) or S(company_id=ctx.cid, name=source[:80])
     ctx.db.add(s)
     ctx.db.flush()
-    x = L(company_id=ctx.cid, no=next_no(ctx, "LD"), name=name[:200], phone=phone, email=email, city=city, interest=(interest or "")[:300] or None, source_id=s.id, status="new", urgency=urgency, priority=priority_for(ctx, urgency) or "medium", expected_value=ZERO, external_id=external_id, remarks=" ".join(filter(None, (remarks, f"Campaign: {campaign}" if campaign else None))) or None)
+    x = L(company_id=ctx.cid, no=next_no(ctx, "LD"), name=name[:200], phone=phone, email=email, gstin=gstin, city=city, interest=(interest or "")[:300] or None, source_id=s.id, status="new", urgency=urgency, priority=priority_for(ctx, urgency) or "medium", expected_value=ZERO, external_id=external_id, remarks=" ".join(filter(None, (remarks, f"Campaign: {campaign}" if campaign else None))) or None)
     place(ctx, x, source, campaign)
     x.owner_id = x.owner_id or assignee(ctx, x)
     ctx.db.add(x)
@@ -147,9 +147,14 @@ def capture_lead(ctx, name, phone=None, email=None, city=None, interest=None, so
 def assignee(ctx, lead):
     """First matching rule wins. Several people on a rule take turns by who has the fewest open leads."""
     text = f"{lead.interest or ''} {lead.remarks or ''}".lower()
+    G, S = m.ProductCategory, m.LeadSource
+    segment = ctx.db.scalar(select(G.name).join(m.Product, m.Product.category_id == G.id).where(m.Product.id == lead.product_id)) if lead.product_id else None
+    source = (ctx.db.scalar(select(S.name).where(S.id == lead.source_id)) or "").lower() if lead.source_id else ""
     for r in find(ctx, "assignment_rule", R.status == "active", order=R.qty):
         d = r.data
         if (d.get("word") and not any(w.strip().lower() in text for w in d["word"].split(",") if w.strip())) or (d.get("city") and d["city"].lower() != (lead.city or "").lower()):
+            continue
+        if (r.product_id and r.product_id != lead.product_id) or (d.get("segment") and d["segment"] != segment) or (d.get("source") and d["source"].lower() != source):
             continue
         ids = [i for i in (r.user_id, d.get("second"), d.get("third")) if i]
         load = dict(ctx.db.execute(select(m.Lead.owner_id, func.count()).where(m.Lead.company_id == ctx.cid, m.Lead.owner_id.in_(ids), m.Lead.status.not_in(("won", "lost"))).group_by(m.Lead.owner_id)).all())

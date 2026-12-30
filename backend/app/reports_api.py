@@ -21,6 +21,9 @@ BOUGHT = "o.status not in ('draft','pending_approval','cancelled')"
 QUAL = "('qualified','proposal','negotiation','won')"
 
 
+AHEAD = {"delivery_schedule", "collection_calendar", "payment_calendar"}  # these look forward, so they open with the next 60 days
+
+
 def R(area, title, help, cols, sql, filters=None, dates=None, own=None, chart=None, cost=False):
     return dict(area=area, title=title, help=help, cols=[(c.split("|")[0], c.split("|")[1], KIND[c.split("|")[2]]) for c in cols], sql=sql, filters=filters or {}, dates=dates, own=own, chart=chart, cost=cost)
 
@@ -192,7 +195,7 @@ def run(key: str, request: Request, export: str = "", ctx: Ctx = need()):
         ctx.require("stock.cost", "sales.dashboard")
     q, args, where = request.query_params, {"cid": ctx.cid}, []
     try:
-        start, end = date.fromisoformat(q.get("from") or str(date.today() - timedelta(days=90))), date.fromisoformat(q.get("to") or str(date.today()))
+        start, end = date.fromisoformat(q.get("from") or str(date.today() - timedelta(days=90))), date.fromisoformat(q.get("to") or str(date.today() + timedelta(days=60 if key in AHEAD else 0)))
         for name, column in r["filters"].items():
             if q.get(name):
                 where.append(f"and {column}=:{name}")

@@ -4,17 +4,18 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from . import models as m
 from . import photos, product_file
-from .core import C, J, ZERO, Ctx, ListQ, emit, expect, fail, listing, need, next_no, notify, now, set_status
+from .core import C, J, ZERO, Ctx, ListQ, col, emit, expect, fact, fail, listing, need, next_no, notify, now, set_status
 from .purchase_api import InvIn, SupplierQuoteIn, performance, save_quote, submit_invoice
 
 api = APIRouter(prefix="/portal", tags=["Supplier portal"])
 O, I, V, R, X = m.PurchaseOrder, m.PurchaseOrderItem, m.SupplierInvoice, m.RFQ, m.RFQSupplier
-SEEN = ("sent", "clarification", "confirmed", "partially_received", "fully_received", "closed", "cancelled")
-use = need("portal.use")
+SEEN = ("sent", "clarification", "declined", "confirmed", "partially_received", "fully_received", "closed", "cancelled")
+use, orders_desk, money_desk, head = need("portal.use"), need("portal.orders"), need("portal.money"), need("portal.profile")
+N, NI = m.GoodsReceipt, m.GoodsReceiptItem
 
 
 def me(ctx):
@@ -51,11 +52,18 @@ def dashboard(ctx: Ctx = use):
     month = func.to_char(O.order_on, "YYYY-MM")
     trend = db.execute(select(month, func.sum(O.total)).where(*mine, O.status != "cancelled", O.order_on > date.today() - timedelta(days=365)).group_by(month).order_by(month)).all()
     nxt = db.execute(select(O.id, O.no, O.total, due.label("due"), O.status).where(*mine, live).order_by(due).limit(6)).all()
-    return {"supplier": db.get(m.Supplier, sid).name, "kpis": [
+    s = db.get(m.Supplier, sid)
+    soon = db.execute(select(m.Attachment.filename, m.Attachment.expires_on).where(m.Attachment.company_id == ctx.cid, m.Attachment.entity == "supplier", m.Attachment.entity_id == sid, m.Attachment.expires_on <= date.today() + timedelta(days=30)).order_by(m.Attachment.expires_on)).all()
+    back = n(O.status == "clarification"), db.scalar(select(func.count()).select_from(V).where(V.company_id == ctx.cid, V.supplier_id == sid, V.status.in_(("mismatch", "rejected"))))
+    score = performance(ctx, [sid]).get(sid, {}) if ctx.setting("supplier_score") else None
+    cards = [
         dict(key="rfqs", label="Requests to answer", value=rfqs, link="/supplier/rfqs?status=sent", icon="file-question"), dict(key="confirm", label="Orders to confirm", value=n(O.status.in_(("sent", "clarification"))), link="/supplier/orders?status=sent,clarification", icon="clipboard-check"),
         dict(key="ship", label="Orders to deliver", value=n(O.status.in_(("confirmed", "partially_received"))), link="/supplier/orders?status=confirmed,partially_received", icon="truck"), dict(key="late", label="Late deliveries", value=n(live, due < date.today()), link="/supplier/orders?late=1", icon="alarm-clock", tone="bad"),
-        dict(key="owed", label="Payment to come", value=owed, kind="money", link="/supplier/invoices?status=verified,posted,part_paid", icon="indian-rupee"), dict(key="overdue", label="Past due", value=late, kind="money", link="/supplier/invoices?overdue=1", icon="hourglass", tone="bad")],
-        "paid": paid, "trend": [dict(label=a, value=b) for a, b in trend], "next": [dict(x._mapping) for x in nxt], "performance": performance(ctx, [sid]).get(sid, {})}
+        dict(key="owed", label="Payment to come", value=owed, kind="money", link="/supplier/invoices?status=verified,posted,part_paid", icon="indian-rupee"), dict(key="overdue", label="Past due", value=late, kind="money", link="/supplier/invoices?overdue=1", icon="hourglass", tone="bad"),
+        dict(key="back", label="Invoices returned or that differ", value=back[1], link="/supplier/invoices?status=mismatch,rejected", icon="file-text", tone="bad")]
+    area = {"rfqs": "portal.orders", "confirm": "portal.orders", "ship": "portal.orders", "late": "portal.orders", "owed": "portal.money", "overdue": "portal.money", "back": "portal.money"}
+    return {"supplier": s.name, "approved": s.approved, "kpis": [c for c in cards if ctx.can(area[c["key"]])], "papers": [dict(name=a, expires_on=b, gone=b < date.today()) for a, b in soon],
+            "paid": paid if ctx.can("portal.money") else None, "trend": [dict(label=a, value=b) for a, b in trend], "next": [dict(x._mapping) for x in nxt], "performance": score}
 
 
 @api.get("/products")
@@ -76,20 +84,20 @@ def orders(q: ListQ = Depends(), ctx: Ctx = use):
 
 
 @api.get("/rfqs")
-def rfqs(q: ListQ = Depends(), ctx: Ctx = use):
+def rfqs(q: ListQ = Depends(), ctx: Ctx = orders_desk):
     return listing(ctx, q, "Requests for quotation", [C("id", "", R.id, show=False), C("no", "Request", R.no, "doc:rfq"), C("sent_at", "Received", R.sent_at, "date"), C("respond_by", "Answer by", R.respond_by, "date"), C("required_on", "Goods needed", R.required_on, "date"), C("answer", "Your answer", X.status, "status")],
                    J(R, (X, X.rfq_id == R.id)), [R.company_id == ctx.cid, X.supplier_id == me(ctx), R.sent_at.is_not(None)], [R.no], {"status": R.status, "answer": X.status}, R.sent_at)
 
 
 @api.post("/rfqs/{id}/quote")
-def quote(id: int, d: SupplierQuoteIn, ctx: Ctx = use):
+def quote(id: int, d: SupplierQuoteIn, ctx: Ctx = orders_desk):
     r, _ = my_rfq(ctx, id, lock=True)
     save_quote(ctx, r, me(ctx), d)
     return {"message": "Your quotation was sent. You can change it until the deadline."}
 
 
 @api.post("/rfqs/{id}/decline")
-def decline(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx = use):
+def decline(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx = orders_desk):
     r, link = my_rfq(ctx, id, lock=True)
     expect(r, "sent")
     link.status = "declined"
@@ -99,10 +107,26 @@ def decline(id: int, reason: str = Body(embed=True, min_length=3), ctx: Ctx = us
     return {"ok": True}
 
 
+class AgreeLine(BaseModel):
+    po_item_id: int
+    qty: Decimal = Field(ge=0)
+
+
 @api.post("/orders/{id}/confirm")
-def confirm(id: int, promised_on: date = Body(), note: str | None = Body(None), ctx: Ctx = use):
+def confirm(id: int, promised_on: date = Body(), note: str | None = Body(None), lines: list[AgreeLine] = Body([]), ctx: Ctx = orders_desk):
+    """The supplier takes the order: when it comes, and how much of each line. A smaller quantity is told to the buyer, who changes the order."""
     o = my_po(ctx, id, True)
-    expect(o, "sent", "clarification")
+    expect(o, "sent", "clarification", "declined")
+    by, less = {i.id: i for i in o.items}, []
+    for l in lines:
+        i = by.get(l.po_item_id) or fail("A line does not belong to this order.")
+        if l.qty > i.qty:
+            fail("You cannot confirm more than was ordered.")
+        i.confirmed_qty = l.qty
+        if l.qty < i.qty:
+            less.append(f"{ctx.db.get(m.Product, i.product_id).name}: {l.qty.normalize():f} of {i.qty.normalize():f}")
+    if lines and not any(l.qty for l in lines):
+        fail("Nothing would be delivered. Refuse the order instead.")
     if promised_on < date.today():
         fail("The delivery date is in the past.")
     o.promised_on, o.supplier_note, o.confirmed_at = promised_on, note, now()
@@ -110,7 +134,65 @@ def confirm(id: int, promised_on: date = Body(), note: str | None = Body(None), 
     late = o.expected_on and promised_on > o.expected_on
     name = ctx.db.get(m.Supplier, o.supplier_id).name
     notify(ctx, f"{name} confirmed {o.no}", f"Delivery on {promised_on:%d %b %Y}" + (f", later than the {o.expected_on:%d %b} you asked for" if late else ""), f"/app/doc/po/{id}", "warn" if late else "good", users=[o.buyer_id], perm="grn.approve", warehouse_id=o.warehouse_id)
-    return {"message": "Order confirmed."}
+    if less:
+        notify(ctx, f"{name} can send less on {o.no}", ", ".join(less)[:480], f"/app/doc/po/{id}", "bad", users=[o.buyer_id], perm="purchase.dashboard")
+    return {"message": "Order confirmed. The buyer was told about the smaller quantities." if less else "Order confirmed."}
+
+
+@api.post("/orders/{id}/decline")
+def refuse_order(id: int, reason: str = Body(embed=True, min_length=3, max_length=500), ctx: Ctx = orders_desk):
+    o = my_po(ctx, id, True)
+    expect(o, "sent", "clarification")
+    ctx.db.add(m.SupplierMessage(company_id=ctx.cid, supplier_id=me(ctx), doc_type="po", doc_id=id, from_supplier=True, body=f"Refused: {reason}"))
+    set_status(ctx, o, "declined", reason)
+    notify(ctx, f"{ctx.db.get(m.Supplier, o.supplier_id).name} refused {o.no}", reason, f"/app/doc/po/{id}", "bad", users=[o.buyer_id], perm="purchase.dashboard")
+    return {"message": "The buyer was told that you refuse this order."}
+
+
+@api.post("/orders/{id}/change")
+def ask_change(id: int, what: str = Body(min_length=3, max_length=700), deliver_on: date | None = Body(None), ctx: Ctx = orders_desk):
+    """Asks for other terms. The order changes only when the buyer changes it."""
+    o = my_po(ctx, id, True)
+    expect(o, "sent", "clarification", "confirmed")
+    if deliver_on and deliver_on < date.today():
+        fail("The delivery date is in the past.")
+    body = f"Asks for a change: {what}" + (f" Delivery on {deliver_on:%d %b %Y}." if deliver_on else "")
+    ctx.db.add(m.SupplierMessage(company_id=ctx.cid, supplier_id=me(ctx), doc_type="po", doc_id=id, from_supplier=True, body=body[:1000]))
+    if o.status == "sent":
+        set_status(ctx, o, "clarification", "The supplier asks for a change")
+    notify(ctx, f"{ctx.db.get(m.Supplier, o.supplier_id).name} asks to change {o.no}", body, f"/app/doc/po/{id}", "warn", users=[o.buyer_id])
+    emit(ctx.db, ctx.cid, "po", id, supplier_id=o.supplier_id)
+    return {"message": "Sent to the buyer. The order stays as it is until they change it."}
+
+
+@api.get("/receipts")
+def receipts(q: ListQ = Depends(), ctx: Ctx = use):
+    """What the warehouse received. Quantities show once the receipt is posted."""
+    def units(c):
+        return case((N.status == "posted", select(func.coalesce(func.sum(c), 0)).where(NI.grn_id == N.id).correlate(N).scalar_subquery()))
+    return listing(ctx, q, "Goods received", [C("id", "", N.id, show=False), C("no", "Receipt", N.no, "doc:grn"), C("po", "Order", O.no), C("received_on", "Received", N.received_on, "date"), C("received", "Received units", units(NI.received), "qty"), C("accepted", "Accepted", units(NI.accepted), "qty"), C("refused", "Rejected or damaged", units(NI.rejected + NI.damaged), "qty"), C("status", "Status", N.status, "status")],
+                   J(N, (O, O.id == N.po_id)), [N.company_id == ctx.cid, N.supplier_id == me(ctx), N.status != "cancelled"], [N.no, O.no], {"status": N.status}, N.received_on)
+
+
+@api.get("/payments/{id}/advice")
+def advice(id: int, ctx: Ctx = money_desk):
+    y = ctx.get(m.SupplierPayment, id)
+    if y.supplier_id != me(ctx):
+        fail("Not found", 404)
+    return advice_pdf(ctx, y)
+
+
+def advice_pdf(ctx, y):
+    """What was paid, for which invoice, and what is left on it."""
+    from .export import attach
+    from .pdf import document_pdf
+    v, s = ctx.db.get(V, y.invoice_id), ctx.db.get(m.Supplier, y.supplier_id)
+    o = ctx.db.get(O, v.po_id)
+    before = ctx.db.scalar(select(func.coalesce(func.sum(m.SupplierPayment.amount), 0)).where(m.SupplierPayment.invoice_id == v.id, m.SupplierPayment.id < y.id))
+    d = {"type": "payment", "title": "Payment advice", "no": y.no, "status": "paid", "facts": [fact("Paid on", y.paid_on, "date"), fact("Paid by", y.method, "status"), fact("Reference", y.reference)],
+         "columns": [col("no", "Invoice"), col("on", "Invoice date", "date"), col("order", "Order"), col("total", "Invoice total", "money"), col("before", "Paid before", "money"), col("off", "Debit notes", "money"), col("now", "Paid now", "money"), col("left", "Left", "money")],
+         "lines": [dict(no=v.invoice_no, on=v.invoice_on, order=o.no if o else None, total=v.total, before=before, off=v.debited, now=y.amount, left=v.total - v.debited - before - y.amount)], "totals": [dict(label="Paid now", value=y.amount)]}
+    return attach(document_pdf(ctx.company, d, s), f"{y.no.replace('/', '-')}.pdf", "application/pdf")
 
 
 @api.post("/messages")
@@ -143,7 +225,7 @@ class ShipIn(BaseModel):
 
 
 @api.post("/orders/{id}/ship")
-def ship(id: int, d: ShipIn, ctx: Ctx = use):
+def ship(id: int, d: ShipIn, ctx: Ctx = orders_desk):
     o = my_po(ctx, id, True)
     expect(o, "confirmed", "partially_received")
     if d.expected_on < d.shipped_on:
@@ -173,7 +255,7 @@ def ship(id: int, d: ShipIn, ctx: Ctx = use):
 
 
 @api.post("/deliveries/{id}/update")
-def update_delivery(id: int, expected_on: date = Body(), note: str = Body(min_length=3), ctx: Ctx = use):
+def update_delivery(id: int, expected_on: date = Body(), note: str = Body(min_length=3), ctx: Ctx = orders_desk):
     v = ctx.get(m.PurchaseDelivery, id, lock=True)
     if v.supplier_id != me(ctx):
         fail("Not found", 404)
@@ -187,19 +269,19 @@ def update_delivery(id: int, expected_on: date = Body(), note: str = Body(min_le
 
 
 @api.get("/invoices")
-def invoices(q: ListQ = Depends(), ctx: Ctx = use):
+def invoices(q: ListQ = Depends(), ctx: Ctx = money_desk):
     return listing(ctx, q, "Invoices", [C("id", "", V.id, show=False), C("invoice_no", "Invoice", V.invoice_no, "doc:supplier_invoice"), C("po", "Order", O.no), C("invoice_on", "Date", V.invoice_on, "date"), C("due_on", "Due", V.due_on, "date"), C("total", "Total", V.total, "money", total=True), C("paid", "Paid", V.paid, "money", total=True), C("balance", "Balance", V.total - V.paid - V.debited, "money", total=True), C("status", "Status", V.status, "status")],
                    J(V, (O, O.id == V.po_id)), [V.company_id == ctx.cid, V.supplier_id == me(ctx)], [V.invoice_no, O.no], {"status": V.status, "overdue": lambda v: V.status.in_(("posted", "part_paid")) & (V.due_on < date.today())}, V.invoice_on)
 
 
 @api.post("/invoices")
-def invoice(d: InvIn, ctx: Ctx = use):
+def invoice(d: InvIn, ctx: Ctx = money_desk):
     v = submit_invoice(ctx, me(ctx), d)
     return {"id": v.id, "message": "Invoice submitted. It matches the order." if v.status == "matched" else "Invoice submitted. The buyer will check some differences.", "open": f"/supplier/doc/supplier_invoice/{v.id}"}
 
 
 @api.get("/payments")
-def payments(q: ListQ = Depends(), ctx: Ctx = use):
+def payments(q: ListQ = Depends(), ctx: Ctx = money_desk):
     Y = m.SupplierPayment
     return listing(ctx, q, "Payments", [C("id", "", Y.id, show=False), C("no", "Payment", Y.no), C("paid_on", "Date", Y.paid_on, "date"), C("invoice", "Invoice", V.invoice_no), C("method", "Method", Y.method, "status"), C("reference", "Reference", Y.reference), C("amount", "Amount", Y.amount, "money", total=True)],
                    J(Y, (V, V.id == Y.invoice_id)), [Y.company_id == ctx.cid, Y.supplier_id == me(ctx)], [Y.no, V.invoice_no, Y.reference], {}, Y.paid_on)
@@ -224,7 +306,7 @@ def acknowledge(id: int, ctx: Ctx = use):
     return {"message": "Thank you. The buyer has been told."}
 
 
-EDITABLE = ("contact", "phone", "email", "address", "gstin", "bank_name", "bank_account", "bank_ifsc")
+EDITABLE = ("contact", "phone", "email", "address", "gstin", "pan", "categories", "bank_name", "bank_account", "bank_ifsc")
 
 
 @api.get("/profile")
@@ -239,7 +321,7 @@ def profile(ctx: Ctx = use):
 
 
 @api.post("/profile")
-def change_profile(changes: dict[str, str | None] = Body(embed=True), ctx: Ctx = use):
+def change_profile(changes: dict[str, str | None] = Body(embed=True), ctx: Ctx = head):
     """Edits wait for the buyer's approval, so a stolen login cannot redirect payments."""
     s = ctx.db.get(m.Supplier, me(ctx))
     clean = {k: (v or "").strip()[:400] or None for k, v in changes.items() if k in EDITABLE and "•" not in (v or "") and ((v or "").strip() or None) != getattr(s, k)}

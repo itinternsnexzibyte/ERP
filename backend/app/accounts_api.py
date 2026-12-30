@@ -55,9 +55,12 @@ def receipts(q: ListQ = Depends(), ctx: Ctx = need("accounts.view", "collection.
 @api.post("/receipts")
 def create_receipt(d: ReceiptIn, ctx: Ctx = need("receipt.post")):
     """Post money received and settle invoices, oldest first unless allocations are given."""
-    k = ctx.get(K, d.customer_id)
+    k = ctx.get(K, d.customer_id, lock=True)
     if d.received_on > date.today():
         fail("The receipt date is in the future.")
+    X = m.Receipt
+    if (ref := (d.reference or "").strip()) and (twin := ctx.db.scalar(select(X.no).where(X.company_id == ctx.cid, X.customer_id == k.id, func.lower(X.reference) == ref.lower(), X.amount == r2(d.amount), X.received_on == d.received_on, X.status == "posted").limit(1))):
+        fail(f"{twin} already has this reference, amount and date.", 409)
     open_ = ctx.db.scalars(select(SI).where(SI.company_id == ctx.cid, SI.customer_id == k.id, OWED > 0).order_by(SI.invoice_on, SI.id).with_for_update().execution_options(populate_existing=True)).all()
     due = {i.id: i.total - i.paid - i.credited for i in open_}
     total, plan = r2(d.amount + d.discount), {}
@@ -119,6 +122,9 @@ def pay(id: int, amount: Decimal = Body(gt=0), paid_on: date = Body(), method: L
     expect(v, "posted", "part_paid")
     if v.decided_by == ctx.uid and not ctx.boss:
         fail("The person who verified an invoice cannot also record its payment.", 403)
+    Y = m.SupplierPayment
+    if twin := ctx.db.scalar(select(Y.no).where(Y.company_id == ctx.cid, Y.supplier_id == v.supplier_id, Y.invoice_id == id, func.lower(Y.reference) == reference.strip().lower(), Y.amount == r2(amount), Y.paid_on == paid_on).limit(1)):
+        fail(f"{twin} already has this reference, amount and date.", 409)
     left = v.total - v.paid - v.debited
     if r2(amount) > left:
         fail(f"Only {left:,.2f} is still owed.")
@@ -134,6 +140,12 @@ def pay(id: int, amount: Decimal = Body(gt=0), paid_on: date = Body(), method: L
     notify(ctx, f"Payment for invoice {v.invoice_no}", f"{p.amount:,.2f}, reference {reference}", "/supplier/payments", "good", supplier_id=v.supplier_id)
     notify(ctx, f"{s.name} was paid", f"{p.amount:,.2f} for {v.invoice_no}", f"/app/doc/supplier_invoice/{v.id}", "good", users=[ctx.db.get(m.PurchaseOrder, v.po_id).buyer_id])
     return {"message": f"Payment {p.no} recorded."}
+
+
+@api.get("/payments/{id}/advice")
+def payment_advice(id: int, ctx: Ctx = need("accounts.view", "pinvoice.view")):
+    from .portal_api import advice_pdf
+    return advice_pdf(ctx, ctx.get(m.SupplierPayment, id))
 
 
 @api.get("/payments")

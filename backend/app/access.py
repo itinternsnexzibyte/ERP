@@ -37,7 +37,7 @@ PERMISSIONS = {
         "audit.view": "See the audit trail", "audit.remark": "Raise audit remarks", "report.audit": "Reports of the audit trail", "audit.grant": "Give auditors access to years and books", "it.view": "See the system dashboard", "it.edit": "Manage rules, schedules, backups and services"},
     "reports": {"report.sales": "Run sales reports", "report.inventory": "Run inventory reports", "report.purchase": "Run purchase reports",
                 "report.accounts": "Run accounts reports", "report.hr": "Run employee reports", "report.make": "Run production and service reports", "report.marketing": "Run marketing reports", "report.perf": "Run performance reports", "report.bank": "Run bank reports"},
-    "portal": {"portal.use": "Use the supplier portal", "dealer.use": "Use the dealer portal"},
+    "portal": {"portal.use": "Use the supplier portal", "portal.orders": "Answer requests, orders and deliveries in the supplier portal", "portal.money": "Send invoices and see payments in the supplier portal", "portal.profile": "Change the supplier's own details and bank account", "dealer.use": "Use the dealer portal"},
 }
 ALL = [k for area, group in PERMISSIONS.items() if area != "portal" for k in group]
 S, I, P = (list(PERMISSIONS[a]) for a in ("sales", "inventory", "purchase"))
@@ -52,7 +52,7 @@ STORE = ["product.view", "stock.view", "grn.edit", "pick.do", "transfer.edit", "
 # key: (name, scope of sales records, home page, permissions)
 ROLES = {
     "owner": ("Owner", "all", "/app/owner", ALL),
-    "admin": ("Administrator", "all", "/app/admin/users", ALL),
+    "admin": ("Administrator", "all", "/app/admin/users", ALL),  # sees all of it and changes only what core.ADMIN_WORK names
     "sales_manager": ("Sales Manager", "all", "/app/sales", S + ["product.view", "stock.view", "report.sales", "report.perf", "perf.view", "marketing.view", "service.view"]),
     "team_leader": ("Sales Team Leader", "team", "/app/sales", SELL + ["sales.dashboard", "lead.assign", "order.cancel", "report.sales"]),
     "sales_executive": ("Sales Executive", "own", "/app/sales/me", SELL),
@@ -86,7 +86,10 @@ ROLES = {
     "telecaller": ("Telecaller", "all", "/app/marketing", ["marketing.view", "marketing.edit", "lead.view", "lead.edit", "customer.view", "activity.edit", "product.view"]),
     "auditor": ("Auditor", "all", "/app/audit", ["audit.view", "asset.view", "audit.remark", "accounts.view", "bank.view", "order.view", "po.view", "pinvoice.view", "supplier.view", "customer.view", "product.view", "stock.view", "stock.cost", "report.accounts", "report.sales", "report.purchase", "report.inventory", "report.hr", "report.bank", "report.audit"]),
     "it_admin": ("IT Administrator", "all", "/app/system", ["it.view", "it.edit", "user.manage", "audit.view"]),
-    "supplier": ("Supplier", "own", "/supplier", ["portal.use"]),
+    "marketing_executive": ("Marketing Executive", "all", "/app/marketing", ["marketing.view", "marketing.edit", "lead.view", "lead.edit", "customer.view", "product.view", "activity.edit", "report.marketing"]),
+    "supplier": ("Supplier Admin", "own", "/supplier", ["portal.use", "portal.orders", "portal.money", "portal.profile"]),
+    "supplier_sales": ("Supplier Sales", "own", "/supplier", ["portal.use", "portal.orders"]),
+    "supplier_accounts": ("Supplier Accounts", "own", "/supplier", ["portal.use", "portal.money"]),
     "dealer": ("Dealer", "own", "/dealer", ["dealer.use"]),
 }
 

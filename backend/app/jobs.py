@@ -75,6 +75,8 @@ def sweep(ctx):
             notify(ctx, f"Payment promise missed: {k.name}", f"Promised for {x.promise_on:%d %b}", "/app/sales/collections", "bad", users=[manager_of(db, cid, x.owner_id)])
     for v in db.scalars(select(V).where(V.company_id == cid, V.status == "planned", func.date(V.planned_at) == today)):
         notify(ctx, "Visit planned today", v.purpose or "", "/app/sales/visits", users=[v.user_id], dedupe=f"visit:{v.id}")
+    for v in db.scalars(select(V).where(V.company_id == cid, V.status == "planned", func.date(V.planned_at) < today, func.date(V.planned_at) >= today - timedelta(days=14))):
+        notify(ctx, "A planned visit did not take place", f"{v.no}, {v.purpose or ''}. Cancel it with the reason, then plan it again if it is still needed.", f"/app/doc/visit/{v.id}", "warn", users=[v.user_id, manager_of(db, cid, v.user_id)], dedupe=f"visit-missed:{v.id}")
     for q in db.scalars(select(Q).where(Q.company_id == cid, Q.status.in_(("approved", "sent")), Q.valid_until <= today + timedelta(days=2)).with_for_update(skip_locked=True)):
         if q.valid_until < today:
             set_status(ctx, q, "expired", "Validity date passed")

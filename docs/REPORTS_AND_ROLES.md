@@ -114,6 +114,18 @@ Every report has filters and downloads as PDF, Excel or CSV, and prints.
 | inventory | Packed, not dispatched |  |
 | inventory | Backorders | Confirmed order lines without stock, the longest wait first. |
 | inventory | Stock in other units | Only products with a conversion of their own appear. |
+| sales | Yearly sales | Financial years, April to March. Posted invoices. |
+| sales | Lost sales by reason | Lost leads, quotations refused or expired, and cancelled orders. |
+| sales | Lost sales, one by one |  |
+| sales | Sales returns and credit notes |  |
+| sales | Money collected in the field | Entries by salespeople. Only approved ones are receipts. |
+| sales | Collection calendar | What falls due and what was promised, day by day. Late bills stand on their due date. |
+| sales | Sales register | Every posted invoice with its tax, what was paid, and its e-invoice and e-way bill numbers. |
+| sales | Delivery schedule | Open orders by the day they are promised. Late ones come first. |
+| sales | Dispatch register | Every consignment with its transport details and proof of delivery. |
+| sales | Receipt allocation | Which invoice each receipt was set against. What is not set against one is an advance. |
+| sales | Sales by territory |  |
+| purchase | Payment calendar | Supplier bills by due date, and what open orders will bring. |
 | hr | Employees by department |  |
 | hr | Late arrivals and early leaving |  |
 | hr | Days without an out time |  |
@@ -253,5 +265,8 @@ Starting roles. The owner can change them under Administration, Roles and access
 | Telecaller | everything in the company | 7 |
 | Auditor | everything in the company | 20 |
 | IT Administrator | everything in the company | 4 |
-| Supplier | their own records | 1 |
+| Marketing Executive | everything in the company | 8 |
+| Supplier Admin | their own records | 4 |
+| Supplier Sales | their own records | 2 |
+| Supplier Accounts | their own records | 2 |
 | Dealer | their own records | 1 |

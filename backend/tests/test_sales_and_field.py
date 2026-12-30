@@ -29,8 +29,8 @@ def page(w, **kw):
     return w.sales_manager.get("/dashboards/sales", **kw)
 
 
-def test_d3_has_the_nine_widgets_and_nothing_else(w):
-    assert set(page(w)) - {"from", "to", "groups", "failed"} == {"funnel", "follow", "quotes", "orders", "stock", "credit", "team", "dealers", "prices"}
+def test_d3_has_the_overview_the_nine_widgets_and_nothing_else(w):
+    assert set(page(w)) - {"from", "to", "groups", "failed"} == {"glance", "funnel", "follow", "quotes", "orders", "stock", "credit", "team", "dealers", "prices"}
     for path in ("/dashboards/sales", "/sales/backorders", "/sales/team", "/sales/dealer-orders", "/sales/prices"):
         w.sales_executive.call("GET", path, 403)
 
@@ -272,7 +272,7 @@ def test_d4_widgets(w):
     v = s.post("/visits", lead_id=lead, planned_at=datetime.now().astimezone().isoformat(), purpose="Show samples")["id"]
     s.post(f"/visits/{v}/checkin")
     d = s.get("/dashboards/sales/me")
-    assert set(d) - {"from", "to", "name", "can"} == {"visits", "todo", "log", "papers", "products", "targets", "incentives", "conflicts"}
+    assert set(d) - {"from", "to", "name", "can"} == {"buyers", "cards", "visits", "todo", "log", "papers", "products", "targets", "incentives", "conflicts"}
     assert next(x for x in d["visits"] if x["id"] == v)["status"] == "in_progress"
     s.post(f"/visits/{v}/checkout", outcome="interested", notes="Went well", feedback="Likes it", next_followup_on=T)
     x = next(x for x in s.get("/dashboards/sales/me")["log"] if x["id"] == v)

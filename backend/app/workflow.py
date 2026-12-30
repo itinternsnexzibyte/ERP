@@ -23,11 +23,11 @@ OPEN = ("running", "waiting_approval", "waiting_task", "waiting_date", "refused"
 STATES = {
     "lead": "new assigned contacted qualified proposal negotiation won lost", "visit": "planned in_progress completed unsuccessful cancelled",
     "quotation": "draft pending_approval approved rejected sent accepted converted expired cancelled", "order": "draft confirmed processing partially_dispatched dispatched completed cancelled",
-    "invoice": "posted part_paid paid", "sales_return": "draft posted cancelled", "incentive": "draft pending_approval approved rejected in_payroll paid", "grn": "draft inspected approved posted",
+    "invoice": "posted part_paid paid", "sales_return": "pending_approval approved rejected posted cancelled", "incentive": "draft pending_approval approved rejected in_payroll paid", "grn": "draft inspected approved posted",
     "pick": "open picked packed done", "pack": "packed dispatched", "dispatch": "dispatched delivered", "transfer": "draft pending_approval approved rejected in_transit partially_received completed cancelled",
     "adjustment": "draft pending_approval posted rejected", "count": "counting review approval closed", "requisition": "draft pending_approval approved rejected in_rfq ordered closed cancelled",
     "rfq": "draft sent pending_approval approved ordered closed cancelled", "supplier_quote": "draft submitted selected not_selected",
-    "po": "draft pending_approval approved sent confirmed partially_received fully_received closed cancelled", "delivery": "shipped delayed arrived",
+    "po": "draft pending_approval approved sent declined confirmed partially_received fully_received closed cancelled", "delivery": "shipped delayed arrived",
     "supplier_invoice": "submitted matched mismatch verified approved rejected part_paid paid", "purchase_return": "draft pending_approval approved sent acknowledged rejected"}
 NAMES = {"lead": "Lead", "visit": "Field visit", "quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Sales return", "incentive": "Incentive", "grn": "Goods receipt", "pick": "Picking task",
          "pack": "Packing", "dispatch": "Dispatch", "transfer": "Stock transfer", "adjustment": "Stock adjustment", "count": "Stock count", "requisition": "Purchase requisition", "rfq": "Request for quotation",

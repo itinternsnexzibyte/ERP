@@ -16,10 +16,11 @@ import { PasswordForm } from './Auth'
 import { FormBtn } from './lists'
 
 // ------------------------------------------------------------------ approval centre
-const ICON: Record<string, string> = { quotation: 'file-text', order: 'shopping-cart', requisition: 'clipboard-list', rfq: 'scale', po: 'shopping-cart', transfer: 'arrow-left-right', adjustment: 'scale', purchase_return: 'undo-2', incentive: 'star' }
-const LINE: Record<string, string> = { quotation: 'sales', order: 'sales', incentive: 'sales', transfer: 'inventory', adjustment: 'inventory' }
+const ICON: Record<string, string> = { quotation: 'file-text', order: 'shopping-cart', requisition: 'clipboard-list', rfq: 'scale', po: 'shopping-cart', transfer: 'arrow-left-right', adjustment: 'scale', purchase_return: 'undo-2', incentive: 'star', sales_return: 'undo-2', credit_change: 'scale', credit_release: 'shield', po_cancel: 'x', field_receipt: 'hand-coins', price_change: 'tags', leave: 'calendar', supplier_bank: 'landmark', supplier_profile: 'building', invoice_mismatch: 'receipt-text', quality_rejection: 'triangle-alert', grn: 'package-check', count: 'clipboard-check', attendance: 'calendar-check', dealer_payment: 'banknote' }
+const LINE: Record<string, string> = { quotation: 'sales', order: 'sales', incentive: 'sales', transfer: 'inventory', adjustment: 'inventory', sales_return: 'inventory', credit_release: 'sales', credit_change: 'accounts', field_receipt: 'accounts', attendance: 'hr', leave: 'hr', count: 'inventory', grn: 'inventory', quality_rejection: 'inventory', dealer_payment: 'accounts', supplier_bank: 'accounts' }
 export function Approvals() {
   const [sp, set] = useSearchParams(), view = sp.get('view') ?? 'mine', nav = useNavigate(), client = useQueryClient(), toast = useToast(), [no, setNo] = useState<any>(null), { data: d, error, refetch } = useQuery({ queryKey: ['approvals', view], queryFn: () => api(`/approvals?view=${view}&size=100`) })
+  const others = useQuery({ queryKey: ['approvals-desk'], queryFn: () => api('/approvals/desk'), enabled: view === 'mine' }).data?.items ?? []
   const decide = async (a: any, approve: boolean, reason?: string) => { await api(`/approvals/${a.id}/decide`, { approve, reason }); toast(approve ? `${a.doc_no} approved.` : `${a.doc_no} rejected.`); client.invalidateQueries() }
   return (
     <Page title="Approvals" sub="Requests that your role decides. Your own requests go to someone else.">
@@ -33,6 +34,8 @@ export function Approvals() {
             {view === 'mine' ? <span className="flex gap-2"><Btn onClick={() => nav(`/app/doc/${a.doc_type}/${a.doc_id}`)}>Review</Btn><Btn tone="danger" icon="x" onClick={() => setNo(a)}>Reject</Btn><Btn tone="primary" icon="check" onClick={() => decide(a, true)}>Approve</Btn></span> : <span className={`tag tag-${a.status === 'approved' ? 'good' : a.status === 'rejected' ? 'bad' : 'warn'}`}>{words(a.status)}</span>}
           </motion.li>))}</AnimatePresence></ul>
       )}
+      {view === 'mine' && others.length > 0 && <div className="mt-6"><Panel title="Other decisions waiting"><p className="soft px-[18px] pb-2">These are decided on the record itself.</p><ul>{others.map((x: any) => (
+        <li key={`${x.kind}${x.id}`} data-line={LINE[x.kind] ?? 'purchase'} className="flex flex-wrap items-center gap-3 border-t px-[18px] py-3 rule"><Icon name={ICON[x.kind]} size={18} /><span className="min-w-[180px] flex-1"><b className="block font-semibold">{x.label}: {x.title}</b><span className="soft num text-[13.5px]">{[x.no, x.by, ago(x.at)].filter(Boolean).join(', ')}</span></span>{x.amount > 0 && <span className="num font-semibold">{money(x.amount)}</span>}<Btn size="sm" onClick={() => nav(x.link)}>Review</Btn></li>))}</ul></Panel></div>}
       <FormSheet open={!!no} onClose={() => setNo(null)} title={`Reject ${no?.doc_no ?? ''}`} sub="The person who asked will see your reason." danger label="Reject" fields={[{ name: 'reason', label: 'Reason', kind: 'textarea', required: true }]} submit={(v) => decide(no, false, v.reason)} />
     </Page>
   )

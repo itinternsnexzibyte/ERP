@@ -75,7 +75,17 @@ def visit(ctx, x):
         fact("Distance from customer", None if x.distance_m is None else f"{x.distance_m:,.0f} m"), fact("Notes", x.notes, "long"), fact("Customer feedback", x.feedback, "long"), fact("Why not met", x.fail_reason), fact("Next follow-up", x.next_followup_on, "date")], [], [],
         [act(ctx, "cancel", "Cancel visit", f"/visits/{x.id}/cancel", x.status == "planned", "visit.edit", "danger", REASON)],
         flags=[dict(tone="warn", text="Checked in away from the customer's address.") if far else None, dict(tone="info", text="No location was captured.") if x.in_at and x.in_lat is None else None,
-               dict(tone="info", text="Use Field visits to check in.") if own and x.status == "planned" else None])
+               dict(tone="info", text="Use Field visits to check in.") if own and x.status == "planned" else None,
+               dict(tone="bad", text="This visit was missed. Cancel it and give the reason, then plan it again if it is still needed.") if x.status == "planned" and x.planned_at and x.planned_at.date() < date.today() else None])
+
+
+def mail_state(ctx, x):
+    """What became of the newest e-mail with this quotation. The mail service says accepted, not read."""
+    Z = m.OutboxMessage
+    z = ctx.db.scalar(select(Z).where(Z.company_id == ctx.cid, Z.link == f"/app/doc/quotation/{x.id}", Z.html.is_not(None)).order_by(Z.id.desc()).limit(1))
+    if not z:
+        return None
+    return {"queued": "Waiting to be sent", "sent": "Sent"}.get(z.status, f"Not sent: {z.error or 'the address did not accept it'}"[:160])
 
 
 @builds("quotation")
@@ -92,7 +102,7 @@ def quotation(ctx, x):
     waiting = [t for t in tickets(ctx, x) if t.status != "cancelled"]
     return document(ctx, x, f"Quotation for {k.name}", ["draft", "pending_approval", "approved", "sent", "accepted", "converted"], [
         fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Customer's e-mail", k.email), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.quote_on, "date"), fact("Valid until", x.valid_until, "date"), fact("Revision", x.revision), fact("Largest discount", x.max_discount_pct, "pct"),
-        fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason)], [col("photo", "Photo", "photo"), *SALE[:3], *([col("in_stock", "In stock", "qty"), col("out_stock", "Out of stock", "qty")] if live else []), *SALE[3:]], lines, [
+        fact("Payment terms", x.payment_terms), fact("Delivery terms", x.delivery_terms), fact("Notes", x.notes, "long"), fact("Declined because", x.reject_reason), fact("E-mail to the customer", mail_state(ctx, x))], [col("photo", "Photo", "photo"), *SALE[:3], *([col("in_stock", "In stock", "qty"), col("out_stock", "Out of stock", "qty")] if live else []), *SALE[3:]], lines, [
         act(ctx, "submit", "Submit for approval", f"/quotations/{x.id}/submit", s == "draft", "quotation.edit", "primary", icon="send"),
         act(ctx, "edit", "Edit", f"goto:/app/sales/quotations/{x.id}/edit", s == "draft", "quotation.edit"),
         act(ctx, "send", "E-mail to the customer" if can_mail(k.email) else "Mark as sent", f"/quotations/{x.id}/send", s == "approved" and not old, "quotation.edit", "primary", icon="send"),
@@ -115,6 +125,11 @@ def order(ctx, x):
     R = m.StockReservation
     held = db.scalars(select(R).where(R.order_id == x.id, R.status == "active", R.qty > R.picked)).all()
     cr = credit_state(ctx, k)
+    from .controls import dispatch_stop, released
+    from .sales_api import credit_stop
+    stop = credit_stop(ctx, x, k) if s == "draft" else None
+    free_go = released(ctx, x) if stop else None
+    late = dispatch_stop(ctx, x) if live else None
     short = any(l["waiting"] > 0 for l in lines)
     q = db.get(m.Quotation, x.quotation_id) if x.quotation_id else None
     prs = find(ctx, m.PurchaseRequisition, m.PurchaseRequisition.sales_order_id == x.id)
@@ -125,15 +140,17 @@ def order(ctx, x):
         fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.order_on, "date"), fact("Deliver by", x.deliver_by, "date"), fact("Warehouse", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Customer's order number", x.customer_ref),
         fact("Delivery address", x.delivery_address, "long"), fact("Payment terms", x.payment_terms), fact("Customer owes", cr["outstanding"], "money"), fact("Overdue", cr["overdue"], "money"), fact("Credit released because", x.credit_override_reason), fact("Notes", x.notes, "long"), fact("Cancelled because", x.cancel_reason)],
         SKU + [col("qty", "Ordered", "qty"), col("reserved", "Held", "qty"), col("dispatched", "Sent", "qty"), col("waiting", "Waiting", "qty"), col("free", "Free now", "qty"), col("unit_price", "Rate", "money"), col("amount", "Amount", "money")], lines, [
-        act(ctx, "confirm", "Confirm order", f"/orders/{x.id}/confirm", s == "draft", "order.confirm", "primary", [F("override_reason", "Reason for releasing the credit block", "textarea", required=True)] if cr["blocked"] and ctx.can("credit.override") else None, confirm="Stock will be held and any shortage sent to Purchase.", icon="check"),
+        act(ctx, "confirm", "Confirm order", f"/orders/{x.id}/confirm", s == "draft", "order.confirm", "primary", [F("override_reason", "Reason for releasing the credit block", "textarea", required=True)] if stop and not free_go and ctx.can("credit.override") else None, confirm="Stock will be held and any shortage sent to Purchase.", icon="check"),
+        act(ctx, "release", "Ask for credit release", f"/orders/{x.id}/credit-release", (s == "draft" and not ctx.can("credit.override") and bool(stop)) or bool(late), "order.edit", fields=[F("reason", "Why should this order go anyway?", "textarea", required=True)], icon="unlock"),
         act(ctx, "edit", "Edit", f"goto:/app/sales/orders/{x.id}/edit", s == "draft" and not x.quotation_id, "order.edit"),
         act(ctx, "pick", "Start picking", f"/orders/{x.id}/pick", live and bool(held), "pick.do", "primary", [F("assigned_to", "Give to", "select", options=[dict(value=a, label=b) for a, b in team])], icon="package-search"),
         act(ctx, "allocate", "Check stock again", f"/orders/{x.id}/allocate", live and short, ["reserve.manage", "order.confirm"], icon="refresh-cw"),
         act(ctx, "amend", "Change quantities", f"/orders/{x.id}/amend", live, "order.cancel", fields=[F("lines", "Quantities", "lines", columns=[col("name", "Product"), F("qty", "New quantity", "number")], rows=[dict(id=l["id"], name=l["name"], qty=l["qty"]) for l in lines]), *REASON]),
+        act(ctx, "schedule", "Set delivery day", f"/orders/{x.id}/schedule", s == "draft" or live, "order.edit", fields=[F("deliver_by", "Deliver on", "date", required=True), F("delivery_slot", "Time of day", hint="For example 10 to 12"), *REASON], icon="calendar-clock"),
         act(ctx, "cancel", "Cancel order", f"/orders/{x.id}/cancel", s == "draft" or (s in ("confirmed", "processing") and ctx.can("order.cancel")), ["order.cancel", "order.edit"], "danger", REASON)],
         [link_to(q, "Quotation") if q else None, *[link_to(p, "Purchase requisition") for p in prs], *[link_to(p, "Purchase order") for p in pos], *[link_to(t, "Pick") for t in find(ctx, m.PickingTask, m.PickingTask.order_id == x.id)], *[link_to(t, "Packing slip") for t in find(ctx, m.PackingRecord, m.PackingRecord.order_id == x.id)],
          *[link_to(t, "Tax invoice") for t in find(ctx, m.SalesInvoice, m.SalesInvoice.order_id == x.id)], *[link_to(t, "Dispatch") for t in find(ctx, m.DispatchRecord, m.DispatchRecord.order_id == x.id)]], sums(x), pdf=True,
-        flags=[dict(tone="bad", text=f"Credit block: {cr['overdue']:,.2f} is older than {cr['block_days']} days.") if cr["blocked"] and s == "draft" else None, dict(tone="warn", text="Some lines are waiting for stock.") if short else None])
+        flags=[dict(tone="good", text=f"Released from the credit block by {free_go.no}.") if free_go else dict(tone="bad", text=f"Credit block: {stop}") if stop else None, dict(tone="bad", text=f"Dispatch is held back: {late}") if late else None, dict(tone="warn", text="Some lines are waiting for stock.") if short else None])
 
 
 @builds("invoice")
@@ -146,7 +163,7 @@ def invoice(ctx, x):
     rec = ctx.db.execute(select(m.Receipt.no, m.Receipt.received_on, m.Receipt.method, m.ReceiptAllocation.amount).join(m.Receipt, m.Receipt.id == m.ReceiptAllocation.receipt_id).where(m.ReceiptAllocation.invoice_id == x.id)).all()
     whs = [dict(value=w.id, label=w.name) for w in find(ctx, m.Warehouse, m.Warehouse.active)]
     left = x.total - x.paid - x.credited
-    return document(ctx, x, f"{'Debit note' if x.kind == 'debit_note' else 'Tax invoice'} for {k.name}", ["posted", "part_paid", "paid"], [fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("GSTIN", k.gstin), fact("Date", x.invoice_on, "date"), fact("Due", x.due_on, "date"), fact("E-way bill", x.eway_no), fact("Paid", x.paid, "money"), fact("Credited", x.credited, "money"), fact("Balance", left, "money")],
+    return document(ctx, x, f"{'Debit note' if x.kind == 'debit_note' else 'Tax invoice'} for {k.name}", ["posted", "part_paid", "paid"], [fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("GSTIN", k.gstin), fact("Date", x.invoice_on, "date"), fact("Due", x.due_on, "date"), fact("E-way bill", x.eway_no), fact("Paid", x.paid, "money"), fact("Credited", x.credited, "money"), fact("Balance", left, "money"), fact("IRN", x.irn, "long")],
         SALE if x.items else [col("name", "Description"), col("rate", "GST %", "pct"), col("amount", "Amount", "money")], [sale_line(P, i) for i in x.items] or [dict(id=1, name=x.memo, rate=x.tax_rate, amount=x.subtotal)], [
         act(ctx, "receipt", "Record receipt", f"goto:/app/accounts/receivables?customer={k.id}", left > 0, "receipt.post", "primary", icon="banknote"),
         act(ctx, "eway", "Add e-way bill number", f"/invoices/{x.id}/eway", not sent and x.kind == "goods", "invoice.post", fields=[F("eway_no", "12-digit number from the GST e-way portal", required=True, value=x.eway_no)]),
@@ -159,8 +176,8 @@ def invoice(ctx, x):
 @builds("sales_return")
 def sales_return(ctx, x):
     P = prods(ctx, x.items)
-    return document(ctx, x, f"Return from {nm(ctx, m.Customer, x.customer_id)}", ["draft", "posted"], [fact("Warehouse", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Reason", x.reason, "long"), fact("Posted", x.posted_at, "datetime")], SKU + [col("good_qty", "Good", "qty"), col("damaged_qty", "Damaged", "qty"), col("amount", "Credit", "money")],
-        [pl(P, i, good_qty=i.good_qty, damaged_qty=i.damaged_qty, amount=i.amount) for i in x.items], [act(ctx, "post", "Post return", f"/sales-returns/{x.id}/post", x.status == "draft", "grn.post", "primary", confirm="Good units go back into stock and the customer is credited.", icon="check")],
+    return document(ctx, x, f"Return from {nm(ctx, m.Customer, x.customer_id)}", ["pending_approval", "approved", "posted"], [fact("Warehouse", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Reason", x.reason, "long"), fact("Posted", x.posted_at, "datetime")], SKU + [col("good_qty", "Good", "qty"), col("damaged_qty", "Damaged", "qty"), col("amount", "Credit", "money")],
+        [pl(P, i, good_qty=i.good_qty, damaged_qty=i.damaged_qty, amount=i.amount) for i in x.items], [act(ctx, "post", "Post return", f"/sales-returns/{x.id}/post", x.status == "approved", "grn.post", "primary", confirm="Good units go back into stock and the customer is credited.", icon="check")],
         [link_to(ctx.db.get(m.SalesInvoice, x.invoice_id), "Tax invoice")], [dict(label="Credit note", value=x.amount)], pdf=True)
 
 
@@ -347,6 +364,7 @@ def po(ctx, x):
         ctx.check_owner(x.buyer_id, x.created_by)
     P, s, db = prods(ctx, x.items), x.status, ctx.db
     live = s in ("sent", "clarification", "confirmed", "partially_received")
+    less = [i for i in x.items if i.confirmed_qty is not None and i.confirmed_qty < i.qty]
     due = x.promised_on or x.expected_on
     V = m.PurchaseOrderRevision
     from .purchase_desk import rate_jumps
@@ -358,13 +376,14 @@ def po(ctx, x):
         act(ctx, "edit", "Edit", f"goto:/app/purchase/orders/{x.id}/edit", s == "draft" and not x.rfq_id, "po.edit"),
         act(ctx, "receive", "Receive goods", f"goto:/app/inventory/receipts/new?po={x.id}", live, "grn.edit", "primary", icon="package-check"),
         act(ctx, "invoice", "Enter supplier invoice", f"goto:/app/purchase/invoices/new?po={x.id}", s in ("partially_received", "fully_received", "closed"), "pinvoice.match", icon="receipt-text"),
-        act(ctx, "amend", "Amend", f"/purchase-orders/{x.id}/amend", live, "po.edit", fields=[F("lines", "New quantity and rate", "lines", columns=[col("name", "Product"), col("received", "Received", "qty"), F("qty", "Quantity", "number"), F("unit_price", "Rate", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, received=i.received, qty=i.qty, unit_price=i.unit_price) for i in x.items]), F("expected_on", "Expected on", "date", value=x.expected_on), *REASON]),
+        act(ctx, "amend", "Amend", f"/purchase-orders/{x.id}/amend", live or s == "declined", "po.edit", fields=[F("lines", "New quantity and rate", "lines", columns=[col("name", "Product"), col("received", "Received", "qty"), F("qty", "Quantity", "number"), F("unit_price", "Rate", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, received=i.received, qty=i.qty if i.confirmed_qty is None else max(i.confirmed_qty, i.received), unit_price=i.unit_price) for i in x.items]), F("expected_on", "Expected on", "date", value=x.expected_on), *REASON]),
         act(ctx, "close", "Close order", f"/purchase-orders/{x.id}/close", s in ("partially_received", "fully_received"), "po.edit", fields=REASON),
-        act(ctx, "cancel", "Cancel order", f"/purchase-orders/{x.id}/cancel", s in ("draft", "pending_approval", "sent", "clarification", "confirmed"), "po.edit", "danger", REASON)],
+        act(ctx, "cancel", "Cancel order", f"/purchase-orders/{x.id}/cancel", s in ("draft", "pending_approval", "sent", "clarification", "declined", "confirmed"), "po.edit", "danger", REASON)],
         [link_to(db.get(m.PurchaseRequisition, x.requisition_id), "Requisition") if x.requisition_id else None, link_to(db.get(m.RFQ, x.rfq_id), "RFQ") if x.rfq_id else None, *[link_to(g, "Goods receipt") for g in find(ctx, m.GoodsReceipt, m.GoodsReceipt.po_id == x.id)], *[link_to(v, "Supplier invoice") for v in find(ctx, m.SupplierInvoice, m.SupplierInvoice.po_id == x.id)], *[link_to(v, "Return") for v in find(ctx, m.PurchaseReturn, m.PurchaseReturn.po_id == x.id)]],
         [dict(label="Goods", value=x.subtotal), dict(label="GST", value=x.tax), *([dict(label="Freight", value=x.freight)] if x.freight else []), *([dict(label="Other charges", value=x.other_charges)] if x.other_charges else []), dict(label="Total", value=x.total)],
         [shipments(ctx, x), dict(title="Earlier versions", columns=[col("revision", "Revision", "qty"), col("total", "Total", "money"), col("reason", "Why it changed"), col("created_at", "Changed", "datetime")], rows=revs) if revs else None], True,
-        [dict(tone="bad", text=f"{(date.today() - due).days} days late.") if live and due and due < date.today() else None, dict(tone="warn", text="The supplier has a question. See messages.") if s == "clarification" else None])
+        [dict(tone="bad", text=f"{(date.today() - due).days} days late.") if live and due and due < date.today() else None, dict(tone="warn", text="The supplier has a question. See messages.") if s == "clarification" else dict(tone="bad", text="The supplier refused this order. See messages. Amend it or cancel it.") if s == "declined" else None,
+         dict(tone="warn", text="The supplier can send less: " + ", ".join(f"{P[i.product_id].name} {i.confirmed_qty.normalize():f} of {i.qty.normalize():f}" for i in less) + ". Amend the order to agree.") if less and live else None])
     if odd:
         d["flags"].append(dict(tone="warn", text=f"Rate differs, so a manager has to approve. {'; '.join(odd)}."))
     return {**d, "chat": {"post": "/messages", "suppliers": [dict(id=x.supplier_id, name=nm(ctx, m.Supplier, x.supplier_id))] if x.sent_at else [], "messages": messages(ctx, "po", x.id)}}
@@ -443,15 +462,27 @@ def portal_doc(ctx, kind, id):
         P, s = prods(ctx, x.items), x.status
         can_inv = any(i.received > i.invoiced for i in x.items)
         d = document(ctx, x, f"Order from {ctx.company.name}", ["sent", "confirmed", "partially_received", "fully_received", "closed"], [fact("Date", x.order_on, "date"), fact("Asked for", x.expected_on, "date"), fact("You promised", x.promised_on, "date"), fact("Deliver to", ctx.db.scalar(select(m.Warehouse.address).where(m.Warehouse.id == x.warehouse_id)) or nm(ctx, m.Warehouse, x.warehouse_id), "long"), fact("Credit days", x.payment_days), fact("Revision", x.revision), fact("Terms", x.terms, "long"), fact("Cancelled because", x.cancel_reason)], PO_COLS, po_lines(P, x), [
-            act(ctx, "confirm", "Confirm order", f"/portal/orders/{id}/confirm", s in ("sent", "clarification"), None, "primary", [F("promised_on", "You will deliver on", "date", required=True, value=x.expected_on), F("note", "Note to the buyer", "textarea")], icon="check"),
-            act(ctx, "ship", "Send shipment details", f"/portal/orders/{id}/ship", s in ("confirmed", "partially_received"), None, "primary", [F("shipped_on", "Shipped on", "date", required=True, value=date.today()), F("expected_on", "Arrives on", "date", required=True, value=x.promised_on), F("transporter", "Transporter", required=True), F("vehicle_no", "Vehicle number"), F("tracking_no", "Tracking number"), F("lines", "What is on it", "lines", key="po_item_id", columns=[col("name", "Product"), col("pending", "Still to come", "qty"), F("qty", "Shipping now", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, pending=max(i.qty - i.received, ZERO), qty=max(i.qty - i.received, ZERO)) for i in x.items if i.qty > i.received]), F("notes", "Notes")], icon="truck"),
-            act(ctx, "invoice", "Submit invoice", f"goto:/supplier/invoices/new?po={id}", can_inv, None, "primary", icon="receipt-text")],
-            [dict(type="supplier_invoice", id=v.id, no=v.invoice_no, status=v.status, label="Invoice") for v in find(ctx, m.SupplierInvoice, m.SupplierInvoice.po_id == id)], [dict(label="Goods", value=x.subtotal), dict(label="GST", value=x.tax), *([dict(label="Freight and other", value=x.freight + x.other_charges)] if x.freight + x.other_charges else []), dict(label="Total", value=x.total)], [shipments(ctx, x)], True, public=True)
+            act(ctx, "confirm", "Confirm order", f"/portal/orders/{id}/confirm", s in ("sent", "clarification", "declined"), "portal.orders", "primary", [F("promised_on", "You will deliver on", "date", required=True, value=x.expected_on), F("lines", "How much you can deliver", "lines", key="po_item_id", columns=[col("name", "Product"), col("asked", "Ordered", "qty"), F("qty", "You confirm", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, asked=i.qty, qty=i.qty) for i in x.items]), F("note", "Note to the buyer", "textarea")], icon="check"),
+            act(ctx, "change", "Ask for a change", f"/portal/orders/{id}/change", s in ("sent", "clarification", "confirmed"), "portal.orders", fields=[F("what", "What should change", "textarea", required=True), F("deliver_on", "Another delivery date", "date")], icon="pencil"),
+            act(ctx, "refuse", "Refuse order", f"/portal/orders/{id}/decline", s in ("sent", "clarification"), "portal.orders", "danger", [F("reason", "Why you cannot take it", "textarea", required=True)], icon="x"),
+            act(ctx, "ship", "Send shipment details", f"/portal/orders/{id}/ship", s in ("confirmed", "partially_received"), "portal.orders", "primary", [F("shipped_on", "Shipped on", "date", required=True, value=date.today()), F("expected_on", "Arrives on", "date", required=True, value=x.promised_on), F("transporter", "Transporter", required=True), F("vehicle_no", "Vehicle number"), F("tracking_no", "Tracking number"), F("lines", "What is on it", "lines", key="po_item_id", columns=[col("name", "Product"), col("pending", "Still to come", "qty"), F("qty", "Shipping now", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, pending=max(i.qty - i.received, ZERO), qty=max(i.qty - i.received, ZERO)) for i in x.items if i.qty > i.received]), F("notes", "Notes")], icon="truck"),
+            act(ctx, "invoice", "Submit invoice", f"goto:/supplier/invoices/new?po={id}", can_inv, "portal.money", "primary", icon="receipt-text")],
+            [dict(type="supplier_invoice", id=v.id, no=v.invoice_no, status=v.status, label="Invoice") for v in (find(ctx, m.SupplierInvoice, m.SupplierInvoice.po_id == id) if ctx.can("portal.money") else [])] + [dict(type="grn", id=g.id, no=g.no, status=g.status, label="Goods received") for g in find(ctx, m.GoodsReceipt, m.GoodsReceipt.po_id == id, m.GoodsReceipt.status != "cancelled")], [dict(label="Goods", value=x.subtotal), dict(label="GST", value=x.tax), *([dict(label="Freight and other", value=x.freight + x.other_charges)] if x.freight + x.other_charges else []), dict(label="Total", value=x.total)], [shipments(ctx, x)], True, public=True)
         V = m.PurchaseDelivery
-        for v in find(ctx, V, V.po_id == id, V.status.in_(("shipped", "delayed"))):
+        for v in find(ctx, V, V.po_id == id, V.status.in_(("shipped", "delayed"))) if ctx.can("portal.orders") else ():
             d["actions"].append(act(ctx, f"delay{v.id}", f"Update {v.no}", f"/portal/deliveries/{v.id}/update", fields=[F("expected_on", "New arrival date", "date", required=True, value=v.expected_on), F("note", "What changed", "textarea", required=True)]))
         return {**d, "chat": {"post": "/portal/messages", "suppliers": [], "messages": messages(ctx, "po", id, sid), "open": s != "cancelled"}}
+    if kind == "grn":
+        x = ctx.get(m.GoodsReceipt, id)
+        if x.supplier_id != sid or x.status == "cancelled":
+            fail("Not found", 404)
+        P, done = prods(ctx, x.items), x.status == "posted"
+        po = ctx.db.get(m.PurchaseOrder, x.po_id)
+        return document(ctx, x, "Goods received from you", ["draft", "inspected", "approved", "posted"], [fact("Order", po.no, link=f"/supplier/doc/po/{po.id}"), fact("Received on", x.received_on, "date"), fact("Warehouse", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Vehicle", x.vehicle_no), fact("Your challan", x.challan_no)],
+            SKU + [col("received", "Received", "qty"), col("accepted", "Accepted", "qty"), col("rejected", "Rejected", "qty"), col("damaged", "Damaged", "qty"), col("remarks", "Remarks")], [pl(P, i, received=i.received, accepted=i.accepted, rejected=i.rejected, damaged=i.damaged, remarks=i.remarks) for i in x.items] if done else [],
+            pdf=done, public=True, flags=[None if done else dict(tone="info", text="The warehouse is still checking these goods. The quantities appear when the receipt is final.")])
     if kind == "rfq":
+        ctx.require("portal.orders")
         x, link = my_rfq(ctx, id)
         P, s = prods(ctx, x.items), x.status
         Q = m.SupplierQuotation
@@ -474,6 +505,8 @@ def portal_doc(ctx, kind, id):
             l["tax_rate"] = P[l["product_id"]].tax_rate
         return {**d, "chat": {"post": "/portal/messages", "suppliers": [], "messages": messages(ctx, "rfq", id, sid), "open": open_}}
     if kind in ("supplier_invoice", "purchase_return"):
+        if kind == "supplier_invoice":
+            ctx.require("portal.money")
         x = ctx.get(DOCS[kind], id)
         if x.supplier_id != sid or (kind == "purchase_return" and x.status not in ("sent", "acknowledged")):
             fail("Not found", 404)
@@ -554,6 +587,9 @@ def make_pdf(ctx, kind, id):
     elif hasattr(x, "supplier_id"):
         party = ctx.db.get(m.Supplier, x.supplier_id)
     name = d["no"].replace("/", "-")
+    if kind == "invoice" and x.irn:
+        E = next(iter(engine.find(ctx, "einvoice", engine.R.invoice_id == x.id, engine.R.status == "generated", limit=1)), None)
+        d["qr"] = E and E.data.get("qr")
     if kind == "quotation":
         return attach(quotation_file(ctx, x), f"{name}.pdf", "application/pdf")
     return attach(document_pdf(ctx.company, d, party, signature_on(ctx, kind, id) if kind == "estimate" else None), f"{name}.pdf", "application/pdf")
