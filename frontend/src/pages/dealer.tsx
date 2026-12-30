@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Download, MessageCircle, Mic, Minus, Plus, Search, ShoppingCart } from 'lucide-react'
+import { ChevronRight, Download, MessageCircle, Mic, Minus, Plus, Printer, Search, ShoppingCart } from 'lucide-react'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, download, qs } from '@/lib/api'
@@ -7,8 +7,9 @@ import { day, iso, moment, money, qty, words } from '@/lib/format'
 import { useMe } from '@/lib/session'
 import { FormSheet, useDebounced } from '@/ui/form'
 import { Icon } from '@/ui/icons'
-import { Btn, Empty, Failed, Loading, Only, Page, Panel, Segmented, Sheet, Tag, useToast } from '@/ui/kit'
+import { Avatar, Btn, Empty, Failed, Loading, Only, Page, Panel, Segmented, Sheet, Tag, useToast } from '@/ui/kit'
 import { DataTable, Rows } from '@/ui/table'
+import { DealerTalk, DueCard, InvoiceSheet, PayWith } from './invoice'
 
 const use = (path: string) => useQuery({ queryKey: ['dealer', path], queryFn: () => api(`/dealer/${path}`) })
 const Wait = ({ q }: { q: any }) => (q.error ? <Failed error={q.error} retry={q.refetch} /> : <Loading rows={8} />)
@@ -86,15 +87,15 @@ const checkout = () => new Promise<void>((ok, no) => {
   s.onerror = () => { s.remove(); no(new Error('The payment page could not be loaded. Check your internet or ad blocker.')) }
   document.head.append(s)
 })
-function PayOnline({ gate, due }: { gate?: { on: boolean; test: boolean }; due?: any }) {
-  const [open, set] = useState(false), client = useQueryClient(), toast = useToast()
-  if (!gate?.on) return null
-  const pay = async (v: any) => {
+/** Opens Razorpay's checkout for an amount. It returns when the window is open; the answer comes from our server. */
+function usePay() {
+  const client = useQueryClient(), toast = useToast()
+  return async (v: { amount: any; method?: string }) => {
     await checkout()
     const o = await api('/dealer/pay/order', { amount: v.amount })
     let paid = false
     const box = new (window as any).Razorpay({
-      key: o.key, order_id: o.order_id, amount: o.amount, currency: o.currency, name: o.name, description: o.about, prefill: o.who, theme: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() || undefined },
+      key: o.key, order_id: o.order_id, amount: o.amount, currency: o.currency, name: o.name, description: o.about, prefill: { ...o.who, ...(v.method ? { method: v.method } : {}) }, theme: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() || undefined },
       handler: async (r: any) => {
         paid = true
         try { const a = await api('/dealer/pay/verify', { razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature }); toast(a.message, a.status === 'started' ? 'bad' : undefined) }
@@ -106,6 +107,10 @@ function PayOnline({ gate, due }: { gate?: { on: boolean; test: boolean }; due?:
     box.on('payment.failed', (r: any) => toast(r.error?.description || 'The payment failed. You can try again.', 'bad'))
     box.open()
   }
+}
+function PayOnline({ gate, due }: { gate?: { on: boolean; test: boolean }; due?: any }) {
+  const [open, set] = useState(false), pay = usePay()
+  if (!gate?.on) return null
   return <><Btn tone="primary" onClick={() => set(true)}>Pay online</Btn><FormSheet open={open} onClose={() => set(false)} title="Pay online" sub={gate.test ? 'Test mode. No real money moves and your account does not change.' : 'UPI, card or net banking. Your receipt is made at once.'} label="Continue" fields={[{ name: 'amount', label: 'Amount in rupees', kind: 'number', required: true, value: Number(due) > 0 ? String(due) : '' }]} submit={pay} /></>
 }
 function CheckPaid({ id }: { id: number }) {
@@ -199,6 +204,7 @@ export function Documents() {
 export function Document() {
   const { type = '', id = '' } = useParams(), q = use(`doc/${type}/${id}`), d: any = q.data, nav = useNavigate(), [, setCart] = useCart(), toast = useToast()
   if (!d) return <Wait q={q} />
+  if (type === 'invoice' && d.sheet) return <Invoice d={d} id={id} />
   const again = () => { setCart(d.lines.filter((l: any) => l.product_id).map((l: any) => ({ id: l.product_id, name: l.name, unit: '', price: Number(l.rate), qty: Number(l.qty) }))); toast('Added to your order.'); nav('/dealer/orders') }
   return (
     <Page title={<span className="flex flex-wrap items-center gap-3">{type === 'order' ? 'Order' : 'Invoice'} {d.no}<Tag v={d.status} /></span>} sub={`${day(d.on)}${d.due ? `, ${type === 'order' ? 'needed by' : 'due'} ${day(d.due)}` : ''}`} actions={<>{type === 'invoice' && <Btn onClick={() => download(`/dealer/pdf/invoice/${id}`)}><Download size={16} />PDF</Btn>}{type === 'order' && d.lines[0]?.product_id && <Btn onClick={again}>Order again</Btn>}<Btn onClick={() => nav(-1)}>Back</Btn></>}>
@@ -208,4 +214,36 @@ export function Document() {
       </div>
     </Page>
   )
+}
+/** An invoice as the dealer sees it: what is due and how to pay on the left, the printed page beside it, the talk under it. */
+function Invoice({ d, id }: { d: any; id: string }) {
+  const [open, set] = useState(false), pay = usePay(), client = useQueryClient(), toast = useToast(), nav = useNavigate()
+  return (
+    <Page title={<span className="flex flex-wrap items-center gap-3">Invoice {d.no}<Tag v={Number(d.owed) <= 0 ? 'paid' : d.status === 'part_paid' ? 'part_paid' : 'not_paid'} /></span>} sub={day(d.on)} actions={<Btn onClick={() => nav(-1)}>Back</Btn>}>
+      <div className="grid items-start gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <aside className="no-print grid gap-4">
+          <DueCard d={d}>{Number(d.owed) > 0 && <Btn tone="primary" size="lg" onClick={() => set(true)}>Pay now</Btn>}<div className="flex gap-2"><Btn className="flex-1" onClick={() => download(`/dealer/pdf/invoice/${id}`)}><Download size={16} />Download</Btn><Btn aria-label="Print" title="Print" onClick={() => print()}><Printer size={16} /></Btn></div></DueCard>
+          {d.salesperson && <Panel title="Salesperson"><div className="flex items-center gap-3 px-[18px] pt-1 pb-[18px]"><Avatar name={d.salesperson} size={40} /><div><b>{d.salesperson}</b><button className="linkish block" onClick={() => { const t = document.querySelector<HTMLTextAreaElement>('#talk textarea'); t?.scrollIntoView({ block: 'center' }); t?.focus() }}>Send message</button></div></div></Panel>}
+          <Panel title="Deliveries">{d.sent?.length ? <ul className="grid gap-3 px-[18px] pt-1 pb-5">{d.sent.map((x: any) => <li key={x.no}><span className="flex justify-between"><b>{x.no}</b><Tag v={x.status} /></span><span className="soft text-[13.5px]">{[x.on && day(x.on), x.transporter, x.tracking].filter(Boolean).join(', ')}</span></li>)}</ul> : <None>Nothing has been sent yet.</None>}</Panel>
+        </aside>
+        <div className="grid gap-4"><InvoiceSheet d={d.sheet} /><div id="talk" className="no-print"><DealerTalk d={d} id={id} /></div></div>
+      </div>
+      <PayWith open={open} onClose={() => set(false)} d={d} online={(method) => pay({ amount: d.owed, method }).catch((e: any) => toast(e.message, 'bad'))} transfer={async (v) => { const r = await api('/dealer/payments', v); toast(r.message); client.invalidateQueries(); return r }} />
+    </Page>
+  )
+}
+export function Conversations() {
+  const q = use('conversations'), d: any = q.data, nav = useNavigate()
+  if (!d) return <Wait q={q} />
+  return <Page title="Invoice conversations" sub="Your questions about an invoice and our answers."><div className="card overflow-hidden"><Rows columns={[{ key: 'no', label: 'Invoice', kind: 'text' }, { key: 'body', label: 'Last message', kind: 'text' }, { key: 'by', label: 'From', kind: 'text' }, { key: 'at', label: 'When', kind: 'datetime' }, { key: 'n', label: 'Messages', kind: 'talk' }, { key: 'owed', label: 'Still to pay', kind: 'money' }, { key: 'state', label: 'State', kind: 'status' }]} rows={d.items.map((x: any) => ({ ...x, by: x.mine ? 'You' : 'Us', state: x.mine ? 'waiting' : x.fresh ? 'new' : 'answered' }))} onRow={(r) => nav(`/dealer/doc/invoice/${r.id}`)} empty="No messages yet. Open an invoice and write to us there." /></div></Page>
+}
+export function Tickets() {
+  const q = use('tickets'), d: any = q.data, client = useQueryClient(), toast = useToast(), [open, set] = useState(false)
+  if (!d) return <Wait q={q} />
+  const ask = <Btn tone="primary" onClick={() => set(true)}><Plus size={16} />Raise a ticket</Btn>
+  return <Page title="Support tickets" sub="Ask us anything, or tell us what went wrong. Our sales team answers here." actions={ask}>
+    {d.items.length ? <ul className="grid gap-3">{d.items.map((x: any) => <li key={x.id} className="card p-[18px]"><div className="flex flex-wrap items-center justify-between gap-2"><b>{x.title}</b><Tag v={x.status} /></div><p className="soft text-[13.5px]">{[x.no, words(x.type), moment(x.at)].filter(Boolean).join(', ')}</p>{x.details && <p className="mt-2 whitespace-pre-wrap">{x.details}</p>}{x.answer && <div className="mt-3 rounded-xl p-3.5" style={{ background: 'var(--sunk)' }}><b className="text-[13.5px]">Our answer</b><p className="whitespace-pre-wrap">{x.answer}</p></div>}</li>)}</ul>
+      : <Empty title="No tickets yet" icon="life-buoy">Raise the first one with the button above.</Empty>}
+    <FormSheet open={open} onClose={() => set(false)} title="Raise a support ticket" fields={[{ name: 'title', label: 'Subject', required: true }, { name: 'type', label: 'Type', kind: 'select', options: ['question', 'complaint', 'delivery', 'billing', 'quality', 'other'].map((v) => ({ value: v, label: words(v) })) }, { name: 'details', label: 'Details', kind: 'textarea' }]} initial={{ type: 'question' }} submit={async (v: any) => { const r = await api('/dealer/tickets', { title: v.title, type: v.type || 'question', details: v.details ?? '' }); toast(r.message); client.invalidateQueries(); return r }} />
+  </Page>
 }

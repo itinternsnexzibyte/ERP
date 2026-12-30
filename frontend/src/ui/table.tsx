@@ -1,15 +1,17 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Download, ListFilter, Minus, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Download, ListFilter, MessageCircle, Minus, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, download, qs } from '@/lib/api'
-import { money, qty, right, text, words, type Col, type Row } from '@/lib/format'
+import { day, iso, money, qty, right, text, words, type Col, type Row } from '@/lib/format'
 import { Btn, cx, Empty, Failed, Loading, Person, Tag } from './kit'
 
-export function Cell({ v, kind }: { v: any; kind: string }) {
+export function Cell({ v, kind, done }: { v: any; kind: string; done?: boolean }) {
   if (kind === 'person') return <Person name={v} />
   if (v === null || v === undefined || v === '') return <span className="faint">-</span>
+  if (kind === 'due') { const n = Math.round((Date.parse(v) - Date.parse(iso())) / 864e5); return <span className="font-medium whitespace-nowrap" title={day(v)} style={done ? undefined : { color: n < 0 ? 'var(--bad)' : n === 0 ? 'var(--warn)' : undefined }}>{done ? day(v) : n === 0 ? 'Today' : n > 0 ? `In ${n} ${n === 1 ? 'day' : 'days'}` : `${-n} ${n === -1 ? 'day' : 'days'} ago`}</span> }
+  if (kind === 'talk') return <span className="inline-flex items-center gap-1.5" title={`${v} messages`}><MessageCircle size={16} />{v}</span>
   if (kind === 'photo') return <img src={`/api/products/${v}`} alt="" loading="lazy" className="size-14 max-w-none rounded-lg bg-white object-contain p-0.5" />
   if (kind === 'status') return <Tag v={v} />
   if (kind === 'bool') return v ? <Check size={17} style={{ color: 'var(--good)' }} aria-label="Yes" /> : <Minus size={16} className="faint" aria-label="No" />
@@ -31,7 +33,7 @@ export function Rows({ columns, rows, onRow, empty = 'Nothing here yet.', action
     <div className="overflow-auto" style={{ maxHeight: max }}>
       <table className="grid-table stack">
         <thead><tr>{columns.map((c) => <th key={c.key} className={cx(right(c.kind) && 'r')}>{c.label}</th>)}{action && <th />}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={r.id ?? i} className={cx(onRow && 'click')} onClick={onRow && ((e) => { if (onRowItself(e)) onRow(r) })}>{columns.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && c.key !== 'sku' && String(r[c.key] ?? '').length > 14 && 'min-w-[130px] !whitespace-normal')}><Cell v={r[c.key]} kind={c.kind} /></td>)}{action && <td className="r">{action(r)}</td>}</tr>)}</tbody>
+        <tbody>{rows.map((r, i) => <tr key={r.id ?? i} className={cx(onRow && 'click')} onClick={onRow && ((e) => { if (onRowItself(e)) onRow(r) })}>{columns.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && c.key !== 'sku' && String(r[c.key] ?? '').length > 14 && 'min-w-[130px] !whitespace-normal')}><Cell v={r[c.key]} kind={c.kind} done={r.payment === 'paid'} /></td>)}{action && <td className="r">{action(r)}</td>}</tr>)}</tbody>
       </table>
     </div>
   )
@@ -91,7 +93,7 @@ export function DataTable({ api: path, filters = [], open, rowActions, dates, se
               return (
                 <tr key={r.id} className={to ? "click" : undefined} onClick={to ? (e) => { if (onRowItself(e)) (e.ctrlKey || e.metaKey) ? window.open(to) : nav(to) } : undefined} tabIndex={to ? 0 : undefined} onKeyDown={to ? (e) => e.key === 'Enter' && e.target === e.currentTarget && nav(to) : undefined}>
                   {selectable && <td data-l="Select"><input type="checkbox" className="size-4 accent-(--line)" aria-label="Select this row" checked={picked.has(r.id)} onChange={() => { const n = new Map(picked); n.has(r.id) ? n.delete(r.id) : n.set(r.id, r); setPicked(n) }} /></td>}
-                  {cols.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && 'max-w-[300px] sm:truncate')} title={c.kind === 'text' && String(r[c.key] ?? '').length > 38 ? r[c.key] : undefined}><Cell v={r[c.key]} kind={c.kind} /></td>)}
+                  {cols.map((c) => <td key={c.key} data-l={c.label} className={cx(right(c.kind) && 'r', blank(r[c.key]) && 'blank', c.kind === 'text' && 'max-w-[300px] sm:truncate')} title={c.kind === 'text' && String(r[c.key] ?? '').length > 38 ? r[c.key] : undefined}><Cell v={r[c.key]} kind={c.kind} done={r.payment === 'paid'} /></td>)}
                   {rowActions && <td className="r sticky right-0 whitespace-nowrap" style={{ background: 'var(--card)' }}>{rowActions(r)}</td>}
                 </tr>
               )

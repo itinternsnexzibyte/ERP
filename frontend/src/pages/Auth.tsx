@@ -8,6 +8,7 @@ import { DOOR, inside, SIGN_UP } from '@/lib/doors'
 import { useNeon, useReady, useSession } from '@/lib/session'
 import { problem, useToast, Btn } from '@/ui/kit'
 import { CoPowered, Logo } from '@/ui/logo'
+import { Ribbons } from '@/ui/ribbons'
 import { Waves } from '@/ui/waves'
 
 const STAFF = ['Sales', 'Stock', 'Purchase', 'Accounts', 'People']
@@ -18,7 +19,7 @@ const useDoor = () => { const { door } = useParams(); return door && DOOR[door] 
 function Frame({ children, door }: { children: ReactNode; door?: string }) {
   const d = door ? DOOR[door] : null, stops = d ? inside(d.key) : STAFF
   return (
-    <div className="plain grid min-h-full lg:grid-cols-2" data-line={d?.line ?? 'owner'}>
+    <div className="plain relative isolate grid min-h-full lg:grid-cols-2" data-line={d?.line ?? 'owner'}>
       <div data-theme="light" className="hidden lg:block"><div data-line={d?.line ?? 'owner'} className="sheet flex h-full flex-col px-14 py-11">
         <Waves className="!h-[30%]" />
         <span className="self-start"><Logo size={32} /></span>
@@ -27,9 +28,9 @@ function Frame({ children, door }: { children: ReactNode; door?: string }) {
           <ul className="mt-8 max-w-[400px] text-[17px]">{stops.map((a) => <li key={a} className="border-t py-3" style={{ borderColor: 'color-mix(in srgb, currentColor 24%, transparent)' }}>{a}</li>)}</ul>
         </div>
       </div></div>
-      <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12" style={{ background: 'var(--card)' }}>
+      <div className="flex min-h-dvh flex-col px-5 py-6 sm:px-12 relative isolate" style={{ background: 'color-mix(in srgb, var(--card) 45%, transparent)' }}><Ribbons />
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3"><span className="lg:invisible"><Logo /></span><nav className="flex items-center gap-5"><Link to="/" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><Home size={16} />Home</Link><Link to="/dashboards" className="soft inline-flex items-center gap-1.5 font-medium hover:underline"><ArrowLeft size={16} />All dashboards</Link></nav></div>
-        <div className="mx-auto my-auto w-full max-w-[400px] py-10">{children}</div>
+        <div className="pane mx-auto my-6 w-full max-w-[460px] rounded-3xl p-6 sm:my-auto sm:p-8">{children}</div>
         <CoPowered className="soft mt-6 justify-center" />
       </div>
     </div>

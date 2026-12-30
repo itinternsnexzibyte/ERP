@@ -5,47 +5,50 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Seven colours: Galaxy #081f5c, Planetary #334eac and Universe #7096d1 are the three colours of the dashboards; Venus #bad6eb, Sky #d0e3ff,
-   Meteor #f7f2eb and Milky Way #fff9f0 are the surfaces. Panels are glass: see-through white with a bright edge, on a soft sky.
+/* Five colours: Night #2a1f25, Wine #7a4b57 and Rose #d08c9b are the three colours of the dashboards; Blush #f1d6dc and Petal #fff6f8 are the surfaces.
+   Panels are glass: see-through white with a bright edge, over a soft sky and the moving ribbons.
    --line is a dashboard's own colour, --deep its pale wash, --tone the shade for text and icons, --glass the same colour as polished glass, --side the menu beside the page. */
 :root, [data-theme='light'] {
-  --sales: #081f5c; --sales-deep: #d6e2f7; --sales-tone: #081f5c;
-  --inventory: #7096d1; --inventory-deep: #d9e8f7; --inventory-tone: #345b9c;
-  --purchase: #334eac; --purchase-deep: #dce3fa; --purchase-tone: #334eac;
-  --stone: #bad6eb; --cream: #fff9f0; --c4: #7096d1; --c5: #a3c1e2; --c6: #5a6fbe;
-  --bg: #eaf1fb; --card: #fbfdff; --raise: #fbfdff; --sunk: #e6eefa; --ink: #0a1c4d; --soft: #46557f; --faint: #5f6d94; --rule: #d3dff0; --rule-strong: #afc3e0;
-  --good: #1d6656; --good-bg: #d5ece6; --warn: #7c5410; --warn-bg: #fbecd0; --bad: #a32f2a; --bad-bg: #fbe0dd; --info: #334eac; --info-bg: #dce6fb; --mute-bg: #e1eaf7;
-  --shadow: 0 1px 2px rgb(8 31 92 / .05), 0 14px 30px -18px rgb(8 31 92 / .32); --shadow-lg: 0 30px 70px -22px rgb(8 31 92 / .45);
-  --line: var(--sales); --lift: #12307d; --on-sheet: #c9d8f3; --deep: var(--sales-deep); --tone: var(--sales-tone); --on-dark: #fff; --on-light: #06153f; --spark-dark: #bad6eb; --spark-light: #fff9f0; --on-line: var(--on-dark); --on-deep: #0a1c4d; --spark: var(--spark-dark);
-  --at-side: #fff9f0; --on-at-side: #081f5c;
-  --pane: linear-gradient(150deg, rgb(255 255 255 / .92), rgb(255 255 255 / .56) 52%, rgb(255 255 255 / .76)); --edge: rgb(255 255 255 / .95); --bar: rgb(255 255 255 / .6);
-  --sky: radial-gradient(60% 55% at 4% 0%, #d0e3ff, transparent), radial-gradient(48% 60% at 100% 14%, #bad6eb, transparent), radial-gradient(55% 55% at 72% 100%, #cfdcf8, transparent), radial-gradient(45% 45% at 18% 100%, #fff9f0, transparent), #eaf1fb;
+  --sales: #2a1f25; --sales-deep: #ecdee2; --sales-tone: #2a1f25;
+  --inventory: #d08c9b; --inventory-deep: #f9e2e7; --inventory-tone: #8a4b5b;
+  --purchase: #7a4b57; --purchase-deep: #f3dfe4; --purchase-tone: #7a4b57;
+  --stone: #f1d6dc; --cream: #fff6f8; --c4: #d08c9b; --c5: #e3b5bf; --c6: #a8697a;
+  --bg: #fbeaee; --card: #fff; --raise: #fff; --sunk: rgb(42 31 37 / .04); --ink: #2a1f25; --soft: #624a53; --faint: #755c65; --rule: #ecd3d9; --rule-strong: #d2aeb8;
+  --good: #1d6656; --good-bg: #d5ece6; --warn: #7c5410; --warn-bg: #fbecd0; --bad: #a8201a; --bad-bg: #fbdcd8; --info: #7a4b57; --info-bg: #f5dde3; --mute-bg: #f5f1f2;
+  --shadow: 0 1px 2px rgb(42 31 37 / .05), 0 14px 30px -18px rgb(42 31 37 / .34); --shadow-lg: 0 30px 70px -22px rgb(42 31 37 / .45);
+  --line: var(--sales); --lift: #4b3741; --on-sheet: #f1d6dc; --deep: var(--sales-deep); --tone: var(--sales-tone); --on-dark: #fff; --on-light: #2a1f25; --spark-dark: #f1d6dc; --spark-light: #fff6f8; --on-line: var(--on-dark); --on-deep: #2a1f25; --spark: var(--spark-dark);
+  --at-side: #fff6f8; --on-at-side: #2a1f25;
+  --pane: linear-gradient(150deg, rgb(255 255 255 / .86), rgb(255 255 255 / .6) 52%, rgb(255 255 255 / .76)); --edge: rgb(255 255 255 / .95); --bar: rgb(255 251 252 / .6);
+  --field: rgb(255 255 255 / .72); --float: rgb(255 255 255 / .97); --head: rgb(255 255 255 / .96);
+  --sky: radial-gradient(60% 55% at 4% 0%, #f7dbe1, transparent), radial-gradient(48% 60% at 100% 14%, #f1d6dc, transparent), radial-gradient(55% 55% at 72% 100%, #f3d3da, transparent), radial-gradient(45% 45% at 18% 100%, #fff6f8, transparent), #fbeaee;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 [data-theme='dark'] {
-  --sales: #bad6eb; --sales-deep: #1d3a7c; --sales-tone: #cfe2f4;
-  --inventory: #7096d1; --inventory-deep: #1c3b73; --inventory-tone: #9dbdea;
-  --purchase: #97a9ee; --purchase-deep: #27377c; --purchase-tone: #b1bff5;
-  --stone: #5d74a6; --c4: #5a80bd; --c5: #48659c; --c6: #d0e3ff;
-  --on-dark: #06153f; --on-light: #06153f; --spark-dark: #06153f; --spark-light: #06153f; --on-line: #06153f; --on-deep: #f7f2eb; --spark: #06153f;
-  --bg: #050f2e; --card: #0f2150; --raise: #142a63; --sunk: #0a1940; --ink: #f7f2eb; --soft: #b7c5e3; --faint: #8fa1c9; --rule: #223a75; --rule-strong: #3a549b;
-  --good: #8dd3c0; --good-bg: #143f4b; --warn: #ecc988; --warn-bg: #423a37; --bad: #ff9d94; --bad-bg: #50233f; --info: #a9c4f2; --info-bg: #1c3b73; --mute-bg: #1a3069;
-  --at-side: var(--line); --on-at-side: #06153f;
-  --pane: linear-gradient(150deg, rgb(120 160 235 / .24), rgb(60 95 175 / .14) 52%, rgb(100 140 215 / .2)); --edge: rgb(186 214 235 / .22); --bar: rgb(12 28 74 / .72);
-  --sky: radial-gradient(60% 55% at 4% 0%, #17357f, transparent), radial-gradient(48% 60% at 100% 14%, #0f2c66, transparent), #050f2e;
+  --sales: #f1d6dc; --sales-deep: #4b3740; --sales-tone: #f4dfe4;
+  --inventory: #d08c9b; --inventory-deep: #55373f; --inventory-tone: #e6afba;
+  --purchase: #c49aa5; --purchase-deep: #4a2f37; --purchase-tone: #dfbac3;
+  --stone: #8a6470; --c4: #b0707f; --c5: #8b5866; --c6: #f1d6dc;
+  --on-dark: #2a1f25; --on-light: #2a1f25; --spark-dark: #2a1f25; --spark-light: #2a1f25; --on-line: #2a1f25; --on-deep: #fff6f8; --spark: #2a1f25;
+  --bg: #191115; --card: #33262d; --raise: #3b2c34; --sunk: rgb(20 12 16 / .42); --ink: #fff6f8; --soft: #dfc6cd; --faint: #cdb4bc; --rule: #503c45; --rule-strong: #73575f;
+  --good: #8dd3c0; --good-bg: #1f453d; --warn: #ecc988; --warn-bg: #4d3a22; --bad: #ffb0a8; --bad-bg: #5a2526; --info: #e6afba; --info-bg: #55373f; --mute-bg: #48353e;
+  --at-side: var(--line); --on-at-side: #2a1f25;
+  --pane: linear-gradient(150deg, rgb(240 190 203 / .2), rgb(150 100 115 / .13) 52%, rgb(220 160 175 / .17)); --edge: rgb(241 214 220 / .22); --bar: rgb(42 31 37 / .66);
+  --field: rgb(26 17 21 / .5); --float: rgb(59 44 52 / .97); --head: rgb(59 44 52 / .96);
+  --sky: radial-gradient(60% 55% at 4% 0%, #553842, transparent), radial-gradient(48% 60% at 100% 14%, #452e37, transparent), #191115;
   --shadow: 0 14px 34px -16px rgb(0 0 0 / .75); --shadow-lg: 0 30px 80px -20px #000;
 }
-/* Which blue each dashboard wears. They alternate, so no two neighbours on the Dashboards page are alike. */
-[data-line='owner'], [data-line='marketing'], [data-line='accounts'], [data-line='hr'], [data-line='service'] { --line: var(--sales); --lift: #12307d; --on-sheet: #c9d8f3; --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
-[data-line='admin'], [data-line='system'], [data-line='field'], [data-line='bank'], [data-line='performance'], [data-line='inventory'] { --line: var(--purchase); --lift: #4462c4; --on-sheet: #dfe7fb; --deep: var(--purchase-deep); --tone: var(--purchase-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
-[data-line='sales'], [data-line='dealer'], [data-line='purchase'], [data-line='audit'], [data-line='make'], [data-line='supplier'] { --line: var(--inventory); --lift: #8badde; --on-sheet: #0c2257; --deep: var(--inventory-deep); --tone: var(--inventory-tone); --on-line: var(--on-light); --spark: var(--spark-light) }
+/* Which colour each dashboard wears. They alternate, so no two neighbours on the Dashboards page are alike. */
+[data-line='owner'], [data-line='marketing'], [data-line='accounts'], [data-line='hr'], [data-line='service'] { --line: var(--sales); --lift: #4b3741; --on-sheet: #f1d6dc; --deep: var(--sales-deep); --tone: var(--sales-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
+[data-line='admin'], [data-line='system'], [data-line='field'], [data-line='bank'], [data-line='performance'], [data-line='inventory'] { --line: var(--purchase); --lift: #895763; --on-sheet: #ffeef1; --deep: var(--purchase-deep); --tone: var(--purchase-tone); --on-line: var(--on-dark); --spark: var(--spark-dark) }
+[data-line='sales'], [data-line='dealer'], [data-line='purchase'], [data-line='audit'], [data-line='make'], [data-line='supplier'] { --line: var(--inventory); --lift: #dfa6b2; --on-sheet: #2f2229; --deep: var(--inventory-deep); --tone: var(--inventory-tone); --on-line: var(--on-light); --spark: var(--spark-light) }
 :root, [data-theme], [data-line] {
   --glass: linear-gradient(168deg, rgb(255 255 255 / .3), rgb(255 255 255 / .1) 42%, transparent 43%, rgb(255 255 255 / .1)), var(--line);
   --glass-hot: linear-gradient(168deg, rgb(255 255 255 / .42), rgb(255 255 255 / .2) 42%, rgb(255 255 255 / .1) 43%, rgb(255 255 255 / .2)), var(--line);
-  --side: linear-gradient(160deg, rgb(255 255 255 / .2), transparent 40%, rgb(255 255 255 / .07)), var(--line); --on-side: var(--on-line);
+  --side: linear-gradient(160deg, rgb(255 255 255 / .1), transparent 40%, rgb(255 255 255 / .07)), color-mix(in srgb, var(--line) 95%, transparent); --on-side: var(--on-line);
 }
-[data-theme='dark'] [data-line]:not([data-theme='light'] *) { --side: linear-gradient(160deg, rgb(186 214 235 / .12), transparent 40%), #081844; --on-side: #f7f2eb }
+[data-theme='dark'] [data-line]:not([data-theme='light'] *) { --side: linear-gradient(160deg, rgb(241 214 220 / .12), transparent 40%), rgb(34 24 30 / .84); --on-side: #fff6f8 }
 /* glass over something that moves or scrolls beneath it */
+.float { background: var(--float) }
 .frost { background: var(--bar); backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5) }
 .polish { background: var(--glass); box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), inset 0 0 0 1px rgb(255 255 255 / .16), 0 18px 34px -20px color-mix(in srgb, var(--line) 80%, transparent) }
 
@@ -68,7 +71,7 @@
 
 @layer components {
   .card { background: var(--pane); border-radius: 18px; box-shadow: inset 0 1px 0 var(--edge), var(--shadow); border: 1px solid var(--edge); transition: box-shadow .35s var(--ease) }
-  .card:hover { box-shadow: inset 0 1px 0 var(--edge), 0 2px 4px rgb(8 31 92 / .05), 0 22px 40px -20px rgb(8 31 92 / .42) }
+  .card:hover { box-shadow: inset 0 1px 0 var(--edge), 0 2px 4px rgb(42 31 37 / .05), 0 22px 40px -20px rgb(42 31 37 / .42) }
   .panel-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px 6px; flex-wrap: wrap }
   .soft { color: var(--soft) } .faint { color: var(--faint) }
   .rule { border-color: var(--rule) }
@@ -77,7 +80,7 @@
   .linkish:hover { text-decoration: underline }
 
   /* Buttons change colour in place. */
-  .btn { --b: var(--card); --f: var(--ink); --s: var(--deep); --h: var(--on-deep); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 15px; border-radius: 11px; font-weight: 650; font-size: 14px; white-space: nowrap; color: var(--f); background: var(--b); border: 1px solid var(--rule-strong); transition: background .18s, color .18s, border-color .18s, box-shadow .18s; user-select: none }
+  .btn { --b: var(--field); --f: var(--ink); --s: var(--deep); --h: var(--on-deep); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 15px; border-radius: 11px; font-weight: 650; font-size: 14px; white-space: nowrap; color: var(--f); background: var(--b); border: 1px solid var(--rule-strong); transition: background .18s, color .18s, border-color .18s, box-shadow .18s; user-select: none }
   .btn:hover:not(:disabled) { background: var(--s); color: var(--h); border-color: transparent }
   .btn:disabled { opacity: .55; cursor: not-allowed }
   .btn svg { flex: none; transition: transform .35s var(--ease) }
@@ -85,7 +88,7 @@
   .btn-primary { --b: var(--glass); --f: var(--on-line); --s: var(--glass-hot); --h: var(--on-line); border-color: transparent; box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), 0 10px 20px -12px var(--line) }
   .btn-danger { --f: var(--bad); --s: var(--bad-bg); --h: var(--bad); border-color: color-mix(in srgb, var(--bad) 38%, transparent) }
   .btn-ghost { --b: transparent; border-color: transparent; color: var(--soft) }
-  .btn-white { --b: #fff; --f: #081f5c; --s: #fff9f0; --h: #081f5c; border-color: transparent }
+  .btn-white { --b: #fff; --f: #2a1f25; --s: #fff6f8; --h: #2a1f25; border-color: transparent }
   .btn-glass { --f: inherit; --s: rgb(255 255 255 / .75); --h: inherit; --b: rgb(255 255 255 / .4); border-color: rgb(0 0 0 / .14) }
   .btn-sm { min-height: 32px; padding: 0 11px; font-size: 13px; border-radius: 9px }
   .btn-lg { min-height: 50px; padding: 0 24px; font-size: 16px; border-radius: 14px }
@@ -93,13 +96,13 @@
   .icon-btn { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: var(--soft); transition: background .2s, color .2s, transform .2s var(--ease) }
   .icon-btn:hover { background: var(--mute-bg); color: var(--ink) } .icon-btn:active { transform: scale(.9) }
 
-  .input { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 11px; background: var(--card); border: 1px solid var(--rule-strong); transition: border-color .2s, box-shadow .2s }
+  .input { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 11px; background-color: var(--field); border: 1px solid var(--rule-strong); transition: border-color .2s, box-shadow .2s }
   .input:hover { border-color: var(--faint) }
   .input:focus { outline: 0; border-color: var(--tone); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--line) 22%, transparent) }
   .input[aria-invalid='true'] { border-color: var(--bad) }
   .input::placeholder { color: var(--faint) }
   textarea.input { min-height: 84px; resize: vertical }
-  select.input { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%235f6d94' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center }
+  select.input { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23755c65' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center }
   select.input option { background: var(--raise); color: var(--ink) }
   .input-sm { min-height: 34px; padding: 5px 9px; border-radius: 9px; font-size: 13.5px } select.input-sm { padding-right: 28px }
 
@@ -108,7 +111,7 @@
   .tag-good { background: var(--good-bg); color: var(--good) } .tag-warn { background: var(--warn-bg); color: var(--warn) } .tag-bad { background: var(--bad-bg); color: var(--bad) } .tag-info { background: var(--info-bg); color: var(--info) }
 
   .grid-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px }
-  .grid-table th { position: sticky; top: 0; z-index: 1; background: var(--raise); text-align: left; font-weight: 650; font-size: 12.5px; color: var(--soft); padding: 9px 12px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap }
+  .grid-table th { position: sticky; top: 0; z-index: 1; background: var(--head); text-align: left; font-weight: 650; font-size: 12.5px; color: var(--soft); padding: 9px 12px; border-bottom: 1px solid var(--rule-strong); white-space: nowrap }
   .grid-table td { white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: middle }
   .grid-table tr:last-child td { border-bottom: 0 }
   .grid-table .r { text-align: right; font-variant-numeric: tabular-nums }
@@ -136,7 +139,7 @@
   .kbd { font: 600 11px/1 'Instrument Sans Variable'; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule-strong); color: var(--faint) }
 }
 @keyframes slide { to { background-position: -20% 0 } }
-/* A dashboard's own blue, as on its card and beside its sign-in form. Two pale waves drift along the bottom, clear of the words. */
+/* A dashboard's own colour, as on its card and beside its sign-in form. Two pale waves drift along the bottom, clear of the words. */
 .sheet { position: relative; overflow: hidden; color: var(--on-line); background: linear-gradient(180deg, var(--lift), var(--line)); box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 16px 28px -20px var(--line) }
 .sheet > :not(.waves) { position: relative; z-index: 1 }
 [data-theme='light'] .plain .btn-primary { --b: linear-gradient(180deg, var(--lift), var(--line)); --s: var(--lift) }
@@ -144,8 +147,11 @@
 .waves svg { position: absolute; bottom: 0; left: 0; width: 200%; height: 100%; fill: #fff; opacity: .1; animation: drift 16s linear infinite }
 .waves svg + svg { height: 72%; opacity: .12; animation: drift 11s linear infinite reverse }
 @keyframes drift { to { transform: translateX(-50%) } }
-/* Clear glass on the landing page. The ribbons behind it show through, softened. */
-.pane { background: linear-gradient(150deg, rgb(255 255 255 / .86), rgb(255 255 255 / .66) 55%, rgb(255 255 255 / .78)); border: 1px solid rgb(255 255 255 / .9); box-shadow: inset 0 1px 0 #fff, var(--shadow); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px) }
+/* Inside a dashboard only the sidebar is coloured: the page, its header and its panels are white glass with a fine rose edge. */
+[data-theme='light'] .desk { --bar: rgb(255 255 255 / .7); --edge: #ead5da; --rule: #efe1e5; background: #fff }
+[data-theme='light'] .desk .card { box-shadow: inset 0 1px 0 #fff, inset 0 0 0 3px rgb(255 255 255 / .7), var(--shadow) }
+/* The same glass for the pages outside the dashboards. */
+.pane { background: var(--pane); border: 1px solid var(--edge); box-shadow: inset 0 1px 0 var(--edge), var(--shadow) }
 /* Empty places breathe a little, so they read as ready and not as broken. */
 .rest { animation: rest 3.6s ease-in-out infinite } @keyframes rest { 50% { transform: translateY(-5px) } }
 /* A band of light crosses the glass when the pointer reaches a card. */
@@ -159,7 +165,10 @@
 [data-theme='dark'] .leaflet-tile-pane { filter: invert(.92) hue-rotate(180deg) brightness(.92) contrast(.88) }
 .no-bar { scrollbar-width: none } .no-bar::-webkit-scrollbar { display: none }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important } }
-@media print { .no-print { display: none !important } body { background: #fff; color: #000 } .card { box-shadow: none } }
+/* Anything printed is black and white only; a quotation is that on the screen too. */
+@media print { html { filter: grayscale(1) } }
+.mono { --ink: #000; --soft: #000; --faint: #000; --line: #000; --edge: #000; background: #fff; color: #000 } .mono .soft, .mono .faint { color: #000 }
+@media print { .no-print { display: none !important } body { background: #fff; color: #000 } .card, .pane { box-shadow: none; background: #fff } }
 
 /* The items inside a section of the sidebar stand under its name. */
 .side-item { padding-left: 40px; font-size: 14px; }
@@ -167,3 +176,24 @@
 .only .grid:has(.only-hit) { display: block; margin-top: 0; }
 .only-miss { display: none; }
 .only:has(.only-page):not(:has(.only-hit)) .only-miss { display: block; }
+
+/* The printed invoice: always dark ink on white paper, in both themes, so it looks like what the customer gets. */
+.paper { --p: #000; --e: #000; background: #fff; color: #000; border: 1px solid var(--edge); border-radius: 18px; padding: clamp(16px, 3vw, 38px); font-size: 14px; line-height: 1.45; box-shadow: var(--shadow) }
+/* One ruled frame, as on the printed form. */
+.form-page { border: 2px solid #000 } .inv-title { text-align: center; color: var(--p) !important; font-size: clamp(26px, 4vw, 36px) !important; font-weight: 750 } .inv-name { color: var(--p); font-size: 25px; line-height: 1.25 } .inv-soft { color: #000; font-size: 13px }
+.inv-head { color: var(--p) !important; font-size: 15px !important; font-weight: 750 } .inv-band { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 20px; padding: 8px 12px; border-block: 5px double #000 }
+.inv-lines { width: 100%; border-collapse: collapse; border-bottom: 1.5px solid #000 } .inv-lines th { background: var(--p); color: #fff; font-size: 12.5px; text-transform: uppercase; padding: 6px 10px; text-align: center } .inv-lines td { padding: 6px 10px; border: 1px solid var(--e); vertical-align: top; font-variant-numeric: tabular-nums } .inv-lines td:first-child { border-left: 0 } .inv-lines td:last-child { border-right: 0 } .inv-lines tbody tr:nth-child(even) { background: #fff } .inv-lines small { display: block; color: #000; font-size: 12px }
+.inv-end { display: grid; grid-template-columns: 1fr 1fr } .inv-left { border-right: 1.5px solid #000; display: flex; flex-direction: column } .inv-left > * { padding: 7px 12px; border-bottom: 1.5px solid #000 } .inv-left > :last-child { border-bottom: 0; flex: 1 }
+.inv-sum > div { display: grid; grid-template-columns: 1fr minmax(110px, 38%); align-items: stretch } .inv-sum dt { padding: 6px 10px; text-align: right; font-weight: 700; font-size: 12.5px; color: #000 } .inv-sum dd { padding: 6px 10px; text-align: right; border-left: 1.5px solid #000; border-bottom: 1.5px solid #000 }
+.inv-sum .inv-due dt { color: var(--p); font-size: 16px } .inv-sum .inv-due dd { background: #fff; font-weight: 700 } .inv-sum .inv-all dt { color: var(--p); font-size: 20px; padding-block: 14px } .inv-sum .inv-all dd { background: #fff; font-weight: 750; font-size: 18px; padding-block: 15px; border-bottom: 0 }
+@media (max-width: 640px) { .inv-end { grid-template-columns: 1fr } .inv-left { border-right: 0; border-bottom: 1.5px solid #000 } }
+/* The printed Inventory Ledger. */
+.book-top { position: relative; min-height: 190px; background: linear-gradient(#fff, #fff) top / 100% calc(100% - 34px) no-repeat, #000; overflow: hidden } .book-top::before { content: ''; position: absolute; inset: 0 auto 34px 0; width: 57%; background: #000; clip-path: polygon(0 0, 64% 0, 100% 100%, 0 100%) } .book-top address { position: absolute; inset: 0 auto 0 0; width: 55.6%; padding: clamp(26px, 5vw, 56px) 34% 0 clamp(16px, 5vw, 56px); background: #000; color: #fff; font-style: normal; font-size: 13px; line-height: 1.8; clip-path: polygon(0 0, 64% 0, 100% 82%, 97% 100%, 0 100%); overflow-wrap: anywhere }
+.book-mark { position: absolute; right: clamp(12px, 4vw, 44px); top: 30px; display: grid; justify-items: center; gap: 8px; color: #000; font-size: 13px; font-weight: 650; text-align: center; max-width: 150px } .book-mark b { width: 66px; height: 66px; display: grid; place-items: center; background: #000; color: #fff; font-size: 38px; outline: 1.5px solid #000; outline-offset: 3px }
+.book-grid { width: 100%; border-collapse: collapse } .book-grid th { color: #000; text-align: left; font-size: 15px } .book-grid :is(th, td) { border: 1px solid var(--e); padding: 10px 12px; vertical-align: top } .book-grid td:nth-child(n+3), .book-grid th:nth-child(n+3) { text-align: center } .book-grid small { display: block; color: #000; font-size: 13px } .book-grid tr[data-open] { cursor: pointer } .book-grid tr[data-open]:hover { background: #fff }
+.paper-draft { border: 1px solid #000; margin-bottom: 14px; text-align: center; font-weight: 650; color: #000; background: #fff; border-radius: 8px; padding: 5px }
+/* Draft and Posted, as arrows. */
+.stages { display: flex; font-weight: 650; font-size: 13.5px } .stages li { padding: 7px 22px 7px 26px; background: var(--mute-bg); color: var(--soft); clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%); margin-left: -8px } .stages li[aria-current] { background: var(--line); color: var(--on-line) }
+dialog.pay::backdrop { background: rgb(42 31 37 / .55) } dialog.pay[open] { animation: pay .28s var(--ease) } @keyframes pay { from { opacity: 0; transform: translateY(16px) scale(.97) } }
+fieldset { min-width: 0 }
+@media print { .paper { border: 0; box-shadow: none; padding: 0 } .paper, .paper * { print-color-adjust: exact } }

@@ -60,7 +60,7 @@ export default function Register() {
     </>}>
       <DataTable key={kind} api={`/m/${kind}`} dates open={(r) => `/app/doc/${kind}/${r.id}`} filters={[{ key: 'status', label: 'Status', options: m.statuses.map((s: string) => ({ value: s, label: words(s) })) }, ...m.filters, { key: 'overdue', label: 'Past the date', kind: 'flag' }, { key: 'mine', label: 'Mine', kind: 'flag' }]}
         empty={<Empty title={`No ${m.many.toLowerCase()} yet`} icon={m.icon}>{m.help || (m.can_add ? `Add the first one with the button above.` : 'These appear by themselves.')}</Empty>} />
-      {sp.get('new') && <RegisterForm kind={kind} close={() => set((p) => { p.delete('new'); return p }, { replace: true })} />}
+      {sp.get('new') && m.can_add && <RegisterForm kind={kind} close={() => set((p) => { p.delete('new'); return p }, { replace: true })} />}
       {load && <ImportSheet path={`/m/${kind}/import`} template={kind === 'bank_txn' ? undefined : `/m/${kind}/template`} title={`Import ${m.many.toLowerCase()}`} fields={extra} close={() => setLoad(false)} />}
     </Page>
   )

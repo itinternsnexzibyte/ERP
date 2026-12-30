@@ -8,9 +8,9 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Image, KeepTogether, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .pdf import INK, LINE, LOGO, SOFT, TINT, P, signature
+from .pdf import INK, LINE, LOGO, SOFT, TINT, P, mono, signature
 
-NAVY = colors.HexColor("#1b2a4a")
+NAVY = colors.black
 STATES = {"01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam",
           "19": "West Bengal", "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh"}
 ONES = "Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen".split()
@@ -105,7 +105,7 @@ def picture(data, box=21 * mm):
     """The photo, fitted into a square."""
     if not data:
         return ""
-    im = Image(io.BytesIO(data))
+    im = Image(mono(data))
     k = min(box / im.imageWidth, box / im.imageHeight)
     im.drawWidth, im.drawHeight, im.hAlign = im.imageWidth * k, im.imageHeight * k, "CENTER"
     return [im]
@@ -128,7 +128,7 @@ def quotation_pdf(company, x, customer, seller, products, units, photos, signed=
     no = x.no + (f" Rev {x.revision}" if x.revision else "")
     draft = x.status in ("draft", "pending_approval", "rejected")
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm - 6, rightMargin=15 * mm - 6, topMargin=14 * mm, bottomMargin=20 * mm, title=f"Quotation {no}", author=company.name)
-    out = letterhead(company, "QUOTATION", [P("DRAFT, NOT YET APPROVED", 8, colors.HexColor("#b42318"), True, 2)] if draft else [])
+    out = letterhead(company, "QUOTATION", [P("DRAFT, NOT YET APPROVED", 8, colors.black, True, 2)] if draft else [])
 
     bill = next((a for a in customer.addresses if a.kind == "billing"), None) or next(iter(customer.addresses), None)
     where = ", ".join(v for v in ((bill.line, bill.city, bill.pincode) if bill else (customer.city,)) if v)

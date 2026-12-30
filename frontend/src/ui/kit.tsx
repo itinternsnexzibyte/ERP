@@ -27,8 +27,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <AnimatePresence>
           {list.map((t) => (
             <motion.div key={t.id} layout initial={{ opacity: 0, y: 40, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.94 }} transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-              className="flex items-start gap-3 rounded-2xl px-4 py-3 text-white shadow-2xl" style={{ background: t.tone === 'bad' ? '#a32f2a' : '#081f5c' }}>
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full" style={{ background: t.tone === 'bad' ? '#ffffff33' : '#334eac' }}>{t.tone === 'bad' ? <X size={13} /> : <Check size={13} strokeWidth={3} />}</span>
+              className="flex items-start gap-3 rounded-2xl px-4 py-3 text-white shadow-2xl" style={{ background: t.tone === 'bad' ? '#a32f2a' : '#2a1f25' }}>
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full" style={{ background: t.tone === 'bad' ? '#ffffff33' : '#7a4b57' }}>{t.tone === 'bad' ? <X size={13} /> : <Check size={13} strokeWidth={3} />}</span>
               <span className="font-medium">{t.text}</span>
               <button onClick={() => set((l) => l.filter((x) => x.id !== t.id))} aria-label="Dismiss" className="ml-1 opacity-60 hover:opacity-100"><X size={16} /></button>
             </motion.div>
@@ -138,8 +138,8 @@ export function Sheet({ open, onClose, title, sub, children, wide, footer }: { o
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-[70] flex justify-end" data-line={line}>
-          <motion.div className="absolute inset-0 bg-[#081f5c]/55" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={cx('relative flex h-full w-full flex-col outline-none sm:m-3 sm:h-[calc(100%-24px)] sm:rounded-3xl', wide ? 'sm:max-w-[940px]' : 'sm:max-w-[520px]')} style={{ background: 'var(--raise)', boxShadow: 'var(--shadow-lg)' }}
+          <motion.div className="absolute inset-0 bg-[#2a1f25]/55" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={cx('float relative flex h-full w-full flex-col outline-none sm:m-3 sm:h-[calc(100%-24px)] sm:rounded-3xl', wide ? 'sm:max-w-[940px]' : 'sm:max-w-[520px]')} style={{ boxShadow: 'var(--shadow-lg)' }}
             initial={still ? { opacity: 0 } : { x: '105%' }} animate={{ x: 0, opacity: 1 }} exit={still ? { opacity: 0 } : { x: '105%' }} transition={{ type: 'spring', stiffness: 330, damping: 34 }}>
             <header className="flex items-start gap-3 px-6 pt-5 pb-3">
               <div className="flex-1"><h2 id={id} className="!text-[21px]">{title}</h2>{sub && <p className="soft mt-1">{sub}</p>}</div>

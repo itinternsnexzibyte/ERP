@@ -1,3 +1,4 @@
+import { Waves } from '@/ui/waves'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -16,7 +17,7 @@ const REPORTS = SHARED.find((x) => x.to === '/app/reports')!.need!
 const NEED: Record<string, string[] | undefined> = {
   ...Object.fromEntries([...SPACES, PORTAL, DEALER].flatMap((s) => s.groups.flatMap((g) => g[1])).concat(SHARED).map((x) => [x.to, x.need])),
   ...Object.fromEntries(DOORS.map((d) => [d.home, [d.need]])),
-  '/app/sales/quotations/new/edit': ['quotation.edit'], '/app/sales/estimates/new/edit': ['quotation.edit'], '/app/sales/orders/new/edit': ['order.edit'], '/app/purchase/orders/new/edit': ['po.edit'], '/app/purchase/requisitions/new/edit': ['pr.edit'], '/app/accounts/receive': ['receipt.post'], '/app/purchase/grn': ['po.view'], '/app/inventory/receive': ['grn.edit', 'po.view'], '/supplier/invoices/new': ['portal.money'],
+  '/app/sales/quotations/new/edit': ['quotation.edit'], '/app/sales/estimates/new/edit': ['quotation.edit'], '/app/sales/orders/new/edit': ['order.edit'], '/app/purchase/orders/new/edit': ['po.edit'], '/app/purchase/requisitions/new/edit': ['pr.edit'], '/app/accounts/receive': ['receipt.post'], '/app/accounts/invoices/new': ['invoice.post'], '/app/purchase/grn': ['po.view'], '/app/inventory/receive': ['grn.edit', 'po.view'], '/supplier/invoices/new': ['portal.money'],
 }
 
 /** The sections of one dashboard, with only what this person may open. */
@@ -57,7 +58,7 @@ export function Side({ desk, who, up, picked }: { desk: string; who: string; up?
   useEffect(() => { if (on) setOpen(on.split('/')[0]); else setOpen((o) => o || last.split('/')[0] || sections[0]?.slug) }, [on, store, sections.length]) // eslint-disable-line
   useEffect(() => { box.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }) }, [open, on])
   return (
-    <nav ref={box} aria-label={DESKS[desk]?.name} className="flex h-full w-[272px] flex-col overflow-y-auto px-3 py-4 no-bar" style={{ background: 'var(--side)', color: 'var(--on-side)' }}>
+    <div className="relative h-full overflow-hidden" style={{ background: 'var(--side)' }}><Waves className="!h-[26%]" /><nav ref={box} aria-label={DESKS[desk]?.name} className="relative z-[1] flex h-full w-[272px] flex-col overflow-y-auto px-3 py-4 no-bar" style={{ color: 'var(--on-side)' }}>
       {up && <Link to={up.to} onClick={picked} className="nav-item mb-1 text-[13.5px]"><span className="relative"><ArrowLeft size={16} /></span><span className="relative">{up.label}</span></Link>}
       <Link to={DESKS[desk]?.home ?? '/'} onClick={picked} className="mb-3 flex items-center gap-2.5 px-2"><Mark size={32} /><span className="min-w-0"><span className="display block text-[18px] leading-tight">{DESKS[desk]?.name}</span><span className="block truncate text-[13px] opacity-95">{who}</span></span></Link>
       {sections.map((s) => { const shown = s.slug === open; return (
@@ -66,6 +67,6 @@ export function Side({ desk, who, up, picked }: { desk: string; who: string; up?
           {shown && <ul className="mb-2">{s.items.map((x) => { const id = `${s.slug}/${x.slug}`, here = id === on; return (
             <li key={x.slug}><Link to={x.to} aria-current={here ? 'page' : undefined} onClick={() => { sessionStorage.setItem(store, id); setLast(id); picked() }} className={`nav-item side-item ${here ? 'active' : ''}`}><span className="relative">{x.label}</span></Link></li>) })}</ul>}
         </div>) })}
-    </nav>
+    </nav></div>
   )
 }

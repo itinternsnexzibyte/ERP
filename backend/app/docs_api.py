@@ -109,7 +109,7 @@ def quotation(ctx, x):
         act(ctx, "mail", "E-mail again", f"/quotations/{x.id}/mail", s == "sent" and not old and settings.mail_ready, "quotation.edit", fields=[F("email", "Customer's e-mail", "email", value=k.email, required=True)], icon="mail"),
         act(ctx, "accept", "Customer accepted", f"/quotations/{x.id}/accept", s == "sent" and not old, "quotation.edit", "primary", icon="check"),
         act(ctx, "decline", "Customer declined", f"/quotations/{x.id}/decline", s == "sent", "quotation.edit", "danger", REASON),
-        act(ctx, "convert", "Create sales order", f"/quotations/{x.id}/convert", s == "accepted", "order.edit", "primary", [F("warehouse_id", "Send from", "select", options=whs, required=True), F("deliver_by", "Deliver by", "date"), F("delivery_address", "Delivery address", "textarea", value=next((a.line for a in k.addresses if a.kind == "shipping"), None)), F("customer_ref", "Customer's order number")], icon="shopping-cart"),
+        act(ctx, "convert", "Create sales order", f"/quotations/{x.id}/convert", s == "accepted", "order.edit", "primary", [F("warehouse_id", "Send from", "select", options=whs, required=True, value=whs[0]["value"] if len(whs) == 1 else None), F("deliver_by", "Deliver by", "date"), F("delivery_address", "Delivery address", "textarea", value=next((a.line for a in k.addresses if a.kind == "shipping"), None)), F("customer_ref", "Customer's order number")], icon="shopping-cart"),
         act(ctx, "revise", "Revise", f"/quotations/{x.id}/revise", s in ("approved", "sent", "rejected", "expired"), "quotation.edit", icon="copy")],
         [*[link_to(t, "No-stock ticket") for t in waiting], *[link_to(q, f"Revision {q.revision}") for q in sibs], *[link_to(e, "Estimate") for e in estimate_of(ctx, x.id, *[q.id for q in sibs])], *[link_to(o, "Sales order") for o in find(ctx, m.SalesOrder, m.SalesOrder.quotation_id == x.id)]], sums(x), pdf=True, flags=[dict(tone="warn", text="The validity date has passed. Revise it to continue.") if old else None])
 
@@ -121,7 +121,7 @@ def order(ctx, x):
     P, k, s, db = prods(ctx, x.items), ctx.db.get(m.Customer, x.customer_id), x.status, ctx.db
     live = s in stock.OPEN_ORDER
     free = stock.available(db, ctx.cid, [i.product_id for i in x.items], x.warehouse_id)
-    lines = [pl(P, i, qty=i.qty, unit_price=i.unit_price, amount=i.amount, free=free[i.product_id], reserved=i.reserved, dispatched=i.dispatched, waiting=(i.qty - i.reserved - i.dispatched) if live else ZERO) for i in x.items]
+    lines = [pl(P, i, qty=i.qty, unit_price=i.unit_price, discount=i.discount_pct, tax=i.tax_rate, amount=i.amount, free=free[i.product_id], reserved=i.reserved, dispatched=i.dispatched, to_go=i.qty - i.dispatched if s != "cancelled" else ZERO, waiting=(i.qty - i.reserved - i.dispatched) if live else ZERO) for i in x.items]
     R = m.StockReservation
     held = db.scalars(select(R).where(R.order_id == x.id, R.status == "active", R.qty > R.picked)).all()
     cr = credit_state(ctx, k)
@@ -130,19 +130,20 @@ def order(ctx, x):
     stop = credit_stop(ctx, x, k) if s == "draft" else None
     free_go = released(ctx, x) if stop else None
     late = dispatch_stop(ctx, x) if live else None
-    short = any(l["waiting"] > 0 for l in lines)
+    short, part = any(l["waiting"] > 0 for l in lines), (float(sum(i.dispatched for i in x.items)), float(sum(i.qty for i in x.items)))
     q = db.get(m.Quotation, x.quotation_id) if x.quotation_id else None
     prs = find(ctx, m.PurchaseRequisition, m.PurchaseRequisition.sales_order_id == x.id)
     pos = find(ctx, m.PurchaseOrder, m.PurchaseOrder.requisition_id.in_([p.id for p in prs])) if prs else []
     team = db.execute(select(m.User.id, m.User.name).join(m.EmployeeProfile, m.EmployeeProfile.user_id == m.User.id).join(m.RolePermission, m.RolePermission.role_id == m.EmployeeProfile.role_id).join(m.Permission, m.Permission.id == m.RolePermission.permission_id)
                       .join(m.Role, m.Role.id == m.EmployeeProfile.role_id).where(m.EmployeeProfile.company_id == ctx.cid, m.EmployeeProfile.active, m.Permission.key == "pick.do", m.Role.key.not_in(("owner", "admin")))).all()
     return document(ctx, x, f"Order for {k.name}", ["draft", "confirmed", "processing", "partially_dispatched", "dispatched", "completed"], [
-        fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.order_on, "date"), fact("Deliver by", x.deliver_by, "date"), fact("Warehouse", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Customer's order number", x.customer_ref),
+        fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("Phone", k.phone), fact("E-mail", k.email), fact("GSTIN", k.gstin), fact("From quotation", q and q.no, link=q and f"/app/doc/quotation/{q.id}"), fact("Salesperson", nm(ctx, m.User, x.owner_id)), fact("Date", x.order_on, "date"), fact("Deliver by", x.deliver_by, "date"), fact("Warehouse", nm(ctx, m.Warehouse, x.warehouse_id)), fact("Customer's order number", x.customer_ref),
         fact("Delivery address", x.delivery_address, "long"), fact("Payment terms", x.payment_terms), fact("Customer owes", cr["outstanding"], "money"), fact("Overdue", cr["overdue"], "money"), fact("Credit released because", x.credit_override_reason), fact("Notes", x.notes, "long"), fact("Cancelled because", x.cancel_reason)],
-        SKU + [col("qty", "Ordered", "qty"), col("reserved", "Held", "qty"), col("dispatched", "Sent", "qty"), col("waiting", "Waiting", "qty"), col("free", "Free now", "qty"), col("unit_price", "Rate", "money"), col("amount", "Amount", "money")], lines, [
+        SKU + [col("qty", "Ordered", "qty"), col("dispatched", "Delivered", "qty"), col("to_go", "Pending", "qty"), col("unit_price", "Rate", "money"), col("discount", "Disc.", "pct"), col("tax", "GST", "pct"), col("amount", "Amount", "money"), col("reserved", "Held", "qty"), col("waiting", "Waiting for stock", "qty"), col("free", "Free now", "qty")], lines, [
         act(ctx, "confirm", "Confirm order", f"/orders/{x.id}/confirm", s == "draft", "order.confirm", "primary", [F("override_reason", "Reason for releasing the credit block", "textarea", required=True)] if stop and not free_go and ctx.can("credit.override") else None, confirm="Stock will be held and any shortage sent to Purchase.", icon="check"),
         act(ctx, "release", "Ask for credit release", f"/orders/{x.id}/credit-release", (s == "draft" and not ctx.can("credit.override") and bool(stop)) or bool(late), "order.edit", fields=[F("reason", "Why should this order go anyway?", "textarea", required=True)], icon="unlock"),
         act(ctx, "edit", "Edit", f"goto:/app/sales/orders/{x.id}/edit", s == "draft" and not x.quotation_id, "order.edit"),
+        act(ctx, "delivery", "Delivery details", f"/quotations/{x.quotation_id}/convert", s == "draft" and bool(x.quotation_id), "order.edit", fields=[F("warehouse_id", "Send from", "select", options=[dict(value=w.id, label=w.name) for w in find(ctx, m.Warehouse, m.Warehouse.active)], required=True, value=x.warehouse_id), F("deliver_by", "Deliver by", "date", value=x.deliver_by), F("delivery_address", "Delivery address", "textarea", value=x.delivery_address), F("customer_ref", "Customer's order number", value=x.customer_ref)], icon="truck"),
         act(ctx, "pick", "Start picking", f"/orders/{x.id}/pick", live and bool(held), "pick.do", "primary", [F("assigned_to", "Give to", "select", options=[dict(value=a, label=b) for a, b in team])], icon="package-search"),
         act(ctx, "allocate", "Check stock again", f"/orders/{x.id}/allocate", live and short, ["reserve.manage", "order.confirm"], icon="refresh-cw"),
         act(ctx, "amend", "Change quantities", f"/orders/{x.id}/amend", live, "order.cancel", fields=[F("lines", "Quantities", "lines", columns=[col("name", "Product"), F("qty", "New quantity", "number")], rows=[dict(id=l["id"], name=l["name"], qty=l["qty"]) for l in lines]), *REASON]),
@@ -150,7 +151,7 @@ def order(ctx, x):
         act(ctx, "cancel", "Cancel order", f"/orders/{x.id}/cancel", s == "draft" or (s in ("confirmed", "processing") and ctx.can("order.cancel")), ["order.cancel", "order.edit"], "danger", REASON)],
         [link_to(q, "Quotation") if q else None, *[link_to(p, "Purchase requisition") for p in prs], *[link_to(p, "Purchase order") for p in pos], *[link_to(t, "Pick") for t in find(ctx, m.PickingTask, m.PickingTask.order_id == x.id)], *[link_to(t, "Packing slip") for t in find(ctx, m.PackingRecord, m.PackingRecord.order_id == x.id)],
          *[link_to(t, "Tax invoice") for t in find(ctx, m.SalesInvoice, m.SalesInvoice.order_id == x.id)], *[link_to(t, "Dispatch") for t in find(ctx, m.DispatchRecord, m.DispatchRecord.order_id == x.id)]], sums(x), pdf=True,
-        flags=[dict(tone="good", text=f"Released from the credit block by {free_go.no}.") if free_go else dict(tone="bad", text=f"Credit block: {stop}") if stop else None, dict(tone="bad", text=f"Dispatch is held back: {late}") if late else None, dict(tone="warn", text="Some lines are waiting for stock.") if short else None])
+        flags=[dict(tone="good", text=f"Released from the credit block by {free_go.no}.") if free_go else dict(tone="bad", text=f"Credit block: {stop}") if stop else None, dict(tone="bad", text=f"Dispatch is held back: {late}") if late else None, dict(tone="warn", text=f"Part delivered: {part[0]:g} of {part[1]:g} units sent, {part[1] - part[0]:g} pending.") if s == "partially_dispatched" else None, dict(tone="warn", text="Some lines are waiting for stock.") if short else None])
 
 
 @builds("invoice")
@@ -592,6 +593,10 @@ def make_pdf(ctx, kind, id):
         d["qr"] = E and E.data.get("qr")
     if kind == "quotation":
         return attach(quotation_file(ctx, x), f"{name}.pdf", "application/pdf")
+    if kind == "invoice":
+        from .invoice_pdf import invoice_pdf
+        from .invoices import page
+        return attach(invoice_pdf(ctx.company, page(ctx, x), d.get("qr"), x.irn), f"{name}.pdf", "application/pdf")
     return attach(document_pdf(ctx.company, d, party, signature_on(ctx, kind, id) if kind == "estimate" else None), f"{name}.pdf", "application/pdf")
 
 

@@ -11,7 +11,7 @@ export function Sign({ entity, id, who }: { entity: string; id: number; who: str
   const move = (e: React.PointerEvent) => {
     if (!last.current) return
     const g = box.current!.getContext('2d')!, p = at(e)
-    g.strokeStyle = '#081f5c'; g.lineWidth = 5; g.lineCap = g.lineJoin = 'round'
+    g.strokeStyle = '#2a1f25'; g.lineWidth = 5; g.lineCap = g.lineJoin = 'round'
     g.beginPath(); g.moveTo(...last.current); g.lineTo(...p); g.stroke(); last.current = p; setDrawn(true)
   }
   const clear = () => { const b = box.current!; b.getContext('2d')!.clearRect(0, 0, b.width, b.height); setDrawn(false) }

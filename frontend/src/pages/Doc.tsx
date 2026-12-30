@@ -12,6 +12,7 @@ import { Avatar, Btn, cx, Failed, Flag, Loading, Panel, problem, Rise, Tag, useT
 import { Sign } from '@/ui/sign'
 import { Cell, Rows } from '@/ui/table'
 import { Icon } from '@/ui/icons'
+import { InvoicePage, InvoiceTalk } from './invoice'
 import { RegisterForm } from './Register'
 
 /** Progress of a document, drawn as a line with stops. */
@@ -100,9 +101,11 @@ export default function Doc({ portal }: { portal?: boolean }) {
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
         <div className="grid gap-4">
           <Rise i={1} className="card p-5"><dl className="grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-3 lg:grid-cols-4">{short.map((f: any) => <div key={f.label}><dt className="label">{f.label}</dt><dd className="mt-0.5 font-semibold break-words">{f.link ? <Link className="linkish" to={f.link}>{f.value}</Link> : <Cell v={f.value} kind={f.kind} />}</dd></div>)}</dl>{long.map((f: any) => <div key={f.label} className="mt-4 border-t pt-3 rule"><p className="label">{f.label}</p><p className="mt-0.5 whitespace-pre-line">{f.value}</p></div>)}</Rise>
-          {d.columns?.length > 0 && <Rise i={2} className="card overflow-hidden"><Rows columns={d.columns} rows={d.lines} empty="No lines." />
+          {type === 'invoice' && !portal && <InvoicePage id={Number(id)} />}
+          {d.columns?.length > 0 && type !== 'invoice' && <Rise i={2} className="card overflow-hidden"><Rows columns={d.columns} rows={d.lines} empty="No lines." />
             {d.totals?.length > 0 && <dl className="ml-auto grid w-full max-w-[330px] gap-1.5 border-t px-5 py-4 rule">{d.totals.map((t: any, i: number) => { const last = i === d.totals.length - 1; return <div key={t.label} className={cx('flex justify-between', last && 'display text-[19px]')}><dt className={last ? '' : 'soft'}>{t.label}</dt><dd className="num">{money(t.value)}</dd></div> })}</dl>}</Rise>}
           {(d.panels ?? []).filter(Boolean).map((p: any, i: number) => <Panel key={p.title} title={p.title} i={3 + i}><Rows columns={p.columns} rows={p.rows} /></Panel>)}
+          {type === 'invoice' && !portal && <InvoiceTalk id={Number(id)} />}
           {d.chat && <Chat d={d.chat} kind={type} id={Number(id)} portal={portal} />}
         </div>
         <aside className="grid gap-4">

@@ -160,6 +160,10 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/dealer/pay/{id}/check` | For a payment that was not finished on the page. |
 | POST | `/api/dealer/payments/{id}/proof` | A picture or PDF of the transfer, for Accounts to look at while the payment is still pending. |
 | GET | `/api/dealer/doc/{kind}/{id}` | Doc |
+| POST | `/api/dealer/doc/invoice/{id}/messages` | A question about an invoice goes to the salesperson and to Accounts. |
+| GET | `/api/dealer/conversations` | The invoices this dealer and we wrote about, the newest first. |
+| GET | `/api/dealer/tickets` | What this dealer asked us, and our answers. |
+| POST | `/api/dealer/tickets` | Raise Ticket |
 | GET | `/api/dealer/pdf/{kind}/{id}` | Paper |
 
 ## delegations
@@ -271,6 +275,24 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 |---|---|---|
 | GET | `/api/incentives` | Incentives |
 
+## invoice-conversations
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/invoice-conversations` | One row for each invoice somebody wrote about, the newest first. |
+
+## invoice-customer
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/invoice-customer/{id}` | The address and the credit days under the customer's name on the invoice form. |
+
+## invoice-drafts
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/invoice-drafts/{id}` | What the invoice form needs to open a draft again. |
+
 ## invoices
 
 | Method | Path | Purpose |
@@ -278,6 +300,9 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/invoices/{id}/eway` | The number comes from the government portal. The ERP does not create it. |
 | POST | `/api/invoices/{id}/return` | Create Return |
 | GET | `/api/invoices` | Invoices |
+| GET | `/api/invoices/{id}/page` | Sheet |
+| GET | `/api/invoices/{id}/messages` | Talk |
+| POST | `/api/invoices/{id}/messages` | A message the customer reads in the dealer portal, or a note that only our own people see. |
 
 ## journals
 
@@ -513,7 +538,7 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/quotations/{id}/accept` | Accept Quote |
 | POST | `/api/quotations/{id}/decline` | Decline Quote |
 | POST | `/api/quotations/{id}/revise` | Revise Quote |
-| POST | `/api/quotations/{id}/convert` | Quote To Order |
+| POST | `/api/quotations/{id}/convert` | Where, when and to whom the order of this quotation goes. A quotation has one order: while that is a draft, this changes it. |
 
 ## quote
 
@@ -628,6 +653,8 @@ Apart from `/api/auth` and `/api/health`, every call needs a signed-in session c
 | POST | `/api/stock/block` | Block |
 | GET | `/api/stock/opening/template` | Opening Template |
 | POST | `/api/stock/opening` | First answers with what is wrong. Saving makes one adjustment that waits for approval; a file with a wrong row is not saved. |
+| GET | `/api/stock/inventory-ledger` | The printed Inventory Ledger: every purchase, sale and return in these days, and what the stock is worth at the end of them. |
+| GET | `/api/stock/book` | Opening, in, out and closing. Without a product: one line for each product. With one: every entry with its running balance. |
 
 ## supplier-changes
 

@@ -2,11 +2,12 @@
 from dataclasses import replace
 from datetime import date, timedelta
 from types import SimpleNamespace
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile
 from sqlalchemy import func, or_, select
 
-from . import docs_api, flows, models as m, pay_online, photos
+from . import docs_api, flows, invoices, models as m, pay_online, photos
 from .core import C, Ctx, ListQ, ON_STATUS, fail, listing, need, notify
 from .dash_api import span
 from .engine import R, find, make
@@ -322,12 +323,47 @@ def own(ctx, kind, id):
 
 @api.get("/doc/{kind}/{id}")
 def doc(kind: str, id: int, ctx: Ctx = use):
-    x = own(ctx, kind, id)
+    x, more = own(ctx, kind, id), {}
+    if kind == "invoice":
+        seller = ctx.db.get(m.User, x.owner_id) if x.owner_id else None
+        invoices.seen(ctx, id, False)
+        more = dict(sheet=invoices.page(ctx, x), messages=[{**t, "by": "You" if t["from_customer"] else t["by"]} for t in invoices.said(ctx, id, customer=True)], gate=pay_online.state(), bank=ctx.company.settings.get("bank_details"), salesperson=seller and seller.name)
     P = docs_api.prods(ctx, x.items)
     lines = [dict(id=i.id, product_id=i.product_id, sku=P[i.product_id].sku, name=P[i.product_id].name, photo=photos.link_of(P[i.product_id]), qty=i.qty, rate=i.unit_price, tax=i.tax_rate, amount=i.amount, sent=getattr(i, "dispatched", None)) for i in x.items]
     D = m.DispatchRecord
     sent = [dict(no=d.no, on=d.dispatched_at, transporter=d.transporter, tracking=d.tracking_no, status=d.status) for d in ctx.db.scalars(select(D).where(D.company_id == ctx.cid, D.order_id == x.id if kind == "order" else D.invoice_id == x.id))]
-    return dict(kind=kind, no=x.no, status=x.status, on=x.order_on if kind == "order" else x.invoice_on, due=x.deliver_by if kind == "order" else x.due_on, lines=lines, memo=getattr(x, "memo", None), subtotal=x.subtotal, tax=x.total - x.subtotal, total=x.total, owed=x.total - x.paid - x.credited if kind == "invoice" else None, sent=sent, steps=[dict(at=h.at, to=h.to_status) for h in ctx.db.scalars(select(m.StatusHistory).where(m.StatusHistory.company_id == ctx.cid, m.StatusHistory.doc_type == kind, m.StatusHistory.doc_id == x.id).order_by(m.StatusHistory.id))] if kind == "order" else [], pdf=kind == "invoice")
+    return dict(kind=kind, no=x.no, status=x.status, on=x.order_on if kind == "order" else x.invoice_on, due=x.deliver_by if kind == "order" else x.due_on, lines=lines, memo=getattr(x, "memo", None), subtotal=x.subtotal, tax=x.total - x.subtotal, total=x.total, owed=x.total - x.paid - x.credited if kind == "invoice" else None, sent=sent, steps=[dict(at=h.at, to=h.to_status) for h in ctx.db.scalars(select(m.StatusHistory).where(m.StatusHistory.company_id == ctx.cid, m.StatusHistory.doc_type == kind, m.StatusHistory.doc_id == x.id).order_by(m.StatusHistory.id))] if kind == "order" else [], pdf=kind == "invoice") | more
+
+
+@api.post("/doc/invoice/{id}/messages")
+def ask_about(id: int, body: str = Body(embed=True, min_length=1, max_length=1000), ctx: Ctx = use):
+    """A question about an invoice goes to the salesperson and to Accounts."""
+    x = own(ctx, "invoice", id)
+    invoices.say(ctx, x, body, from_customer=True)
+    notify(ctx, f"{me(ctx).name} wrote about invoice {x.no}", body[:200], f"/app/doc/invoice/{x.id}", users=[x.owner_id] if x.owner_id else [], perm="receipt.post")
+    return {"message": "Sent. The answer comes here and under Notifications."}
+
+
+@api.get("/conversations")
+def conversations(ctx: Ctx = use):
+    """The invoices this dealer and we wrote about, the newest first."""
+    T, k = m.InvoiceMessage, me(ctx)
+    last = select(T.invoice_id, func.max(T.id).label("id"), func.count().label("n")).where(T.company_id == ctx.cid, T.customer_id == k.id, T.internal.is_(False)).group_by(T.invoice_id).subquery()
+    return {"items": [dict(id=i.id, no=i.no, body=t.body, mine=t.from_customer, at=t.created_at, n=n, fresh=not t.from_customer and t.seen_at is None, owed=i.total - i.paid - i.credited, total=i.total) for t, n, i in ctx.db.execute(select(T, last.c.n, I).join(last, last.c.id == T.id).join(I, I.id == T.invoice_id).order_by(T.id.desc()).limit(200))]}
+
+
+@api.get("/tickets")
+def my_tickets(ctx: Ctx = use):
+    """What this dealer asked us, and our answers."""
+    rows = ctx.db.scalars(select(R).where(R.company_id == ctx.cid, R.kind == "ticket", R.customer_id == me(ctx).id, R.data["dealer"].as_boolean()).order_by(R.id.desc()).limit(200))
+    return {"items": [dict(id=x.id, no=x.no, title=x.title, type=x.data.get("type"), details=x.data.get("details"), answer=x.data.get("answer"), status=x.status, at=x.created_at) for x in rows]}
+
+
+@api.post("/tickets")
+def raise_ticket(title: str = Body(min_length=3, max_length=200), type: Literal["question", "complaint", "delivery", "billing", "quality", "other"] = Body("question"), details: str = Body("", max_length=2000), ctx: Ctx = use):
+    k = me(ctx)
+    x = make(ctx, "ticket", title=title.strip(), type=type, details=details.strip() or None, priority="high" if type == "complaint" else "medium", customer_id=k.id, user_id=k.owner_id)
+    return {"id": x.id, "no": x.no, "message": f"Ticket {x.no} is with our sales team. The answer comes here and under Notifications."}
 
 
 @api.get("/pdf/{kind}/{id}")

@@ -868,7 +868,7 @@ def price_for(ctx, product, customer, quantity):
 
 
 @api.post("/price-check")
-def price_check(customer_id: int | None = Body(None), warehouse_id: int | None = Body(None), lines: list[LineIn] = Body(), ctx: Ctx = need("quotation.edit", "order.edit")):
+def price_check(customer_id: int | None = Body(None), warehouse_id: int | None = Body(None), lines: list[LineIn] = Body(), ctx: Ctx = need("quotation.edit", "order.edit", "invoice.post")):
     """Live price and stock for each line while a quotation or order is being written."""
     customer = ctx.get(m.Customer, customer_id) if customer_id else None
     ids = [l.product_id for l in lines]
@@ -887,7 +887,7 @@ def price_check(customer_id: int | None = Body(None), warehouse_id: int | None =
                 others = ctx.db.scalars(select(m.Product).where(m.Product.category_id == p.category_id, m.Product.id != p.id, m.Product.active).limit(20)).all()
                 free = stock.available(ctx.db, ctx.cid, [o.id for o in others], warehouse_id)
                 alt = [dict(id=o.id, sku=o.sku, name=o.name, free=free[o.id]) for o in others if free[o.id] >= l.qty][:3]
-            out.append(dict(product_id=p.id, name=p.name, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], reserved=held.get(p.id, ZERO), places=places.get(p.id, []), alternatives=alt))
+            out.append(dict(product_id=p.id, sku=p.sku, hsn=p.hsn, name=p.name, price=price_for(ctx, p, customer, l.qty), tax_rate=p.tax_rate, max_discount=p.max_discount, free=here[p.id], elsewhere=everywhere[p.id] - here[p.id], incoming=inc[p.id], reserved=held.get(p.id, ZERO), places=places.get(p.id, []), alternatives=alt))
     return {"lines": out, "credit": credit_state(ctx, customer) if customer else None, "customer": dict(id=customer.id, email=customer.email) if customer else None}
 
 
@@ -1062,7 +1062,9 @@ def accept_quote(id: int, ctx: Ctx = need("quotation.edit")):
         fail("This quotation has expired. Revise it first.")
     x.decided_at = now()
     set_status(ctx, x, "accepted")
-    return {"message": "Accepted. You can now create the sales order."}
+    if o := order_of_quote(ctx, x):
+        return {"message": f"Accepted. Sales order {o.no} is ready with everything from this quotation.", "open": f"/app/doc/order/{o.id}"}
+    return {"message": "Accepted. Choose the warehouse to create the sales order."}
 
 
 @api.post("/quotations/{id}/decline")
@@ -1122,14 +1124,16 @@ def orders(q: ListQ = Depends(), ctx: Ctx = need("order.view")):
     O, K, W, I = m.SalesOrder, m.Customer, m.Warehouse, m.SalesOrderItem
     waiting = select(func.coalesce(func.sum(I.qty - I.dispatched - I.reserved), 0)).where(I.order_id == O.id).correlate(O).scalar_subquery()
     live = O.status.in_(stock.OPEN_ORDER)
+    units = lambda c: select(func.coalesce(func.sum(c), 0)).where(I.order_id == O.id).correlate(O).scalar_subquery()
     return listing(ctx, q, "Sales orders", [
-        C("id", "", O.id, show=False), C("no", "Order", O.no, "doc:order"), C("customer", "Customer", K.name), C("order_on", "Date", O.order_on, "date"), C("deliver_by", "Deliver by", O.deliver_by, "date"),
-        C("warehouse", "Warehouse", W.name), C("owner", "Salesperson", Owner.name, "person"), C("short", "Units waiting", case((live, waiting), else_=0), "qty"),
-        C("total", "Total", O.total, "money", total=True), C("status", "Status", O.status, "status")],
-        J(O, (K, K.id == O.customer_id), (W, W.id == O.warehouse_id), (Owner, Owner.id == O.owner_id)),
-        [O.company_id == ctx.cid, *(ctx.mine(O.owner_id, O.created_by) if ctx.role.scope != "all" else []), *ctx.in_wh(O.warehouse_id)], [O.no, K.name, O.customer_ref],
+        C("id", "", O.id, show=False), C("no", "Order", O.no, "doc:order"), C("customer", "Customer", K.name), C("quotation", "Quotation", m.Quotation.no), C("order_on", "Date", O.order_on, "date"),
+        C("ordered", "Ordered", units(I.qty), "qty"), C("sent", "Delivered", units(I.dispatched), "qty"), C("to_go", "Pending", case((O.status == "cancelled", 0), else_=units(I.qty - I.dispatched)), "qty"),
+        C("total", "Total", O.total, "money", total=True), C("status", "Status", O.status, "status"), C("phone", "Phone", K.phone), C("deliver_by", "Deliver by", O.deliver_by, "date"), C("short", "Waiting for stock", case((live, waiting), else_=0), "qty"),
+        C("warehouse", "Warehouse", W.name), C("owner", "Salesperson", Owner.name, "person")],
+        J(O, (K, K.id == O.customer_id), (W, W.id == O.warehouse_id), (Owner, Owner.id == O.owner_id), (m.Quotation, m.Quotation.id == O.quotation_id)),
+        [O.company_id == ctx.cid, *(ctx.mine(O.owner_id, O.created_by) if ctx.role.scope != "all" else []), *ctx.in_wh(O.warehouse_id)], [O.no, K.name, O.customer_ref, m.Quotation.no],
         {"status": O.status, "owner_id": O.owner_id, "customer_id": O.customer_id, "warehouse_id": O.warehouse_id, "backorder": lambda v: and_(live, waiting > 0), "confirmed_from": lambda v: and_(O.status != "cancelled", func.date(O.confirmed_at) >= on_day(v)), "confirmed_to": lambda v: func.date(O.confirmed_at) <= on_day(v),
-         "open": lambda v: live, **{k: (lambda v, c=c: c) for k, c in order_sql(ctx).items()}}, O.order_on)
+         "open": lambda v: live, "from_quote": lambda v: O.quotation_id.isnot(None), **{k: (lambda v, c=c: c) for k, c in order_sql(ctx).items()}}, O.order_on)
 
 
 @api.post("/orders")
@@ -1169,17 +1173,48 @@ def edit_order(id: int, d: OrderIn, ctx: Ctx = need("order.edit")):
     return {"id": id}
 
 
-@api.post("/quotations/{id}/convert")
-def quote_to_order(id: int, warehouse_id: int = Body(), deliver_by: date | None = Body(None), delivery_address: str | None = Body(None), customer_ref: str | None = Body(None), ctx: Ctx = need("order.edit")):
-    q = own_quote(ctx, id)
-    expect(q, "accepted")
-    ctx.get(m.Warehouse, warehouse_id)
+def best_place(ctx, q):
+    """The warehouse that can send the most lines of this quotation in full. The first one when no stock decides it."""
+    W, need_, best = m.Warehouse, {}, None
+    for i in q.items:
+        need_[i.product_id] = need_.get(i.product_id, 0) + i.qty
+    for w in ctx.db.scalars(select(W).where(W.company_id == ctx.cid, W.active, *ctx.in_wh(W.id)).order_by(W.id)):
+        free = stock.available(ctx.db, ctx.cid, list(need_), w.id)
+        full = sum(free[p] >= n for p, n in need_.items())
+        if best is None or full > best[0]:
+            best = (full, w.id)
+    return best and best[1]
+
+
+def order_of_quote(ctx, q, warehouse_id=None, deliver_by=None, delivery_address=None, customer_ref=None):
+    """The sales order of an accepted quotation, as a draft. Everything the customer agreed to is copied as it stands; prices are not worked out again."""
+    warehouse_id = warehouse_id or best_place(ctx, q)
+    if not warehouse_id:
+        return None
+    delivery_address = (delivery_address or "").strip() or next((a.line for a in ctx.db.get(m.Customer, q.customer_id).addresses if a.kind == "shipping"), None)
     x = m.SalesOrder(company_id=ctx.cid, no=next_no(ctx, "SO"), quotation_id=q.id, customer_id=q.customer_id, owner_id=q.owner_id, warehouse_id=warehouse_id, order_on=date.today(), deliver_by=deliver_by,
-                     delivery_address=delivery_address, customer_ref=customer_ref, payment_terms=q.payment_terms, status="draft", subtotal=q.subtotal, discount=q.discount, tax=q.tax, total=q.total)
+                     delivery_address=delivery_address, customer_ref=customer_ref, payment_terms=q.payment_terms, notes=q.notes, status="draft", subtotal=q.subtotal, discount=q.discount, tax=q.tax, total=q.total)
     x.items = [m.SalesOrderItem(product_id=i.product_id, qty=i.qty, unit_price=i.unit_price, discount_pct=i.discount_pct, tax_rate=i.tax_rate, amount=i.amount, tax_amount=i.tax_amount) for i in q.items]
     ctx.db.add(x)
     set_status(ctx, x, "draft", f"From quotation {q.no}")
     set_status(ctx, q, "converted")
+    return x
+
+
+@api.post("/quotations/{id}/convert")
+def quote_to_order(id: int, warehouse_id: int = Body(), deliver_by: date | None = Body(None), delivery_address: str | None = Body(None), customer_ref: str | None = Body(None), ctx: Ctx = need("order.edit")):
+    """Where, when and to whom the order of this quotation goes. A quotation has one order: while that is a draft, this changes it."""
+    q = own_quote(ctx, id)
+    ctx.get(m.Warehouse, warehouse_id)
+    x = ctx.db.scalar(select(m.SalesOrder).where(m.SalesOrder.company_id == ctx.cid, m.SalesOrder.quotation_id == q.id).with_for_update()) if q.status == "converted" else None
+    if x and x.status == "draft":
+        x.warehouse_id, x.deliver_by, x.customer_ref = warehouse_id, deliver_by or x.deliver_by, (customer_ref or "").strip() or x.customer_ref
+        x.delivery_address = (delivery_address or "").strip() or x.delivery_address
+        emit(ctx.db, ctx.cid, "order", x.id)
+    else:
+        expect(q, "accepted")
+        x = order_of_quote(ctx, q, warehouse_id, deliver_by, delivery_address, customer_ref)
+    ctx.db.flush()
     return {"id": x.id, "open": f"/app/doc/order/{x.id}"}
 
 

@@ -38,7 +38,7 @@ export function text(v: any, kind: Kind): string {
     case 'money': return money(v)
     case 'qty': return qty(v)
     case 'pct': return `${qty(v)}%`
-    case 'date': return day(v)
+    case 'date': case 'due': return day(v)
     case 'datetime': return moment(v)
     case 'status': return words(v)
     case 'bool': return v ? 'Yes' : 'No'
@@ -49,7 +49,7 @@ export function text(v: any, kind: Kind): string {
 const TONES: Record<string, string> = {}
 const tone = (t: string, s: string) => s.split(' ').forEach((k) => (TONES[k] = t))
 tone('good', 'generated filed approved_by_finance running working connected live good present office available reversed_ok released joined accepted answered renewed keep approved posted paid completed delivered fully_received accepted won converted matched verified ok selected done in_stock closed dispatched received active sent_back_ok interested order_received acknowledged consumed healthy quoted met')
-tone('warn', 'warning in_hand deposited on_hold needs_review calculated to_order slow maintenance reduce waiting pending_approval partially_received partially_dispatched part_paid low expiring clarification medium inspected review approval in_transit draft sent_for_approval delayed pending queued follow_up quotation_requested viewed slow_moving')
-tone('bad', 'critical bounced nonconforming revoked reversed withdrawn escalate remove missing rejected cancelled lost mismatch out expired overdue high late failed unsuccessful different damaged declined not_met not_interested non_moving blocked')
+tone('warn', 'warning in_hand deposited on_hold needs_review calculated to_order slow maintenance reduce waiting pending_approval partially_received partially_dispatched part_paid to_answer low expiring clarification medium inspected review approval in_transit draft sent_for_approval delayed pending queued follow_up quotation_requested viewed slow_moving')
+tone('bad', 'critical bounced nonconforming revoked reversed withdrawn escalate remove missing rejected cancelled lost mismatch out expired overdue high late failed unsuccessful different damaged declined not_met not_interested non_moving blocked not_paid')
 tone('info', 'field home info started suggested in_progress on_the_way interview offered applied confirmed sent new assigned contacted qualified proposal negotiation in_rfq ordered processing submitted picked packed open planned in_progress shipped counting invited reserved')
 export const toneOf = (s: any) => TONES[String(s ?? '').toLowerCase()] ?? ''

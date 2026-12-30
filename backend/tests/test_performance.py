@@ -23,6 +23,7 @@ def agree(w, id):
 
 @pytest.fixture(scope="module")
 def s(w):
+    w.a_id = w.a
     w.a, w.b = w.product("PF-A"), w.product("PF-B")
     w.stock(w.a, 50, cost=400)
     w.stock(w.b, 50, cost=400)
@@ -34,6 +35,18 @@ def s(w):
 def person(w, uid, **f):
     d = w.owner.get("/boards/performance", **f)
     return next((r for r in next(p for p in d["panels"] if p["title"] == "Ranking by sales")["rows"] if r["id"] == uid), None)
+
+
+def test_the_performance_manager_can_choose_the_disputed_invoice(s):
+    from app import models as m
+    from app.setup import add_user
+    from tests.conftest import PW, Api, SessionLocal
+    with SessionLocal() as db:
+        add_user(db, db.get(m.Company, s.a_id), "Performance", "perf@alpha.test", "performance_manager", PW)
+        db.commit()
+    who = Api("perf@alpha.test")
+    assert s.i1 in [x["value"] for x in who.get("/pick/invoice")["items"]]
+    who.get("/invoices", 403)  # choosing one is not reading them
 
 
 def test_contribution_and_filters(s):

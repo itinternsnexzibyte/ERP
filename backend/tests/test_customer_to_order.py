@@ -94,7 +94,7 @@ def test_07_accepted_quotation_becomes_one_order_and_holds_stock(w):
         s.post(f"/quotations/{q}/send")
     s.post(f"/quotations/{q}/accept")
     o = s.post(f"/quotations/{q}/convert", warehouse_id=w.wh, deliver_by=str(SOON))["id"]
-    s.post(f"/quotations/{q}/convert", want=409, warehouse_id=w.wh)  # never twice
+    assert s.post(f"/quotations/{q}/convert", warehouse_id=w.wh)["id"] == o  # never twice
     assert float(w.bal(pid)["reserved"]) == 0
     s.post(f"/orders/{o}/confirm")
     b = w.bal(pid)

@@ -36,7 +36,7 @@ def template(ctx):
     ws.title = "Products"
     ws.append(list(HEADS))
     for x, width in zip(ws[1], (20, 40, 20, 16, 12, 10, 10, 18, 14, 40, 16)):
-        x.font, x.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1B2A4A")
+        x.font, x.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="000000")
         ws.column_dimensions[x.column_letter].width = width
     ws.freeze_panes = "A2"
     units = ", ".join(ctx.db.scalars(select(m.ProductUnit.code).order_by(m.ProductUnit.code)))

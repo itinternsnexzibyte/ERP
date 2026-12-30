@@ -345,7 +345,7 @@ def pick(kind: str, q: str = "", id: int | None = None, ctx: Ctx = need()):
     if kind not in ("product", "customer", "supplier", "lead", "opportunity", "invoice"):
         fail("Not found", 404)
     if kind == "invoice":
-        ctx.require("order.view", "accounts.view", "invoice.post", "service.view")
+        ctx.require("order.view", "accounts.view", "invoice.post", "service.view", "target.manage")
         X = m.SalesInvoice
         st = select(X.id, X.no, m.Customer.name).join(m.Customer, m.Customer.id == X.customer_id).where(X.company_id == ctx.cid, *ctx.mine(X.owner_id), X.id == id if id else or_(X.no.ilike(f"%{q.strip()}%"), m.Customer.name.ilike(f"%{q.strip()}%")))
         return {"items": [dict(value=a, label=b, hint=c) for a, b, c in ctx.db.execute(st.order_by(X.id.desc()).limit(20))]}

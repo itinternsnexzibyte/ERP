@@ -34,9 +34,9 @@ def mail_quote(ctx, x):
     until, total = f"{x.valid_until:%d %b %Y}", f"Rs. {inr(x.total)}"
     text = f"Dear {k.name},\n\nThank you for your enquiry. Quotation {x.no} for {total} is attached. It is valid until {until}.\n\nTo confirm it, open this page and press Confirm:\n{link}\n\nFor any change, reply to this e-mail.\n\n{seller.name}\n{us}"
     e = html.escape
-    page = f"""<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.55;color:#081f5c;max-width:560px">
+    page = f"""<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.55;color:#2a1f25;max-width:560px">
 <p>Dear {e(k.name)},</p><p>Thank you for your enquiry. Quotation <b>{e(x.no)}</b> for <b>{total}</b> is attached. It is valid until {until}.</p>
-<p style="margin:26px 0"><a href="{e(link)}" style="background:#334eac;color:#ffffff;text-decoration:none;font-weight:bold;padding:13px 24px;border-radius:10px;display:inline-block">View and confirm</a></p>
+<p style="margin:26px 0"><a href="{e(link)}" style="background:#7a4b57;color:#ffffff;text-decoration:none;font-weight:bold;padding:13px 24px;border-radius:10px;display:inline-block">View and confirm</a></p>
 <p>For any change, reply to this e-mail.</p><p>{e(seller.name)}<br>{e(us)}</p></div>"""
     email(ctx.db, ctx.cid, k.email.strip(), f"Quotation {x.no} from {us}", text, html=page, reply_to=None if seller.email.lower() in shared.ADDRESSES else seller.email,
           file_name=f"{x.no.replace('/', '-')}.pdf", file=quotation_file(ctx, x), tell_id=x.owner_id, link=f"/app/doc/quotation/{x.id}")
@@ -100,6 +100,9 @@ def confirm(key: str, request: Request, db=Depends(get_db, scope="function")):
         db.info.update(user_id=None)  # the history must not say that the salesperson did it
         x.decided_at = now()
         set_status(ctx, x, "accepted", "Confirmed by the customer from the e-mail")
+        from .sales_api import order_of_quote
+        o = order_of_quote(ctx, x)
+        db.flush()
         k = db.get(m.Customer, x.customer_id)
-        notify(ctx, f"{k.name} confirmed quotation {x.no}", f"{x.total:,.2f}. You can now create the sales order.", f"/app/doc/quotation/{x.id}", "good", users=[x.owner_id])
+        notify(ctx, f"{k.name} confirmed quotation {x.no}", f"{x.total:,.2f}. " + (f"Sales order {o.no} is ready. Check it and confirm it." if o else "You can now create the sales order."), f"/app/doc/order/{o.id}" if o else f"/app/doc/quotation/{x.id}", "good", users=[x.owner_id])
     return {"state": "confirmed", "message": "Thank you. Your confirmation has reached us."}

@@ -283,7 +283,7 @@ def form(kind: str, id: int | None = None, ctx: Ctx = need()):
     x = ctx.get(s.cls, id) if id else None
     if x:
         may_open(ctx, s, x)
-    return {"title": s.one, "help": s.help, "fields": [f.form(ctx, value(x, f, ctx.can(s.edit)) if x else date.today() if f.name == "on_date" else ctx.uid if f.name == "user_id" and s.own else None) for f in s.fields if not (f.name == "user_id" and mine_only(ctx, s))]}
+    return {"title": s.one, "help": s.help, "fields": [f.form(ctx, value(x, f, ctx.can(s.edit)) if x else date.today() if f.name == "on_date" else ctx.uid if f.name == "user_id" and s.own else None) for f in s.fields if f.hint != "auto" and not (f.name == "user_id" and (mine_only(ctx, s) or (s.own is True and not ctx.can(s.edit)))) and not (s.own is True and f.kind == "customer" and not f.required and not ctx.can("customer.view", s.edit))]}
 
 
 @api.post("/m/{kind}")
@@ -295,7 +295,7 @@ def add(kind: str, values: dict = Body(), ctx: Ctx = need()):
         ctx.require(s.edit)
     elif not ctx.can(s.edit):
         values["user_id"] = ctx.uid
-    x = make(ctx, kind, **{k: v for k, v in values.items() if k in s.by})
+    x = make(ctx, kind, **{k: v for k, v in values.items() if k in s.by and s.by[k].hint != "auto"})
     return {"id": x.id, "no": x.no, "open": f"/app/doc/{kind}/{x.id}", "message": f"{s.one} {x.no} saved."}
 
 
@@ -320,7 +320,7 @@ def change(kind: str, id: int, values: dict = Body(), ctx: Ctx = need()):
     expect(x, *s.editable)
     if mine_only(ctx, s):
         values["user_id"] = x.user_id
-    put(ctx, s, x, values, partial=True)
+    put(ctx, s, x, {k: v for k, v in values.items() if k not in s.by or s.by[k].hint != "auto"}, partial=True)
     emit(ctx.db, ctx.cid, kind, id)
     return {"id": id, "message": "Saved."}
 
@@ -414,6 +414,8 @@ def detail(ctx, x):
     kids = db.scalars(select(R).where(R.company_id == ctx.cid, R.parent_id == x.id).order_by(R.id.desc()).limit(30)).all()
     related = [dict(type=k.kind, id=k.id, no=k.no, status=k.status, label=REG[k.kind].one) for k in kids if k.kind in REG and ctx.can(REG[k.kind].view, REG[k.kind].edit)]
     acts = [act(ctx, "edit", "Edit", f"edit:{x.kind}/{x.id}", x.status in s.editable and (ctx.can(s.edit) or (s.own is True and x.created_by == ctx.uid)), icon="settings")]
+    if x.kind == "invoice_draft":
+        acts = [act(ctx, "edit", "Edit", f"goto:/app/accounts/invoices/{x.id}", x.status == "draft", "invoice.post")]
     if x.kind == "estimate":
         acts.append(act(ctx, "edit", "Edit", f"goto:/app/sales/estimates/{x.id}/edit", x.status == "draft", "quotation.edit"))
         if q := db.get(m.Quotation, x.data.get("_quotation") or 0):

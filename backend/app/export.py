@@ -53,7 +53,7 @@ def table_file(title, cols, rows, fmt, company="", pics=None):
         ws.title = title[:31].replace("/", " ")
         ws.append([c.label for c in cols])
         for x in ws[1]:
-            x.font, x.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="2B2540")
+            x.font, x.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="000000")
         for r in rows:
             ws.append([float(v) if isinstance(v := r[c.key], Decimal) else v.astimezone().replace(tzinfo=None) if isinstance(v, datetime) else v
                        if isinstance(v, (int, float, date)) else safe(cell(v, c.kind)) for c in cols])
@@ -66,14 +66,16 @@ def table_file(title, cols, rows, fmt, company="", pics=None):
                     x.number_format = fmt_
         if pics:
             from openpyxl.drawing.image import Image
+
+            from .pdf import mono
             ws.insert_cols(1)
-            ws["A1"], ws["A1"].font, ws["A1"].fill = "Photo", Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="2B2540")
+            ws["A1"], ws["A1"].font, ws["A1"].fill = "Photo", Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="000000")
             for i in range(len(cols), 0, -1):  # widths stay with the letter, not with the moved column
                 ws.column_dimensions[get_column_letter(i + 1)].width = ws.column_dimensions[get_column_letter(i)].width
             ws.column_dimensions["A"].width = 14
             for n, r in enumerate(rows, 2):
                 if data := pics.get(r["id"]):
-                    im = Image(io.BytesIO(data))
+                    im = Image(mono(data))
                     k = 84 / max(im.width, im.height)
                     im.width, im.height = im.width * k, im.height * k
                     ws.add_image(im, f"A{n}")

@@ -1142,6 +1142,17 @@ class SupplierMessage(Base, Owned):
     body = text(1000, null=False)
 
 
+class InvoiceMessage(Base, Owned):
+    """What the customer and our people write to each other about one invoice, and notes that stay inside the company."""
+    __tablename__ = "invoice_messages"
+    customer_id = fk("customers.id")
+    invoice_id = fk("sales_invoices.id")
+    from_customer = flag()
+    internal = flag()
+    body = text(1000, null=False)
+    seen_at = when()
+
+
 class SupplierQuotation(Base, Owned):
     __tablename__ = "supplier_quotations"
     no = text(40, null=False)

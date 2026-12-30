@@ -17,7 +17,9 @@ const big = '!text-[clamp(30px,3.9vw,50px)]'
 function Site({ children, plain }: { children: ReactNode; plain?: boolean }) {
   const { me } = useSession(), nav = useNavigate(), [top, set] = useState(true), page = useRef<HTMLDivElement>(null)
   return (
-    <div ref={page} data-theme="light" data-line="owner" className="h-full overflow-y-auto" style={{ background: plain ? '#eef3fb' : 'var(--sky)', color: 'var(--ink)' }} onScroll={(e) => set(e.currentTarget.scrollTop < 40)}>
+    <div data-theme="light" data-line="owner" className="relative isolate h-full overflow-hidden" style={{ background: plain ? '#fdeef1' : 'var(--sky)', color: 'var(--ink)' }}>
+      <Ribbons />
+      <div ref={page} className="h-full overflow-y-auto" onScroll={(e) => set(e.currentTarget.scrollTop < 40)}>
       <header className={cx('sticky top-0 z-40 transition-shadow duration-300', !top && 'frost shadow-[0_1px_0_var(--rule-strong)]')}>
         <div className={`${wide} flex h-[72px] items-center gap-2 sm:gap-4`}>
           <span className="min-w-0 max-sm:leading-tight max-sm:[&_svg]:shrink-0 max-sm:[&>span]:!text-[15px]"><Logo size={32} /></span><span className="flex-1" />
@@ -27,7 +29,8 @@ function Site({ children, plain }: { children: ReactNode; plain?: boolean }) {
         </div>
       </header>
       <main>{children}</main>
-      <footer style={{ background: 'var(--side)', color: '#fff9f0' }}><div className={`${wide} flex flex-wrap items-center gap-x-8 gap-y-4 py-9`}><Logo size={26} /><span className="flex-1" /><Link to="/forgot" className="hover:underline">Forgot password</Link><CoPowered /></div></footer>
+      <footer style={{ background: 'var(--side)', color: '#fff6f8' }}><div className={`${wide} flex flex-wrap items-center gap-x-8 gap-y-4 py-9`}><Logo size={26} /><span className="flex-1" /><Link to="/forgot" className="hover:underline">Forgot password</Link><CoPowered /></div></footer>
+      </div>
     </div>
   )
 }
@@ -57,7 +60,7 @@ function Order() {
             </button></li>))}</ol>
         </div>
         <div className="self-center" aria-live={picked ? 'polite' : 'off'}>
-          <article className="rounded-3xl p-7 sm:p-8" style={{ background: 'var(--card)', boxShadow: 'var(--shadow-lg)' }}>
+          <article className="pane rounded-3xl p-7 sm:p-8">
             <p className="display text-[24px]">Order record</p><p className="soft text-[14px]">An example, with example quantities</p>
             <ul className="mt-5">{STEPS.map(([a, , c, e], i) => (
               <li key={a} className="flex min-h-[66px] items-start gap-3.5 border-t border-dashed py-3 transition-opacity duration-500" style={{ borderColor: 'var(--rule-strong)', opacity: i <= at ? 1 : 0.5 }}>
@@ -75,19 +78,18 @@ export default function Landing() {
   return (
     <Site>
       <section className={`${wide} pt-4 sm:pt-6`}>
-        <div className="relative isolate overflow-hidden rounded-[32px] px-5 py-10 sm:px-12 lg:py-14" style={{ background: 'linear-gradient(168deg, rgb(255 255 255 / .16), transparent 38%), #081f5c', color: '#fff9f0', boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .5), 0 40px 70px -40px #081f5c' }}>
-          <i className="glow absolute -top-1/3 right-[-10%] -z-10 size-[70%] rounded-full" style={{ background: 'radial-gradient(closest-side, #7096d1, transparent)' }} /><i className="glow absolute -bottom-1/2 left-[-5%] -z-10 size-[75%] rounded-full" style={{ background: 'radial-gradient(closest-side, #334eac, transparent)', animationDelay: '-7s' }} />
+        <div className="relative isolate overflow-hidden rounded-[32px] px-5 py-10 sm:px-12 lg:py-14" style={{ background: 'linear-gradient(168deg, rgb(255 255 255 / .16), transparent 38%), #2a1f25', color: '#fff6f8', boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .5), 0 40px 70px -40px #2a1f25' }}>
+          <i className="glow absolute -top-1/3 right-[-10%] -z-10 size-[70%] rounded-full" style={{ background: 'radial-gradient(closest-side, #d08c9b, transparent)' }} /><i className="glow absolute -bottom-1/2 left-[-5%] -z-10 size-[75%] rounded-full" style={{ background: 'radial-gradient(closest-side, #7a4b57, transparent)', animationDelay: '-7s' }} />
           <div className="grid items-center gap-12 lg:grid-cols-[1fr_1.02fr] lg:gap-14">
             <div>
-              <h1 className="!text-[clamp(40px,4.8vw,70px)] !leading-[.98]">{['Every order.', 'Every rupee.', 'Under control.'].map((l, i) => <span key={l} className="block overflow-hidden pb-[.1em]"><motion.span className="block" initial={{ y: '105%' }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: 0.1 + i * 0.16, ease: [0.22, 1, 0.36, 1] }} style={i === 2 ? { color: '#bad6eb' } : undefined}>{l}</motion.span></span>)}</h1>
-              <p className="mt-6 max-w-[38ch] text-[19px] leading-relaxed" style={{ color: '#d0e3ff' }}>Bhavya Sales Corporation runs buying, stock, sales, accounts and people from one place.</p>
+              <h1 className="!text-[clamp(40px,4.8vw,70px)] !leading-[.98]">{['Every order.', 'Every rupee.', 'Under control.'].map((l, i) => <span key={l} className="block overflow-hidden pb-[.1em]"><motion.span className="block" initial={{ y: '105%' }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: 0.1 + i * 0.16, ease: [0.22, 1, 0.36, 1] }} style={i === 2 ? { color: '#f1d6dc' } : undefined}>{l}</motion.span></span>)}</h1>
+              <p className="mt-6 max-w-[38ch] text-[19px] leading-relaxed" style={{ color: '#f1d6dc' }}>Bhavya Sales Corporation runs buying, stock, sales, accounts and people from one place.</p>
             </div>
             <Preview />
           </div>
         </div>
       </section>
       <div className="relative isolate overflow-hidden">
-        <Ribbons />
         <Order />
         <section className={`${wide} grid items-center gap-x-14 gap-y-10 py-20 lg:grid-cols-[1fr_1.55fr] lg:py-28`}>
           <h2 className={`${big} max-w-[14ch]`}>The rules hold, whoever is at the desk.</h2>

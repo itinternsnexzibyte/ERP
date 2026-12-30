@@ -3,18 +3,32 @@ import io
 import pathlib
 from xml.sax.saxutils import escape
 
+from PIL import Image as Picture
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from . import engine
 
-INK, SOFT, LINE, TINT = colors.HexColor("#1d1a2b"), colors.HexColor("#6b667c"), colors.HexColor("#dcd8e6"), colors.HexColor("#f5f3fa")
+INK = SOFT = LINE = colors.black  # every paper is printed in black and white only
+TINT = colors.white
 NAMES = {"incentive": "Incentive statement", "quotation": "Quotation", "order": "Sales order", "invoice": "Tax invoice", "sales_return": "Credit note", "grn": "Goods receipt note", "pick": "Picking list", "pack": "Packing slip", "dispatch": "Delivery challan", "transfer": "Stock transfer", "count": "Stock count",
          "requisition": "Purchase requisition", "rfq": "Request for quotation", "po": "Purchase order", "purchase_return": "Debit note"}
-LOGO = str(pathlib.Path(__file__).with_name("nexzibyte.png"))
+
+
+def mono(data):
+    """A picture without its colours, on white."""
+    im = Picture.open(io.BytesIO(data)).convert("RGBA")
+    out = io.BytesIO()
+    Picture.alpha_composite(Picture.new("RGBA", im.size, "white"), im).convert("L").save(out, "PNG")
+    out.seek(0)
+    return out
+
+
+LOGO = ImageReader(mono(pathlib.Path(__file__).with_name("nexzibyte.png").read_bytes()))
 RIGHT = ("money", "qty", "pct")
 
 
@@ -62,11 +76,10 @@ def footer(text):
 
 
 def signature(data, width=46 * mm, height=18 * mm):
-    from reportlab.lib.utils import ImageReader
     from reportlab.platypus import Image
     w, h = ImageReader(io.BytesIO(data)).getSize()
     k = min(width / w, height / h)
-    return Image(io.BytesIO(data), w * k, h * k, hAlign="LEFT")
+    return Image(mono(data), w * k, h * k, hAlign="LEFT")
 
 
 def document_pdf(company, d, party=None, signed=None):

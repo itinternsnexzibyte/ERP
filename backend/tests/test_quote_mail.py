@@ -86,8 +86,8 @@ def test_customer_gets_it_and_confirms(w, post_office):
     assert s.doc("quotation", q)["status"] == "sent"  # reading it confirms nothing
     assert public.post(f"/api/quote/{key}/confirm").status_code == 200 and public.post(f"/api/quote/{key}/confirm").status_code == 200
     d = s.doc("quotation", q)
-    assert d["status"] == "accepted" and str(d).count("Confirmed by the customer") == 1
-    assert len([n for n in s.get("/notifications")["items"] if "confirmed quotation" in n["title"] and str(q) in n["link"]]) == 1
+    assert d["status"] == "converted" and str(d).count("Confirmed by the customer") == 1
+    assert len([n for n in s.get("/notifications")["items"] if "confirmed quotation" in n["title"] and "/order/" in n["link"]]) == 1
     assert public.get(f"/api/quote/{key}").json()["state"] == "confirmed"
     assert public.get("/api/quote/" + "x" * 43).status_code == 404 and public.get("/api/quote/None").status_code == 404
     s.post(f"/quotations/{q}/convert", warehouse_id=w.wh)

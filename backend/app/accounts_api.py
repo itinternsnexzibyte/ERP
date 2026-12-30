@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from . import models as m
 from .core import C, D, J, ZERO, Ctx, ListQ, emit, expect, fail, listing, need, next_no, notify, r2, set_status
@@ -22,10 +22,13 @@ SI, V, K, S = m.SalesInvoice, m.SupplierInvoice, m.Customer, m.Supplier
 @api.get("/invoices")
 def invoices(q: ListQ = Depends(), ctx: Ctx = need("accounts.view", "order.view", "invoice.post")):
     O, X = m.SalesOrder, m.SalesInvoiceItem
+    Z = m.InvoiceMessage
+    said = select(func.nullif(func.count(), 0)).where(Z.invoice_id == SI.id).correlate(SI).scalar_subquery()
+    pay = case((OWED <= 0, "paid"), (SI.paid + SI.credited > 0, "part_paid"), (SI.due_on < date.today(), "overdue"), else_="not_paid")
     sold = lambda w: select(X.id).where(X.invoice_id == SI.id, w).correlate(SI).exists()
-    return listing(ctx, q, "Sales invoices", [C("id", "", SI.id, show=False), C("no", "Invoice", SI.no, "doc:invoice"), C("customer", "Customer", K.name), C("order", "Order", O.no), C("invoice_on", "Date", SI.invoice_on, "date"), C("due_on", "Due", SI.due_on, "date"), C("subtotal", "Before tax", SI.subtotal, "money", total=True), C("total", "Total", SI.total, "money", total=True),
-                   C("balance", "Balance", OWED, "money", total=True), C("status", "Status", SI.status, "status")], J(SI, (K, K.id == SI.customer_id), (O, O.id == SI.order_id)), [SI.company_id == ctx.cid, *ctx.mine(SI.owner_id)], [SI.no, K.name, O.no],
-                   {"status": SI.status, "customer_id": SI.customer_id, "owner_id": SI.owner_id, "product_id": lambda v: sold(X.product_id == int(v)), "segment_id": lambda v: sold(X.product_id.in_(select(m.Product.id).where(m.Product.category_id == int(v)))), "unpaid": lambda v: OWED > 0, "past_credit": lambda v: (OWED > 0) & (SI.invoice_on < date.today() - timedelta(days=int(ctx.setting("credit_block_days") or 0))), "overdue": lambda v: (OWED > 0) & (SI.due_on < date.today())}, SI.invoice_on)
+    return listing(ctx, q, "Sales invoices", [C("id", "", SI.id, show=False), C("no", "Invoice", SI.no, "doc:invoice"), C("customer", "Customer", K.name), C("order", "Order", O.no), C("invoice_on", "Invoice date", SI.invoice_on, "date"), C("due_on", "Due date", SI.due_on, "due"), C("messages", "Messages", said, "talk"), C("subtotal", "Tax excluded", SI.subtotal, "money", total=True), C("total", "Total", SI.total, "money", total=True),
+                   C("balance", "Balance", OWED, "money", total=True), C("payment", "Payment", pay, "status"), C("status", "Status", case((SI.status.in_(("part_paid", "paid")), "posted"), else_=SI.status), "status")], J(SI, (K, K.id == SI.customer_id), (O, O.id == SI.order_id)), [SI.company_id == ctx.cid, *ctx.mine(SI.owner_id)], [SI.no, K.name, O.no],
+                   {"status": SI.status, "payment": lambda v: pay.in_(v.split(",")), "customer_id": SI.customer_id, "owner_id": SI.owner_id, "product_id": lambda v: sold(X.product_id == int(v)), "segment_id": lambda v: sold(X.product_id.in_(select(m.Product.id).where(m.Product.category_id == int(v)))), "unpaid": lambda v: OWED > 0, "past_credit": lambda v: (OWED > 0) & (SI.invoice_on < date.today() - timedelta(days=int(ctx.setting("credit_block_days") or 0))), "overdue": lambda v: (OWED > 0) & (SI.due_on < date.today())}, SI.invoice_on)
 
 
 class Alloc(BaseModel):

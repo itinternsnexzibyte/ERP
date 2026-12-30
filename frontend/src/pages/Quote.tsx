@@ -1,3 +1,4 @@
+import { Ribbons } from '@/ui/ribbons'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, Download } from 'lucide-react'
 import { useState } from 'react'
@@ -19,10 +20,10 @@ export default function Quote() {
   const { data: d, error, refetch } = useQuery({ queryKey: ['quote', key], queryFn: () => api(`/quote/${key}`), retry: false })
   const confirm = async () => { setBusy(true); setErr(''); try { await api(`/quote/${key}/confirm`, {}) } catch (e) { setErr(problem(e)) } finally { await refetch(); setBusy(false) } }
   return (
-    <div data-theme="light" className="plain min-h-dvh px-4 py-8 sm:py-12" style={{ background: 'var(--sunk)', color: 'var(--ink)' }}>
+    <div data-theme="light" className="plain relative isolate min-h-dvh px-4 py-8 sm:py-12" style={{ color: 'var(--ink)' }}><Ribbons quiet />
       <main className="mx-auto w-full max-w-[720px]">
-        {!d ? error ? <div className="rounded-3xl p-7" style={{ background: 'var(--card)' }}><h1 className="!text-[26px]">Quotation</h1><p className="mt-3">{problem(error)}</p></div> : <Loading rows={6} /> : <>
-          <article className="rounded-3xl p-5 sm:p-9" style={{ background: 'var(--card)' }}>
+        {!d ? error ? <div className="pane rounded-3xl p-7"><h1 className="!text-[26px]">Quotation</h1><p className="mt-3">{problem(error)}</p></div> : <Loading rows={6} /> : <>
+          <article className="mono pane rounded-3xl p-5 sm:p-9">
             <p className="font-semibold">{d.company}</p>
             <h1 className="mt-1 !text-[clamp(26px,6vw,36px)]">Quotation {d.no}</h1>
             <p className="soft mt-1.5">For {d.customer}, {day(d.on)}. Valid until {day(d.valid_until)}.</p>
