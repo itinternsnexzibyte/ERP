@@ -85,6 +85,9 @@ def w():
         add_user(db, a, "Second Seller", "seller2@alpha.test", "sales_executive", PW)
         add_user(db, b, "Beta Owner", "owner@beta.test", "owner", PW)
         db.commit()
+        for c in (a, b):  # most tests sell on credit; test_invoice_mail.py covers paying first, which is the normal rule
+            c.settings = {**(c.settings or {}), "paid_before_dispatch": False}
+        db.commit()
         x.a, x.b = a.id, b.id
     for r in PEOPLE:
         setattr(x, r, Api(f"{r}@alpha.test"))

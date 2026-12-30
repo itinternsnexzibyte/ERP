@@ -666,7 +666,7 @@ def pack(id: int, packages: int = Body(ge=1, le=10000), weight_kg: Decimal | Non
 def packs(q: ListQ = Depends(), ctx: Ctx = need("pick.do", "dispatch.do", "invoice.post", "stock.view")):
     K, O, X, I = m.PackingRecord, m.SalesOrder, m.Customer, m.SalesInvoice
     return listing(ctx, q, "Packed orders", [C("id", "", K.id, show=False), C("no", "Packing slip", K.no, "doc:pack"), C("order", "Order", O.no), C("customer", "Customer", X.name), C("warehouse", "Warehouse", W.name), C("packages", "Packages", K.packages, "qty"), C("weight_kg", "Weight, kg", K.weight_kg, "qty"),
-                   C("invoice", "Invoice", I.no), C("status", "Status", K.status, "status")], J(K, (O, O.id == K.order_id), (X, X.id == O.customer_id), (W, W.id == K.warehouse_id), (I, I.pack_id == K.id)),
+                   C("invoice", "Invoice", I.no), C("payment", "Payment", case((I.id.is_(None), None), (I.total - I.paid - I.credited <= 0, "paid"), (I.paid > 0, "part_paid"), else_="not_paid"), "status"), C("status", "Status", K.status, "status")], J(K, (O, O.id == K.order_id), (X, X.id == O.customer_id), (W, W.id == K.warehouse_id), (I, I.pack_id == K.id)),
                    [K.company_id == ctx.cid, *ctx.in_wh(K.warehouse_id)], [K.no, O.no, X.name, I.no], {"status": K.status, "warehouse_id": K.warehouse_id}, K.created_at)
 
 
@@ -687,9 +687,11 @@ def invoice_pack(id: int, eway_no: str | None = Body(None, embed=True, pattern=r
     order = ctx.get(m.SalesOrder, k.order_id, lock=True)
     inv = make_invoice(ctx, order, k, packed_quantities(ctx, k), eway_no or None)
     set_status(ctx, inv, "posted")
+    from .invoice_mail import after_posting
+    next_ = after_posting(ctx, inv)
     notify(ctx, f"Invoice {inv.no} posted", f"{inv.total:,.2f} for {order.no}", f"/app/doc/invoice/{inv.id}", users=[order.owner_id])
     blocked(ctx, k)
-    return {"id": inv.id, "message": f"Invoice {inv.no} posted."}
+    return {"id": inv.id, "message": f"Invoice {inv.no} posted. {next_}"}
 
 
 @api.post("/invoices/{id}/eway")
@@ -711,6 +713,9 @@ def gate(ctx, k):
         why.append(f"Invoices of {limit:,.0f} or more need an e-way bill number.")
     if inv and ctx.setting("einvoice") and not inv.irn:
         why.append("Record the e-invoice number (IRN) first.")
+    from .invoice_mail import pays_first
+    if inv and (left := inv.total - inv.paid - inv.credited) > 0 and pays_first(ctx, ctx.db.get(m.Customer, inv.customer_id)):
+        why.append(f"Waiting for the customer's payment of {left:,.2f} on {inv.no}.")
     from .controls import dispatch_stop
     if k.status in ("packed", "held") and (late := dispatch_stop(ctx, ctx.db.get(m.SalesOrder, k.order_id))):
         why.append(late)

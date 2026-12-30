@@ -286,6 +286,7 @@ SETTINGS = {
     "cash_discount_pct": (3, "Cash discount %", "Given only on a receipt inside the window below.", "number"),
     "cash_discount_days": (15, "Cash discount window, in days from the invoice date", "", "number"),
     "invoice_before_dispatch": (True, "Tax invoice needed before goods leave", "Client rule: no invoice, no dispatch.", "bool"),
+    "paid_before_dispatch": (True, "Payment needed before goods leave", "Packed goods wait until their invoice is paid, and the customer gets it by e-mail then. A customer with a credit limit gets the invoice at once and pays by the due date.", "bool"),
     "eway_limit": (50000, "E-way bill number needed from this invoice value", "Set 0 to switch the check off.", "number"),
     "reservation_days": (15, "Days a reservation is held before it expires", "Set 0 to keep reservations until released.", "number"),
     "count_incoming": (True, "Count incoming purchase orders before asking for more stock", "Avoids buying the same shortage twice.", "bool"),

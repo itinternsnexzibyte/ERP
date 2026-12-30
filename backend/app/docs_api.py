@@ -79,10 +79,10 @@ def visit(ctx, x):
                dict(tone="bad", text="This visit was missed. Cancel it and give the reason, then plan it again if it is still needed.") if x.status == "planned" and x.planned_at and x.planned_at.date() < date.today() else None])
 
 
-def mail_state(ctx, x):
-    """What became of the newest e-mail with this quotation. The mail service says accepted, not read."""
+def mail_state(ctx, x, kind="quotation"):
+    """What became of the newest e-mail with this document. The mail service says accepted, not read."""
     Z = m.OutboxMessage
-    z = ctx.db.scalar(select(Z).where(Z.company_id == ctx.cid, Z.link == f"/app/doc/quotation/{x.id}", Z.html.is_not(None)).order_by(Z.id.desc()).limit(1))
+    z = ctx.db.scalar(select(Z).where(Z.company_id == ctx.cid, Z.link == f"/app/doc/{kind}/{x.id}", Z.html.is_not(None)).order_by(Z.id.desc()).limit(1))
     if not z:
         return None
     return {"queued": "Waiting to be sent", "sent": "Sent"}.get(z.status, f"Not sent: {z.error or 'the address did not accept it'}"[:160])
@@ -130,6 +130,8 @@ def order(ctx, x):
     stop = credit_stop(ctx, x, k) if s == "draft" else None
     free_go = released(ctx, x) if stop else None
     late = dispatch_stop(ctx, x) if live else None
+    from .invoice_mail import pay_state, pays_first
+    bills, to_pay = pay_state(ctx, x.id) if s != "cancelled" and pays_first(ctx, k) else ([], ZERO)
     short, part = any(l["waiting"] > 0 for l in lines), (float(sum(i.dispatched for i in x.items)), float(sum(i.qty for i in x.items)))
     q = db.get(m.Quotation, x.quotation_id) if x.quotation_id else None
     prs = find(ctx, m.PurchaseRequisition, m.PurchaseRequisition.sales_order_id == x.id)
@@ -151,7 +153,7 @@ def order(ctx, x):
         act(ctx, "cancel", "Cancel order", f"/orders/{x.id}/cancel", s == "draft" or (s in ("confirmed", "processing") and ctx.can("order.cancel")), ["order.cancel", "order.edit"], "danger", REASON)],
         [link_to(q, "Quotation") if q else None, *[link_to(p, "Purchase requisition") for p in prs], *[link_to(p, "Purchase order") for p in pos], *[link_to(t, "Pick") for t in find(ctx, m.PickingTask, m.PickingTask.order_id == x.id)], *[link_to(t, "Packing slip") for t in find(ctx, m.PackingRecord, m.PackingRecord.order_id == x.id)],
          *[link_to(t, "Tax invoice") for t in find(ctx, m.SalesInvoice, m.SalesInvoice.order_id == x.id)], *[link_to(t, "Dispatch") for t in find(ctx, m.DispatchRecord, m.DispatchRecord.order_id == x.id)]], sums(x), pdf=True,
-        flags=[dict(tone="good", text=f"Released from the credit block by {free_go.no}.") if free_go else dict(tone="bad", text=f"Credit block: {stop}") if stop else None, dict(tone="bad", text=f"Dispatch is held back: {late}") if late else None, dict(tone="warn", text=f"Part delivered: {part[0]:g} of {part[1]:g} units sent, {part[1] - part[0]:g} pending.") if s == "partially_dispatched" else None, dict(tone="warn", text="Some lines are waiting for stock.") if short else None])
+        flags=[dict(tone="warn", text=f"Waiting for payment of {to_pay:,.2f} on {', '.join(i.no for i in bills if i.total > i.paid + i.credited)}. Once it is paid, the order is confirmed and the customer gets the invoice by e-mail.") if to_pay > 0 else dict(tone="good", text="Payment received. The order is confirmed.") if any(i.paid for i in bills) else None, dict(tone="good", text=f"Released from the credit block by {free_go.no}.") if free_go else dict(tone="bad", text=f"Credit block: {stop}") if stop else None, dict(tone="bad", text=f"Dispatch is held back: {late}") if late else None, dict(tone="warn", text=f"Part delivered: {part[0]:g} of {part[1]:g} units sent, {part[1] - part[0]:g} pending.") if s == "partially_dispatched" else None, dict(tone="warn", text="Some lines are waiting for stock.") if short else None])
 
 
 @builds("invoice")
@@ -163,10 +165,12 @@ def invoice(ctx, x):
     tax = [("CGST", x.cgst), ("SGST", x.sgst), ("IGST", x.igst)]
     rec = ctx.db.execute(select(m.Receipt.no, m.Receipt.received_on, m.Receipt.method, m.ReceiptAllocation.amount).join(m.Receipt, m.Receipt.id == m.ReceiptAllocation.receipt_id).where(m.ReceiptAllocation.invoice_id == x.id)).all()
     whs = [dict(value=w.id, label=w.name) for w in find(ctx, m.Warehouse, m.Warehouse.active)]
-    left = x.total - x.paid - x.credited
-    return document(ctx, x, f"{'Debit note' if x.kind == 'debit_note' else 'Tax invoice'} for {k.name}", ["posted", "part_paid", "paid"], [fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("GSTIN", k.gstin), fact("Date", x.invoice_on, "date"), fact("Due", x.due_on, "date"), fact("E-way bill", x.eway_no), fact("Paid", x.paid, "money"), fact("Credited", x.credited, "money"), fact("Balance", left, "money"), fact("IRN", x.irn, "long")],
+    left, mailed = x.total - x.paid - x.credited, mail_state(ctx, x, "invoice")
+    return document(ctx, x, f"{'Debit note' if x.kind == 'debit_note' else 'Tax invoice'} for {k.name}", ["posted", "part_paid", "paid"], [fact("Customer", k.name, link=f"/app/sales/customers/{k.id}"), fact("GSTIN", k.gstin), fact("Date", x.invoice_on, "date"), fact("Due", x.due_on, "date"), fact("E-way bill", x.eway_no), fact("Paid", x.paid, "money"), fact("Credited", x.credited, "money"), fact("Balance", left, "money"), fact("E-mail to the customer", mailed), fact("IRN", x.irn, "long")],
         SALE if x.items else [col("name", "Description"), col("rate", "GST %", "pct"), col("amount", "Amount", "money")], [sale_line(P, i) for i in x.items] or [dict(id=1, name=x.memo, rate=x.tax_rate, amount=x.subtotal)], [
-        act(ctx, "receipt", "Record receipt", f"goto:/app/accounts/receivables?customer={k.id}", left > 0, "receipt.post", "primary", icon="banknote"),
+        act(ctx, "paid", "Confirm payment", f"/invoices/{x.id}/paid", left > 0, "receipt.post", "primary", [F("amount", "Amount received", "number", required=True, value=left), F("received_on", "Received on", "date", required=True, value=date.today()), F("method", "How", "select", options=[dict(value=a, label=b) for a, b in (("bank", "Bank"), ("upi", "UPI"), ("cash", "Cash"), ("card", "Card"), ("cheque", "Cheque"))], required=True, value="bank"), F("reference", "Bank or UPI reference")], icon="check"),
+        act(ctx, "mail", "E-mail again" if mailed else "E-mail to the customer", f"/invoices/{x.id}/mail", settings.mail_ready, "invoice.post", fields=[F("email", "Customer's e-mail", "email", value=k.email, required=True)], icon="mail"),
+        act(ctx, "receipt", "Record receipt", f"goto:/app/accounts/receivables?customer={k.id}", left > 0, "receipt.post", icon="banknote"),
         act(ctx, "eway", "Add e-way bill number", f"/invoices/{x.id}/eway", not sent and x.kind == "goods", "invoice.post", fields=[F("eway_no", "12-digit number from the GST e-way portal", required=True, value=x.eway_no)]),
         act(ctx, "return", "Customer return", f"/invoices/{x.id}/return", bool(sent), "return.edit", fields=[F("warehouse_id", "Return to", "select", options=whs, required=True), F("lines", "What came back", "lines", key="invoice_item_id", columns=[col("name", "Product"), col("qty", "Sold", "qty"), F("good_qty", "Good", "number"), F("damaged_qty", "Damaged", "number")], rows=[dict(id=i.id, name=P[i.product_id].name, qty=i.qty, good_qty=0, damaged_qty=0) for i in x.items]), *REASON])],
         [link_to(ctx.db.get(m.SalesOrder, x.order_id), "Sales order") if x.order_id else None, link_to(sent, "Dispatch") if sent else None, *[link_to(r, "Return") for r in find(ctx, m.SalesReturn, m.SalesReturn.invoice_id == x.id)]],
@@ -594,9 +598,8 @@ def make_pdf(ctx, kind, id):
     if kind == "quotation":
         return attach(quotation_file(ctx, x), f"{name}.pdf", "application/pdf")
     if kind == "invoice":
-        from .invoice_pdf import invoice_pdf
-        from .invoices import page
-        return attach(invoice_pdf(ctx.company, page(ctx, x), d.get("qr"), x.irn), f"{name}.pdf", "application/pdf")
+        from .invoice_mail import invoice_file
+        return attach(invoice_file(ctx, x, d.get("qr")), f"{name}.pdf", "application/pdf")
     return attach(document_pdf(ctx.company, d, party, signature_on(ctx, kind, id) if kind == "estimate" else None), f"{name}.pdf", "application/pdf")
 
 
