@@ -33,8 +33,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Lead pipeline > user-plus
     All leads > sales/leads
     Pipeline board > sales/pipeline
-    Lead funnel by stage, channel and segment > p:Lead funnel
-    Late follow-ups and response time > p:Follow-up and SLA
     Follow-up calendar > sales/followups
     Lost leads and reasons > r:lost_leads
     Lead sources > r:lead_source
@@ -47,7 +45,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Customer ageing > r:receivable_ageing
     Contracts > m:contract
     Support tickets > m:ticket
-    New support ticket > m:ticket?new=1
     Support ticket register > r:ticket_register
     = Quotation management > file-text
     New quotation > go:sales/quotations/new/edit
@@ -58,9 +55,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Sales order management > shopping-cart
     New sales order > go:sales/orders/new/edit
     All orders > sales/orders
-    Where open orders stand > p:Open orders
     Backorders > sales/backorders
-    Stock available, reserved and incoming > p:Stock and backorders
     Dealer orders > sales/dealer-orders
     Delivery schedule > r:delivery_schedule
     Sales order register > r:sales_orders
@@ -70,17 +65,13 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Invoice conversations > sales/conversations
     Sales returns and credit notes > r:sales_returns
     = Credit and collection > wallet
-    Blocked customers and cash discount > p:Credit and discount gate
     Credit release requests > m:credit_release
     Payment promises and follow-ups > r:collection_followups
     Collection calendar > r:collection_calendar
     Money collected in the field > r:field_collections
     Receipt allocation > r:receipt_allocation
     = Sales team performance > trophy
-    Employee-wise sales > p:By employee@sales/team
-    Target against achievement > p:Targets running now@sales/team
-    Product-wise sales > p:By product@sales/team
-    Segment-wise sales > p:By segment@sales/team
+    Team performance > sales/team
     Sales by employee > r:salesperson_sales
     Sales by product > r:product_sales
     Sales by segment > r:segment_sales
@@ -94,7 +85,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Additional sales screens > layers
     Sales register > r:sales_register
     Sales margin > r:customer_profit
-    Price and demand guidance > p:Price and demand guidance
     Lost sales analysis > r:lost_sales
     Sales by territory > r:territory_sales
     Field visits > r:field_visits
@@ -108,26 +98,18 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
   desk('/app/sales/me', 'field', 'Field Sales', `
     = My field dashboard > calendar
     = Attendance and location > map-pin
-    Check in and check out > p:Today@mine
-    My last days and corrections > p:My last days@mine
+    Attendance > mine
     Attendance history > m:attendance
     Leave > m:leave
     = Visit planning > calendar-range
-    Day plan > sales/visits?tab=plan
-    Week plan > sales/visits?tab=week
-    All visits > sales/visits?tab=list
-    Visit log and new visit > p:Visit log
+    Field visits > sales/visits
     = Customer 360 > building
     My customers > sales/customers
-    Find a customer or dealer > p:Customers and dealers
     My leads > sales/leads
-    = Product catalogue and stock > package
-    Products, photos, stock and prices > p:Products, stock and price
     = Quick quotation and order > shopping-cart
     New estimate > go:sales/estimates/new/edit
     New quotation > go:sales/quotations/new/edit
     New order > go:sales/orders/new/edit
-    Latest papers > p:Estimate, quotation and order
     My quotations > sales/quotations
     My orders and their status > sales/orders
     Share a PDF > sales/share
@@ -138,20 +120,15 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Follow-up management > calendar-clock
     Follow-up calendar > sales/followups
     = My performance > trophy
-    Sales by product and customer > p:My performance
     Targets and achievement > sales/targets
     Incentives > sales/incentives
-    = Offline and synchronisation > refresh-cw
-    Waiting work and conflicts > p:Offline and sync
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket
     No-stock tickets > m:stock_ticket`),
 
   desk('/app/marketing', 'marketing', 'Marketing', `
     = Marketing overview > dashboard
     = Marketing channels > plug
-    Results of each channel > p:Channels
     Connected channels > m:connector
     Channel events > m:event
     Lead source mapping > m:source_map
@@ -171,12 +148,10 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Spend register > r:spend_register
     = Lead assignment > users
     Assignment rules > m:assignment_rule
-    Who works on what > p:Who works on what
     Leads by person > r:lead_load
     = AI calling and telecalling > phone
     Call campaigns > m:call_campaign
     Call log > m:call
-    Calls by outcome > p:Calls by outcome
     Promises to pay > r:promise_calls
     Escalations > m:escalation
     AI calling > marketing/ai-calls
@@ -204,7 +179,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Calling performance > r:call_outcomes
     Channel events and failures > r:event_register
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     Support tickets > m:ticket`),
 
   desk('/app/purchase', 'purchase', 'Purchase', `
@@ -212,7 +186,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Purchase requisition > clipboard-list
     New requisition > go:purchase/requisitions/new/edit
     Low stock and suggested purchases > purchase/reorder
-    Requisition queue > p:Requisition queue
     Requisition history > purchase/requisitions
     = Supplier selection > building
     All suppliers > purchase/suppliers
@@ -221,7 +194,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Purchase history > r:supplier_purchase
     Delivery performance > r:supplier_delivery
     = Price comparison and guidance > tags
-    Last, expected and selling price > p:Price guidance
     Price history > r:price_history
     Rate deviation > r:price_variance
     Supplier rate agreements > m:rate_contract
@@ -229,7 +201,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Purchase order management > shopping-cart
     New purchase order > go:purchase/orders/new/edit
     All purchase orders > purchase/orders
-    Pending quantity and value > p:Purchase orders
     Pending value > r:pending_po
     Shipments on the way > purchase/expected
     Cancellation requests > m:po_cancel
@@ -237,14 +208,11 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = GRN and quality inspection > package-check
     Goods to come and receipts > purchase/grn
     Receipts > purchase/receipts
-    Quality and put-away > p:GRN and quality
     Short, damaged and rejected goods > r:grn_short
     = Purchase invoice matching > receipt-text
-    Order, receipt and invoice compared > p:Invoice matching
     Matching history > r:invoice_matching
     = Supplier payables > wallet
     Supplier bills > purchase/invoices
-    Outstanding, ageing and payment dates > p:Supplier payables
     Ageing > r:supplier_payables
     Payment calendar > r:payment_calendar
     = Purchase reports > bar-chart
@@ -254,23 +222,18 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Goods receipts > r:grn_register
     Purchase returns > purchase/returns
     Supplier claims > m:supplier_claim
-    Recent activity > p:Recent activity
     Purchases by brand > r:brand_purchase
     Purchases by segment > r:segment_purchase
     Purchases by department > r:department_purchase
     Purchase return register > r:purchase_returns
     Supplier claim register > r:supplier_claims
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/supplier', 'supplier', 'Supplier portal', `
     = Supplier home > dashboard
     = Supplier profile > building
-    Company details > p:Company details@profile
-    Bank details > p:Bank details@profile
-    Documents > p:Documents@profile
-    Earlier requests > p:Earlier requests@profile
+    Profile and documents > profile
     Your products and rates > products
     = Purchase orders > shopping-cart
     All orders > orders
@@ -281,9 +244,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     All receipts > receipts
     Goods returned to you > returns
     = Payments > banknote
-    Payments and advice > payments
-    = Your performance > trophy
-    On time, quality and response > p:How you are doing`),
+    Payments and advice > payments`),
 
   desk('/app/inventory', 'inventory', 'Inventory and warehouse', `
     = Inventory overview > dashboard
@@ -297,7 +258,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Barcode labels > m:label
     Products with missing details > r:data_gaps
     = Stock by location > warehouse
-    Company, warehouse, bin and unit > p:Stock by location
     Stock on hand > inventory/stock
     Reservations > inventory/reservations
     Warehouses and bins > inventory/warehouses
@@ -308,14 +268,12 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Goods receipt and put-away > package-check
     Receive goods and put away > inventory/receive
     Expected goods > inventory/expected
-    Units to put away > p:Receipts and put-away
     All receipts > inventory/receipts
     Receipts not posted yet > r:grn_pending
     = Stock transfer > arrow-left-right
     Transfers and new transfer > inventory/transfers
     = Picking and packing > list-checks
-    Orders to pick > p:Orders to pick@inventory/pick
-    Being picked and packed > p:Being picked and packed@inventory/pick
+    Pick and pack > inventory/pick
     Pick history > inventory/picking
     Packing > inventory/packing
     Orders to pick, list > r:pick_pending
@@ -357,7 +315,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Closing stock by brand > r:stock_brand
     Stock value by day > r:valuation_history
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/owner', 'owner', 'Company', `
@@ -439,7 +396,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Access reviews > m:access_review
     = Roles and access > shield
     What each role may do > admin/roles
-    People by role > p:People by role
     Access keys > m:api_key
     = Teams > users
     Teams and team leaders > admin/teams
@@ -454,7 +410,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Lists and stages > list-checks
     Pipeline stages, sources, units and branches > admin/setup
     = System health > monitor
-    What is running > p:What is running
     Outside services > m:integration
     Outgoing e-mail > admin/outbox
     Backups > m:backup
@@ -576,7 +531,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Account ledger > r:ledger
     Voucher register > r:voucher_register
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/bank', 'bank', 'Banking', `
@@ -600,7 +554,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Reconciliation register > r:recon_register
     = Cheques and settlements > receipt-text
     All cheques > m:cheque
-    Cheques to deposit or clear > p:Cheques to deposit or clear
     Card and UPI settlements > m:settlement
     Settlements that differ > r:settlement_gaps
     Cheque register > r:cheques
@@ -610,15 +563,12 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     All loans and deposits > m:loan
     Loans report > r:loans_deposits
     = Cash ahead > trending-up
-    Week by week > p:Expected week by week
-    Payment calendar > p:Payment calendar
     Cash expected > r:cash_ahead
     = Reports > bar-chart
     Bank and books > r:bank_vs_books
     Lines not matched > r:bank_unmatched
     Bank and gateway charges > r:bank_costs
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/hr', 'hr', 'HR and payroll', `
@@ -626,9 +576,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Employees > users
     All employees > m:employee
     Employee documents > m:staff_doc
-    Documents that end soon > p:Documents that end soon
     Joining and leaving tasks > m:onboarding
-    Assets with people who left > p:With people who left
     Assets with employees > r:staff_assets
     Assets given out and taken back > r:asset_moves
     Asset maintenance > r:asset_maintenance
@@ -647,7 +595,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Shifts by month > r:shift_summary
     = Leave and holidays > palmtree
     All leave > m:leave
-    Leave coming up > p:Leave coming up
     Leave rules > m:leave_rule
     Holidays > m:holiday
     = Hiring > briefcase
@@ -662,7 +609,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Additions and deductions > m:pay_item
     Employee advances > m:staff_loan
     Payslips > m:payslip
-    Net pay by month > p:Net pay by month
     Statutory deductions > r:statutory_pay
     = Training and reviews > trophy
     Performance reviews > m:review
@@ -674,19 +620,11 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Payroll register > r:payroll_register
     Employees by department, list > r:headcount
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/performance', 'performance', 'Performance', `
     = Performance overview > dashboard
     = Scorecards > trophy
-    Sales by product > p:Sales by product
-    Sales by brand > p:Sales by brand
-    Sales by segment > p:Sales by segment
-    Sales by customer > p:Sales by customer
-    Collection > p:Collection
-    Payment promises > p:Payment promises
-    Margin and discount > p:Margin and discount
     Late follow-ups > r:followups
     Employee and product > r:person_product
     Employee and brand > r:person_brand
@@ -699,7 +637,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Targets and what was reached > r:target_result
     = Incentives > star
     All incentives > performance/incentives
-    Incentives by step > p:Incentives by step
     Sales claimed by somebody else > m:attribution
     Incentives to recover > m:clawback
     Incentive rules > r:incentive_rules
@@ -715,7 +652,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Collection by employee > r:collection_result
     Sales by team > r:team_result
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/make', 'make', 'Manufacturing', `
@@ -727,7 +663,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Work centre time > r:centre_load
     = Planning > calendar-range
     Production plan > m:plan
-    Material for open orders > p:Material for all open orders
     Material short > r:material_short
     Plan register > r:plan_register
     = Work orders > factory
@@ -740,7 +675,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Rework and scrap > r:rework_scrap
     Quality register > r:quality_register
     = Cost > indian-rupee
-    Cost of running orders > p:Cost of running orders
     Cost of work orders > r:work_cost
     Material used by order > r:material_use
     Material taken and given back > r:material_moves
@@ -749,7 +683,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Planned and finished > r:plan_actual
     Finished goods received > r:finished_goods
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/service', 'service', 'Service', `
@@ -760,7 +693,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Job cards > wrench
     All job cards > m:job_card
     Waiting for parts > r:parts_short
-    Estimates with the customer > p:Estimates with the customer
     Estimate register > r:estimate_register
     Open jobs > r:jobs_open
     Job register > r:job_register
@@ -787,7 +719,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Work by technician > r:technician_work
     Products that came back > r:repeat_jobs
     = Support tickets > life-buoy
-    Raise a support ticket > m:ticket?new=1
     My support tickets > m:ticket`),
 
   desk('/app/audit', 'audit', 'Auditor', `
@@ -804,7 +735,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Expenses > m:expense
     Financial years and periods > m:period
     = Unusual entries > triangle-alert
-    Entries to look at > p:Unusual entries
     Not posted yet > r:voucher_register
     = Audit remarks > message-circle
     All remarks > m:finding
@@ -815,8 +745,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Audit access > m:audit_grant
     = Audit trail > scroll
     Every change > admin/audit
-    Changes by kind > p:Changes by kind
-    Changes by person > p:Changes by person
     What auditors opened > r:access_register
     Trail register > r:trail_register
     = Reports > bar-chart
@@ -835,20 +763,14 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     = Ledger and ageing > scroll
     My ledger > ledger
     = Orders > shopping-cart
-    New order > orders?tab=new
-    Order history > orders?tab=history
+    Orders > orders
     = Payments > banknote
-    Pay or send a payment > p:Direct payment
     Payments sent > payments
     = Targets and purchases > target
     Targets and schemes > targets
-    Product-wise purchases > p:Product-wise purchases
     = Documents > file-text
-    Invoices > documents?kind=invoice
+    Documents > documents
     Invoice conversations > conversations
-    Credit notes > documents?kind=credit_note
-    Price list and statement > documents?kind=price_list
-    Price list and catalogue > p:Price list and catalogue
     = My details > building
     Address and contacts > profile
     = Support > life-buoy
