@@ -30,19 +30,6 @@ export const has = (key: string, path: string) => !!DESKS[key]?.sections.some((s
 export const DESKS: Record<string, Desk> = Object.fromEntries([
   desk('/app/sales', 'sales', 'Sales CRM', `
     = Sales overview > dashboard
-    Sales today > r:daily_sales
-    Weekly sales > r:weekly_sales
-    Monthly sales > r:monthly_sales
-    Yearly sales > r:yearly_sales
-    Quotation value > p:Quotation pipeline
-    Sales against targets > p:Team targets
-    Sales by employee > r:salesperson_sales
-    Sales by product > r:product_sales
-    Sales by segment > r:segment_sales
-    Sales by company > p:Sales by company
-    Sales trend > p:Sales, last 12 months
-    Important alerts > notifications
-    Pending approvals > approvals
     = Lead pipeline > user-plus
     All leads > sales/leads
     Pipeline board > sales/pipeline
@@ -94,6 +81,9 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Target against achievement > p:Targets running now@sales/team
     Product-wise sales > p:By product@sales/team
     Segment-wise sales > p:By segment@sales/team
+    Sales by employee > r:salesperson_sales
+    Sales by product > r:product_sales
+    Sales by segment > r:segment_sales
     Lead conversion > r:lead_conversion
     Sales by team > r:team_sales
     Targets > sales/targets
@@ -117,9 +107,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/sales/me', 'field', 'Field Sales', `
     = My field dashboard > calendar
-    My day and follow-ups due > p:My day
-    Daily sales > sales/invoices
-    Approvals > approvals
     = Attendance and location > map-pin
     Check in and check out > p:Today@mine
     My last days and corrections > p:My last days@mine
@@ -145,6 +132,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     My orders and their status > sales/orders
     Share a PDF > sales/share
     = Payment and collection > hand-coins
+    Invoices > sales/invoices
     Invoice conversations > sales/conversations
     Collection entry and history > m:field_receipt
     = Follow-up management > calendar-clock
@@ -162,9 +150,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/marketing', 'marketing', 'Marketing', `
     = Marketing overview > dashboard
-    Leads by source > p:Leads by channel
-    Converted into quotations and orders > p:From the lead to the money
-    Newest leads > p:Newest leads
     = Marketing channels > plug
     Results of each channel > p:Channels
     Connected channels > m:connector
@@ -224,9 +209,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/purchase', 'purchase', 'Purchase', `
     = Purchase overview > dashboard
-    Total purchase value > r:daily_purchase
-    Purchase trend > r:monthly_purchase
-    Stock shortage alerts > p:Reorder
     = Purchase requisition > clipboard-list
     New requisition > go:purchase/requisitions/new/edit
     Low stock and suggested purchases > purchase/reorder
@@ -284,9 +266,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/supplier', 'supplier', 'Supplier portal', `
     = Supplier home > dashboard
-    Next deliveries > p:Next deliveries
-    Orders by month > p:Orders by month
-    Notifications > notifications
     = Supplier profile > building
     Company details > p:Company details@profile
     Bank details > p:Bank details@profile
@@ -383,13 +362,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/owner', 'owner', 'Company', `
     = Company overview > gauge
-    Sales and purchases by month > p:Sales and purchases by month
-    How work moves through the company > p:Orders on the line
-    What customers owe, by age > p:Customers owe, by age in days
-    Stock value by warehouse > p:Stock value by warehouse
-    Purchases by department > p:Purchases by department
-    Latest activity > p:Latest activity
-    Set up your company > p:Set up your company
     = Daily report > calendar
     Thirty figures for one day > owner/day
     = Stock and purchases > boxes
@@ -512,9 +484,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/accounts', 'accounts', 'Accounts', `
     = Accounts overview > dashboard
-    What customers owe, by age > p:Customers owe, by age in days
-    Money received and paid > p:Money received and paid
-    Due within 30 days > r:payment_calendar
     = Sales invoices > receipt-text
     To invoice > accounts/to-invoice
     New invoice > go:accounts/invoices/new
@@ -612,8 +581,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/bank', 'bank', 'Banking', `
     = Banking overview > dashboard
-    Bank and books, account by account > p:Each account: the bank and the books
-    Held and expected > p:What is held and what is expected
+    = Invoices > receipt-text
     Customer invoices due > bank/receivables
     Supplier invoices due > bank/payables
     = Bank accounts > landmark
@@ -655,12 +623,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/hr', 'hr', 'HR and payroll', `
     = HR overview > dashboard
-    At work today > p:Marked today
-    Late or incomplete, last 7 days > p:Late, incomplete or unsure
-    Employees by department > p:Employees by department
-    New joiners > p:New joiners
-    Waiting in payroll > p:Waiting in payroll
-    Mark my own attendance > mine
     = Employees > users
     All employees > m:employee
     Employee documents > m:staff_doc
@@ -672,6 +634,7 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
     Asset maintenance > r:asset_maintenance
     Asset worth > r:asset_worth
     = Attendance and shifts > calendar-check
+    Mark my own attendance > mine
     Attendance > m:attendance
     Week plan > hr/week
     Shifts and rosters > m:shift
@@ -716,10 +679,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/performance', 'performance', 'Performance', `
     = Performance overview > dashboard
-    Ranking by sales > p:Ranking by sales
-    Team against team > p:Team against team
-    From lead to invoice > p:From lead to invoice
-    Targets at risk > p:Targets at risk
     = Scorecards > trophy
     Sales by product > p:Sales by product
     Sales by brand > p:Sales by brand
@@ -761,9 +720,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/make', 'make', 'Manufacturing', `
     = Manufacturing overview > dashboard
-    Orders by status > p:Work orders by status
-    Units finished by month > p:Units finished by month
-    Work in progress > r:wip_register
     = Bills of material > layers
     All bills of material > m:bom
     Work centres > m:work_centre
@@ -798,10 +754,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/service', 'service', 'Service', `
     = Service overview > dashboard
-    Requests to handle > p:Requests to handle
-    Jobs by status > p:Jobs by status
-    Technicians > p:Technicians
-    Service income by month > p:Service income by month
     = Service requests > life-buoy
     All requests > m:service_request
     Request register > r:request_register
@@ -840,11 +792,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/app/audit', 'audit', 'Auditor', `
     = Audit overview > dashboard
-    Your access > p:Your access
-    Financial statements > p:Financial statements
-    Registers against the books > p:Registers against the books
-    GST > p:GST
-    TDS > p:TDS
     = Read-only books > book
     Trial balance and checks > audit/books
     Journal > audit/journals
@@ -885,10 +832,6 @@ export const DESKS: Record<string, Desk> = Object.fromEntries([
 
   desk('/dealer', 'dealer', 'Dealer portal', `
     = Dealer home > dashboard
-    My account > p:My account
-    Latest orders > p:Orders
-    Stock position > p:Stock position
-    Notifications > notifications
     = Ledger and ageing > scroll
     My ledger > ledger
     = Orders > shopping-cart
